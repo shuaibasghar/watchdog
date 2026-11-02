@@ -1,0 +1,4 @@
+# Convenience: install everything for local development.
+# Each component also has its own requirements file.
+-r apps/api/requirements.txt
+-r collector/requirements.txt

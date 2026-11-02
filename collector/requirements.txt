@@ -1,0 +1,9 @@
+# Collector (runs on the target VPS)
+psutil
+docker
+httpx
+pydantic
+pydantic-settings
+python-dotenv
+cryptography
+python-whois

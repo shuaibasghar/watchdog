@@ -1,0 +1,24 @@
+# API: FastAPI + LangGraph
+fastapi
+uvicorn[standard]
+pydantic
+pydantic-settings
+python-dotenv
+httpx
+sse-starlette
+
+# Agent
+langgraph
+langgraph-checkpoint-postgres
+langchain-core
+langchain-openai
+openai
+
+# Database
+supabase
+psycopg[binary,pool]
+
+# Dev / test
+pytest
+pytest-asyncio
+ruff
