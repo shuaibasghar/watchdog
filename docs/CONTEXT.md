@@ -112,7 +112,7 @@ Tags: **[Must]** needed for the course demo and evaluation. **[Should]** planned
 - [Should] Report endpoints that are called redundantly, using per-endpoint expected-frequency policies the owner can confirm.
 
 ### 5.7 Dashboard (small, mostly read-only)
-- [Must] Overview: up/down, CPU/RAM/disk charts, expiry dates, live via Supabase Realtime.
+- [Must] Overview: up/down, CPU/RAM/disk charts, expiry dates. Charts poll every 15 to 30 s; up/down status, incidents, commands and agent steps are live via Supabase Realtime.
 - [Must] Incidents: diagnosis, evidence, Approve/Reject.
 - [Must] Chat with trace panel.
 - [Should] Audit log of every command.
@@ -143,9 +143,13 @@ Tags: **[Must]** needed for the course demo and evaluation. **[Should]** planned
                     ┌────┴─────────────────────────────┐
                     │ Supabase: Postgres, Realtime,     │
                     │ Auth, LangGraph checkpointer      │
-                    └────▲─────────────────────┬───────┘
-          push metrics   │                     │ poll approved commands
-          and logs       │                     ▼
+                    └────▲─────────────────────────────┘
+                         │ service role key (API only)
+                         │
+                    FastAPI (same service)
+                         ▲            │
+     POST /ingest        │            │ GET /commands/next
+     (per-site token)    │            ▼
                  ┌───────┴─────────────────────────────┐
                  │ VPS: Caddy + website + Collector     │
                  │ (psutil, Docker API, Caddy logs)     │
@@ -153,16 +157,16 @@ Tags: **[Must]** needed for the course demo and evaluation. **[Should]** planned
 ```
 
 ### Data flow
-1. Collector pushes metrics and logs to Supabase every N seconds (outbound only).
+1. Collector sends metrics and logs to the API (`POST /ingest`, per-site token) every N seconds (outbound only). The API checks the token hash, derives `site_id` and `tenant_id` itself, and writes to Supabase with the service role.
 2. Rule engine creates an **incident**; the agent diagnoses and the owner gets an alert.
 3. Owner asks a question over WhatsApp or web chat; the agent picks read tools and answers.
 4. Agent proposes an action; policy code checks the allowlist; the graph pauses with `interrupt()`.
 5. Owner approves; backend writes a row in `commands` (`approved`).
-6. Collector polls `commands`, runs the allowlisted function, writes the result.
+6. Collector polls the API for approved commands (`GET /commands/next`), runs the allowlisted function, and reports the result back to the API, which writes it to `commands`.
 7. Agent checks the result (and re-checks health) before telling the owner it worked.
 
 ### Why a pull model for actions
-The collector connects outbound only, so the VPS needs no open inbound port for control. Backend never SSHes into the client.
+The collector connects outbound only, so the VPS needs no open inbound port for control. Backend never SSHes into the client. The collector holds only its per-site token, never a Supabase key: the service role key bypasses RLS, so a leak from a client VPS would expose every tenant. Because the API derives `site_id` and `tenant_id` from the token hash, a collector cannot spoof another tenant.
 
 ### Failure modes (state these in the report)
 - If the API runs on the same VPS that is being monitored and the VPS dies completely, no alert can be sent. Mitigation: host the API on a separate machine for evaluation or production, and alert on collector heartbeat loss.
@@ -217,8 +221,11 @@ watchdog/
 
 | Table | Purpose |
 |---|---|
+| `tenants` | One row per account; every other table carries `tenant_id` |
+| `tenant_members` | Links Supabase Auth users to tenants (drives RLS) |
 | `sites` | Monitored sites, owner phone, collector token hash, settings |
-| `metrics` | Time-series CPU/RAM/disk/response time/steal |
+| `metrics` | Time-series CPU/RAM/disk/response time/steal; unique `(site_id, collected_at)` so retries are safe |
+| `site_status` | One row per site with the latest state, upserted on every ingest; Realtime target |
 | `error_logs` | Redacted error log lines |
 | `incidents` | Detected incidents, status, diagnosis |
 | `agent_runs` | One row per agent run (input, outcome, tokens, cost) |
@@ -228,7 +235,7 @@ watchdog/
 | `api_policies` | Expected call frequency per endpoint |
 | `wa_messages` | Message IDs for dedupe, conversation state |
 
-Rules: add `tenant_id` early, enable RLS, store tokens hashed, apply retention on `metrics` and `error_logs` (7 to 14 days).
+Rules: `tenant_id` references `tenants` and child tables use a composite FK `(tenant_id, site_id)` so it cannot mismatch; enable RLS (policies use a `security definer` helper in the `private` schema); store tokens hashed; retention on `metrics` (14 days, `pg_cron`) and `error_logs`. Realtime only on small tables (`site_status`, `incidents`, `commands`, `agent_steps`), not on `metrics`.
 
 ## 10. Agent design
 
@@ -267,6 +274,7 @@ If evidence is weak or causes are not separable, the agent answers "unsure" and 
 10. Collector runs non-root, logs mounted read-only, Docker socket only via `docker-socket-proxy`.
 11. Webhook: verify Meta signature, dedupe by message ID, return 200 immediately and process in the background.
 12. Actions run only on our own demo and staging environments in v1.
+13. The collector never holds the Supabase service role key. It talks only to the API with a per-site token; the API derives `site_id` and `tenant_id`.
 
 ## 12. WhatsApp flows
 
@@ -292,7 +300,7 @@ Everything must run on a laptop first (Docker Desktop with WSL2).
 docker compose (local):
   site        demo app with /slow and /error endpoints
   caddy       reverse proxy + JSON logs
-  collector   metrics + logs → Supabase
+  collector   metrics + logs → api
   api         FastAPI + LangGraph
   supabase    local (supabase start) or a cloud free project
 web: npm run dev
@@ -316,7 +324,7 @@ web: npm run dev
 
 ### API hosting (open decision)
 - Same VPS (simple, but a full VPS outage means no alert).
-- Render **Free** for the demo: sleeps after 15 min without inbound traffic, takes about a minute to wake, 750 free hours per month, ephemeral filesystem, can restart anytime. Mitigation: collector pings `/health` every 5 minutes; test a wake-up message before the demo.
+- Render **Free** for the demo: sleeps after 15 min without inbound traffic, takes about a minute to wake, 750 free hours per month, ephemeral filesystem, can restart anytime. Mitigation: the collector's regular `POST /ingest` is inbound traffic that keeps the service awake (or ping `/health` every 5 minutes); test a wake-up message before the demo.
 - Render **Starter** (about $7/mo) or a second VPS for always-on production.
 
 ### Client VPS onboarding (later)
@@ -390,6 +398,8 @@ Order matters: do not order or rely on the VPS until collector and API work loca
 | Development order | Local first, VPS after core works | Billing starts at order; faster iteration |
 | Action model | Pull (collector polls `commands`) | No inbound ports on the VPS |
 | Allowlist | Enforced in backend and collector | Defence in depth |
+| Collector to DB path | Collector to API (`/ingest`, per-site token), API to Supabase | service_role bypasses RLS; must not sit on a client VPS |
+| Realtime scope | Small tables only; metrics charts poll | Realtime evaluates RLS per subscriber per change |
 
 Open: API host (VPS / Render Free / Render Starter), Supabase local vs cloud, final deadline, team names.
 

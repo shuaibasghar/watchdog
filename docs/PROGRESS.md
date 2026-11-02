@@ -8,16 +8,19 @@ Last updated: 2 Nov 2026.
 
 - [x] Phase 0: repo scaffold (directory tree, `.gitignore`, `.env.example`, README, requirements files)
 - [x] Project context document (`docs/CONTEXT.md`)
+- [x] `apps/api/app/main.py` skeleton with `/health`
+- [x] Migrations written, not yet pushed: `0001` tenants, `0002` sites, `0003` tenant_members (+ RLS helper), `0004` metrics, `0005` site_status (Realtime), `0006` metrics retention (pg_cron, 14 days), `0007` error_logs, `0008` incidents, `0009` agent_runs, `0010` agent_steps, `0011` commands, `0012` audit_log, `0013` api_policies, `0014` wa_messages
 
 ## Remaining
 
 ### Phase 1: Supabase schema, collector, local compose, dashboard Overview
-- [ ] [Must] Supabase migrations (sites, metrics, error_logs, incidents, agent_runs, agent_steps, commands, audit_log, api_policies, wa_messages; `tenant_id`, RLS)
+- [ ] [Must] Test all migrations, then `supabase db push` (enable `pg_cron` first)
+- [ ] [Must] API `POST /ingest` and `GET /commands/next` (per-site token; collector never holds Supabase keys)
 - [ ] [Must] Collector: metrics (CPU, RAM, disk, steal), container status, response time, uptime
 - [ ] [Must] Collector: Caddy log parsing, error logs, PII redaction, heartbeat
 - [ ] [Should] SSL and domain expiry checks
 - [ ] [Must] Local Docker Compose (demo site, Caddy, collector, api)
-- [ ] [Must] Dashboard Overview with live charts (Supabase Realtime)
+- [ ] [Must] Dashboard Overview: charts poll every 15 to 30 s, up/down status live via Realtime (`site_status`)
 
 ### Phase 2: WhatsApp
 - [ ] [Must] Webhook verification, signature check, dedupe by message ID, sender
