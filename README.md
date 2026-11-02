@@ -2,6 +2,8 @@
 
 WatchDog is a WhatsApp-first monitoring and safe-action agent for single-VPS Dockerised websites. It collects uptime, server metrics and error logs, detects incidents with plain rules, and uses a LangGraph agent to explain what is wrong and why (or say it is unsure). Restart, redeploy and rollback run only from a fixed allowlist and only after the owner approves, on WhatsApp or in the web chat.
 
+##uvicorn app.main:app --reload --app-dir apps/api
+
 ## Folders
 
 - `apps/api/`: FastAPI backend with the LangGraph agent, WhatsApp webhook, tools, policy and rules.
