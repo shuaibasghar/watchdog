@@ -15,7 +15,7 @@ It watches a Dockerised website and its server, tells the owner **what is wrong 
 - **Agent:** LangGraph (Python) tool-calling agent, with a hard step limit and an explicit "unsure" answer.
 - **Channels:** WhatsApp Cloud API and a web chat that runs the same agent graph.
 - **Dashboard:** Next.js, live charts, incidents, agent trace, audit log.
-- **Target system:** a website in Docker behind Caddy on one VPS, plus a small collector container.
+- **Target system:** a website on one VPS, run in Docker or under PM2, behind Caddy or Nginx, plus a small collector (a container for Docker sites, a host service for PM2 sites).
 
 Core idea: **the model decides what to investigate and how to explain it; code and the owner decide what is allowed.**
 
@@ -77,8 +77,10 @@ Never write: "first AI monitoring tool" or "better than Datadog". Use hedged wor
 Tags: **[Must]** needed for the course demo and evaluation. **[Should]** planned if time allows. **[Later]** out of scope for v1.
 
 ### 5.1 Collection and monitoring (no LLM)
-- [Must] Collector on the VPS (psutil, Docker API, Caddy JSON logs), outbound-only, configurable interval.
-- [Must] Metrics: CPU, RAM, disk, container status, response time, uptime.
+- [Must] Collector on the VPS (psutil, Docker API, PM2, Caddy JSON logs, Nginx access/error logs), outbound-only, configurable interval.
+- [Must] Supported runtimes: Docker containers and PM2 processes. Supported proxies: Caddy and Nginx. The runtime and proxy are recorded per site in `sites.settings`.
+- [Should] PM2 sites: the collector runs as a host service (not a container) under a dedicated non-root user, because it needs access to the PM2 daemon.
+- [Must] Metrics: CPU, RAM, disk, container or PM2 process status, response time, uptime.
 - [Must] **CPU steal time** logged (needed because the VPS is shared-CPU).
 - [Must] Error logs (4xx/5xx counts, recent errors).
 - [Should] SSL expiry (TLS handshake) and domain expiry (RDAP).
@@ -97,7 +99,7 @@ Tags: **[Must]** needed for the course demo and evaluation. **[Should]** planned
 - [Should] Live agent-trace panel in the web chat.
 
 ### 5.4 Actions (approval-gated)
-- [Must] Restart container.
+- [Must] Restart container (Docker) or PM2 process.
 - [Should] Redeploy and rollback (needs `app:previous` image tagging).
 - [Must] Owner approval via `interrupt()` and WhatsApp buttons (Approve / Reject / timeout).
 - [Must] Executed by the collector from a fixed allowlist; result verified before reporting success.
@@ -124,7 +126,7 @@ Tags: **[Must]** needed for the course demo and evaluation. **[Should]** planned
 ### 5.9 Later (out of scope for v1)
 - Multi-tenant SaaS (but keep `tenant_id` in schema from day one).
 - Per-client WhatsApp numbers (Embedded Signup).
-- Nginx / Traefik parsers, PM2, Kubernetes, Vercel adapters.
+- Traefik parser, Kubernetes, Vercel adapters. (Nginx and PM2 are in scope for v1, see 5.1.)
 - Search Console data, full security page.
 - Automatic fixes without approval.
 - Install script / one-liner for client VPS onboarding.
@@ -183,7 +185,7 @@ The collector connects outbound only, so the VPS needs no open inbound port for 
 | Database | Supabase (Postgres, Auth, Realtime, pgvector if needed) |
 | Frontend | Next.js, Tailwind, shadcn/ui, Recharts, supabase-js |
 | Channels | WhatsApp Cloud API (webhook), web chat |
-| Collector | Python service: psutil, Docker SDK, Caddy JSON logs; behind `docker-socket-proxy` |
+| Collector | Python service: psutil, Docker SDK, PM2 (`pm2 jlist`), Caddy JSON and Nginx logs; Docker access behind `docker-socket-proxy` |
 | Infra | Docker Compose, Caddy, Ubuntu 24.04 on Contabo VPS |
 | CI | GitHub Actions (lint, pytest, build collector image) |
 | Evaluation | pytest, fault-injection scripts, CSV/notebooks |
@@ -250,8 +252,8 @@ Rules: `tenant_id` references `tenants` and child tables use a composite FK `(te
 | Which API usage patterns to explain | Whether the action succeeded (from the tool result) |
 
 ### Tools
-- **Read:** `get_status`, `get_metrics`, `get_error_logs`, `get_container_status`, `get_ssl_domain_expiry`, `get_recent_deploys`, `get_api_usage`.
-- **Action (allowlist only):** `restart_container`, `redeploy`, `rollback`.
+- **Read:** `get_status`, `get_metrics`, `get_error_logs`, `get_container_status` (Docker containers and PM2 processes), `get_ssl_domain_expiry`, `get_recent_deploys`, `get_api_usage`.
+- **Action (allowlist only):** `restart_container` (Docker), `restart_pm2_process`, `redeploy`, `rollback`.
 - Typed arguments, validated by Pydantic. No shell, no arbitrary commands.
 
 ### Graph (outline)
@@ -263,7 +265,7 @@ If evidence is weak or causes are not separable, the agent answers "unsure" and 
 ## 11. Safety and security rules
 
 1. **Allowlist is enforced twice**: in backend policy code and inside the collector.
-2. Collector actions only on containers labelled `watchdog.allow=true`.
+2. Collector actions only on containers labelled `watchdog.allow=true`, or on PM2 processes named in the collector's local config allowlist (PM2 has no labels). PM2 is driven through fixed commands with a validated process name, never a shell string.
 3. **Logs are untrusted input** (prompt injection via crafted requests). The model never executes anything directly from log text.
 4. **Redact PII** (IPs, emails, tokens, cookies) in the collector before sending to the cloud.
 5. Approval has a timeout; no answer means no action (send a reminder).
@@ -398,6 +400,7 @@ Order matters: do not order or rely on the VPS until collector and API work loca
 | Development order | Local first, VPS after core works | Billing starts at order; faster iteration |
 | Action model | Pull (collector polls `commands`) | No inbound ports on the VPS |
 | Allowlist | Enforced in backend and collector | Defence in depth |
+| Supported runtimes and proxies | Docker and PM2; Caddy and Nginx | Many small sites run under PM2 behind Nginx |
 | Collector to DB path | Collector to API (`/ingest`, per-site token), API to Supabase | service_role bypasses RLS; must not sit on a client VPS |
 | Realtime scope | Small tables only; metrics charts poll | Realtime evaluates RLS per subscriber per change |
 
@@ -415,6 +418,7 @@ Open: API host (VPS / Render Free / Render Starter), Supabase local vs cloud, fi
 | Prompt injection via logs | Treat logs as data; no direct execution; allowlist |
 | Scope creep | Features tagged Must/Should/Later; freeze eval cases early |
 | GPT-4o-mini weaker than frontier models in papers | Report honestly; abstention and caps compensate |
+| Fault-injection harness is Docker-based; PM2/Nginx covered by a smaller case set | State this; do not claim equal coverage |
 | Simulated faults limit external validity | Say so; optionally add a small pilot with real site owners |
 
 ## 20. Paper plan
