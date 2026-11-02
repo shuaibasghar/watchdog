@@ -1,0 +1,32 @@
+from functools import lru_cache
+from pathlib import Path
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+# .env lives at the repo root, so it loads no matter where uvicorn is started from.
+ENV_FILE = Path(__file__).resolve().parents[3] / ".env"
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=ENV_FILE, env_file_encoding="utf-8", extra="ignore")
+
+    supabase_url: str = ""
+    supabase_service_role_key: str = ""
+    supabase_db_url: str = ""
+
+    openai_api_key: str = ""
+    openai_model: str = "gpt-4o-mini"
+
+    whatsapp_verify_token: str = ""
+    whatsapp_access_token: str = ""
+    whatsapp_phone_number_id: str = ""
+    whatsapp_app_secret: str = ""
+
+    collector_token: str = ""
+    site_url: str = ""
+    collect_interval_sec: int = 30
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

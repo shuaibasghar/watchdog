@@ -1,4 +1,6 @@
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
+
+from app.db.client import get_supabase
 
 app = FastAPI(title="WatchDog API")
 
@@ -7,3 +9,13 @@ app = FastAPI(title="WatchDog API")
 def health() -> dict[str, str]:
     return {"status": "ok"}
 
+
+@app.get("/health/db")
+def health_db() -> dict[str, str]:
+    """Checks that the API can reach Supabase with the configured keys."""
+    try:
+        get_supabase().table("tenants").select("id").limit(1).execute()
+    except Exception as exc:
+        # Only the error type is returned, so keys or URLs never leak into the response.
+        raise HTTPException(status_code=503, detail=f"database unavailable: {type(exc).__name__}")
+    return {"status": "ok", "database": "connected"}
