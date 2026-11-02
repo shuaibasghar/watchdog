@@ -1,0 +1,13 @@
+# Local mode. Services are added here as they are built (caddy, collector, api).
+name: watchdog
+
+services:
+  site:
+    build: ./demo-site
+    container_name: watchdog-demo-site
+    restart: unless-stopped
+    ports:
+      - "8081:8080"  # host 8081 (8080 is often taken); the container still listens on 8080
+    labels:
+      # The collector may only act on containers with this label.
+      watchdog.allow: "true"
