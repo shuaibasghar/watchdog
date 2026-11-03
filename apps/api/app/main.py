@@ -1,8 +1,10 @@
 from fastapi import FastAPI, HTTPException
 
 from app.db.client import get_supabase
+from app.ingest import router as ingest_router
 
 app = FastAPI(title="WatchDog API")
+app.include_router(ingest_router)
 
 
 @app.get("/health")
