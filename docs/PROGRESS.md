@@ -2,7 +2,7 @@
 
 Tracks what is done and what remains. Feature tags (Must / Should / Later) and phases come from [CONTEXT.md](CONTEXT.md). Update this file when work lands.
 
-Last updated: 2 Nov 2026.
+Last updated: 4 Nov 2026.
 
 ## Done
 
@@ -11,16 +11,21 @@ Last updated: 2 Nov 2026.
 - [x] `apps/api/app/main.py` skeleton with `/health`
 - [x] Demo site (`infra/demo-site/`) and `infra/docker-compose.yml` (host port 8081)
 - [x] API config (`app/config.py`), Supabase client (`app/db/`), `GET /health/db`
+- [x] Seed data (`supabase/seed.sql`): demo tenant and demo site; push with `supabase db push --include-seed`
+- [x] `app/security.py` (token generate and SHA-256 hash), `app/deps.py` (token to site lookup), `POST /ingest` (metrics insert, retry-safe, `site_status` upsert). Auth and validation tested; end-to-end test with the demo token still to run by hand
+- [x] Collector config (`collector/collector/config.py`; no Supabase keys, only API URL and token)
+- [x] Collector system metrics (`collector/collector/metrics.py`): CPU, steal, iowait, RAM, disk. Handles Linux-only fields (null elsewhere), out-of-range values (clamped) and a bad disk path (disk null). Not yet unit-tested
 - [x] Migrations applied to the linked Supabase project with `supabase db reset --linked`: `0001` tenants, `0002` sites, `0003` tenant_members (+ RLS helper), `0004` metrics, `0005` site_status (Realtime), `0006` metrics retention (pg_cron, 14 days), `0007` error_logs, `0008` incidents, `0009` agent_runs, `0010` agent_steps, `0011` commands, `0012` audit_log, `0013` api_policies, `0014` wa_messages
+- [x] Migrations pushed later with `supabase db push`: `0015` `restart_pm2_process` in the action check, `0016` `metrics.cpu_iowait_percent`
 
 ## Remaining
 
 ### Phase 1: Supabase schema, collector, local compose, dashboard Overview
-- [ ] [Must] API `POST /ingest` and `GET /commands/next` (per-site token; collector never holds Supabase keys)
-- [ ] [Must] Collector: metrics (CPU, RAM, disk, steal), container status, response time, uptime
+- [ ] [Must] API `GET /commands/next` and the command result endpoint (per-site token; collector never holds Supabase keys)
+- [ ] [Must] Collector: site check (`is_up`, `http_status`, `response_time_ms`), sender loop for `POST /ingest` with retry, container status, uptime
+- [ ] [Should] Unit tests for collector metrics and `/ingest` (auth, validation, duplicate retry)
 - [ ] [Must] Collector: Caddy and Nginx log parsing, error logs, PII redaction, heartbeat
 - [ ] [Must] Collector: PM2 process status (`pm2 jlist`), runtime and proxy detection per site
-- [x] Migration `0015` adds `restart_pm2_process` to the `commands.action` check (push with `supabase db push`)
 - [ ] [Must] Add `restart_pm2_process` to the policy allowlist and the collector executor
 - [ ] [Should] SSL and domain expiry checks
 - [ ] [Must] Local Docker Compose (demo site, Caddy, collector, api)

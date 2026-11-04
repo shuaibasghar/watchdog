@@ -14,6 +14,7 @@ class MetricsIn(BaseModel):
     collected_at: AwareDatetime
     cpu_percent: float | None = Field(None, ge=0, le=100)
     cpu_steal_percent: float | None = Field(None, ge=0, le=100)
+    cpu_iowait_percent: float | None = Field(None, ge=0, le=100)
     ram_percent: float | None = Field(None, ge=0, le=100)
     disk_percent: float | None = Field(None, ge=0, le=100)
     response_time_ms: int | None = Field(None, ge=0)

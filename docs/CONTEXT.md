@@ -82,6 +82,7 @@ Tags: **[Must]** needed for the course demo and evaluation. **[Should]** planned
 - [Should] PM2 sites: the collector runs as a host service (not a container) under a dedicated non-root user, because it needs access to the PM2 daemon.
 - [Must] Metrics: CPU, RAM, disk, container or PM2 process status, response time, uptime.
 - [Must] **CPU steal time** logged (needed because the VPS is shared-CPU).
+- [Must] **CPU iowait** logged, so the agent can tell disk-bound slowness (high iowait, low CPU) from CPU-bound and from noisy-neighbour (high steal). Steal and iowait come from Linux only; they are null on other platforms, never a fake 0.
 - [Must] Error logs (4xx/5xx counts, recent errors).
 - [Should] SSL expiry (TLS handshake) and domain expiry (RDAP).
 - [Must] Heartbeat from collector; "collector offline" is its own incident.
@@ -226,7 +227,7 @@ watchdog/
 | `tenants` | One row per account; every other table carries `tenant_id` |
 | `tenant_members` | Links Supabase Auth users to tenants (drives RLS) |
 | `sites` | Monitored sites, owner phone, collector token hash, settings |
-| `metrics` | Time-series CPU/RAM/disk/response time/steal; unique `(site_id, collected_at)` so retries are safe |
+| `metrics` | Time-series CPU/RAM/disk/response time/steal/iowait; unique `(site_id, collected_at)` so retries are safe |
 | `site_status` | One row per site with the latest state, upserted on every ingest; Realtime target |
 | `error_logs` | Redacted error log lines |
 | `incidents` | Detected incidents, status, diagnosis |
