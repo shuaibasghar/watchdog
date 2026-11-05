@@ -1,0 +1,140 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
+import { Card, PageHeader, StatCard } from "@/components/ui/card";
+import { Empty, LoadError, Loading } from "@/components/ui/query-state";
+import { Badge, SiteStatusBadge } from "@/components/ui/status-badge";
+import { formatDateTime, formatPercent, formatUptime, timeAgo } from "@/lib/format";
+import type { MetricRange, SiteDetail } from "@/types/dashboard";
+import { useMetrics, useSite } from "./hooks";
+import { MetricCharts } from "./metric-charts";
+
+const RANGES: { value: MetricRange; label: string }[] = [
+  { value: "1h", label: "1 hour" },
+  { value: "6h", label: "6 hours" },
+  { value: "24h", label: "24 hours" },
+  { value: "7d", label: "7 days" },
+];
+
+export function SiteDetailView({ id }: { id: string }) {
+  const router = useRouter();
+  const site = useSite(id);
+  const unverified = site.data?.ownership === "pending";
+
+  // A site whose domain is not verified yet continues the add-site steps.
+  useEffect(() => {
+    if (unverified) router.replace(`/sites/new/${id}`);
+  }, [unverified, id, router]);
+
+  if (site.isPending) return <Loading label="Loading the site..." />;
+  if (site.isError) return <LoadError message="This site could not be found." onRetry={() => site.refetch()} />;
+  if (unverified) return <Loading label="Opening the verification steps..." />;
+  return <VerifiedSite site={site.data} />;
+}
+
+function VerifiedSite({ site }: { site: SiteDetail }) {
+  const [range, setRange] = useState<MetricRange>("6h");
+  const metrics = useMetrics(site.id, range);
+  const latest = site.latest;
+  const proxyName = site.proxy === "caddy" ? "Caddy" : site.proxy === "nginx" ? "Nginx" : null;
+
+  return (
+    <>
+      <p className="mb-2 text-sm">
+        <Link href="/" className="opacity-70 hover:underline">
+          &larr; All sites
+        </Link>
+      </p>
+      <PageHeader
+        title={site.name}
+        subtitle={`${site.hostname} · ${site.runtime === "docker" ? "Docker" : "PM2"}${proxyName ? ` behind ${proxyName}` : ""}`}
+        action={<SiteStatusBadge status={site.status} />}
+      />
+
+      <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-5">
+        <StatCard label="Last seen" value={<span className="text-lg">{timeAgo(site.lastSeenAt)}</span>} />
+        <StatCard
+          label="CPU"
+          value={formatPercent(latest?.cpu)}
+          hint={`steal ${formatPercent(latest?.cpuSteal)} · wait ${formatPercent(latest?.cpuIowait)}`}
+        />
+        <StatCard label="Memory" value={formatPercent(latest?.ram)} />
+        <StatCard label="Disk" value={formatPercent(latest?.disk)} />
+        <StatCard
+          label="Reply"
+          value={latest?.responseMs == null ? "No answer" : `${latest.responseMs} ms`}
+          hint={latest?.httpStatus ? `HTTP ${latest.httpStatus}` : undefined}
+        />
+      </div>
+
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-lg font-semibold">Metrics</h2>
+        <div role="group" aria-label="Time range" className="flex rounded-lg border border-foreground/25 p-0.5">
+          {RANGES.map((r) => (
+            <button
+              key={r.value}
+              type="button"
+              aria-pressed={range === r.value}
+              onClick={() => setRange(r.value)}
+              className={`rounded-md px-3 py-1 text-xs font-medium ${
+                range === r.value ? "bg-foreground text-background" : "hover:bg-foreground/10"
+              }`}
+            >
+              {r.label}
+            </button>
+          ))}
+        </div>
+      </div>
+      {metrics.isPending && <Loading label="Loading charts..." />}
+      {metrics.isError && <LoadError onRetry={() => metrics.refetch()} />}
+      {metrics.data && metrics.data.length > 0 && <MetricCharts points={metrics.data} range={range} />}
+      {metrics.data && metrics.data.length === 0 && <Empty>No data yet. Start the collector on your server.</Empty>}
+
+      <div className="mt-8 grid gap-4 lg:grid-cols-2">
+        <Card>
+          <h2 className="mb-3 font-semibold">{site.runtime === "docker" ? "Containers" : "PM2 processes"}</h2>
+          {site.services.length === 0 ? (
+            <p className="text-sm opacity-70">Nothing reported yet.</p>
+          ) : (
+            <ul className="divide-y divide-foreground/10">
+              {site.services.map((s) => (
+                <li key={s.name} className="flex items-center justify-between gap-3 py-2 text-sm">
+                  <div className="min-w-0">
+                    <p className="truncate font-medium">{s.name}</p>
+                    <p className="text-xs opacity-60">
+                      Up {formatUptime(s.uptimeSeconds)} · {s.restarts} restart{s.restarts === 1 ? "" : "s"}
+                    </p>
+                  </div>
+                  <Badge tone={s.state === "running" ? "green" : s.state === "restarting" ? "amber" : "red"}>
+                    {s.state === "running" ? "Running" : s.state === "restarting" ? "Restarting" : "Stopped"}
+                  </Badge>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+
+        <Card>
+          <h2 className="mb-3 font-semibold">Recent errors</h2>
+          {site.errorLogs.length === 0 ? (
+            <p className="text-sm opacity-70">No errors in the logs.</p>
+          ) : (
+            <ul className="space-y-3">
+              {site.errorLogs.map((log) => (
+                <li key={`${log.at}-${log.source}`} className="text-sm">
+                  <p className="flex items-center gap-2 text-xs opacity-60">
+                    <Badge tone={log.level === "error" ? "red" : "amber"}>{log.level === "error" ? "Error" : "Warning"}</Badge>
+                    {log.source} · {formatDateTime(log.at)}
+                  </p>
+                  <p className="mt-1 font-mono text-xs break-words">{log.message}</p>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+      </div>
+    </>
+  );
+}
