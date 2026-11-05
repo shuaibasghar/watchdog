@@ -6,11 +6,14 @@ import { Empty, LoadError, Loading } from "@/components/ui/query-state";
 import { SiteStatusBadge } from "@/components/ui/status-badge";
 import { formatPercent, timeAgo } from "@/lib/format";
 import type { Site } from "@/types/dashboard";
-import { usePendingApprovals, useSites } from "./hooks";
+import { FleetCharts } from "./fleet-charts";
+import { useIncidents, usePendingApprovals, useSites } from "./hooks";
+import { ScanButton } from "./scan-button";
 
 export function SitesOverview() {
   const sites = useSites();
   const pending = usePendingApprovals();
+  const incidents = useIncidents();
 
   const list = sites.data ?? [];
   const up = list.filter((s) => s.status === "up").length;
@@ -23,9 +26,12 @@ export function SitesOverview() {
         title="Your sites"
         subtitle="Live status of every website you monitor."
         action={
-          <Link href="/sites/new" className={buttonClass}>
-            Add site
-          </Link>
+          <div className="flex gap-2">
+            {list.some((s) => s.ownership === "active") && <ScanButton />}
+            <Link href="/sites/new" className={buttonClass}>
+              Add site
+            </Link>
+          </div>
         }
       />
 
@@ -35,6 +41,8 @@ export function SitesOverview() {
         <StatCard label="Open incidents" value={openIncidents} />
         <StatCard label="Waiting for you" value={pending} hint="approval requests" />
       </div>
+
+      {sites.isSuccess && <FleetCharts sites={list} incidents={incidents.data ?? []} />}
 
       {sites.isPending && <Loading label="Loading your sites..." />}
       {sites.isError && <LoadError onRetry={() => sites.refetch()} />}

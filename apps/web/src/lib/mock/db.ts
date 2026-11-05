@@ -13,6 +13,7 @@ import type {
   Incident,
   MetricPoint,
   MetricRange,
+  ScanResult,
   Site,
   SiteDetail,
   TraceStep,
@@ -462,6 +463,32 @@ export async function rotateToken(siteId: string): Promise<CollectorToken> {
   if (site.ownership !== "active") throw new Error("Verify the domain first.");
   log("Owner", "Collector token rotated", `${site.name}: the old token stopped working.`);
   return { token: randomToken() };
+}
+
+/** Check a site right now instead of waiting for the next collector report. */
+export async function scanSite(siteId: string): Promise<ScanResult> {
+  await sleep(1200);
+  const site = find(siteId);
+  if (site.ownership !== "active") throw new Error("Verify the domain before scanning it.");
+
+  site.lastSeenAt = iso(Date.now());
+  const latest = site.latest;
+  if (latest && site.status === "up") {
+    const wobble = (value: number, spread: number) => Math.min(100, Math.max(0, Math.round(value + (Math.random() - 0.5) * spread)));
+    site.latest = {
+      ...latest,
+      cpu: wobble(latest.cpu, 10),
+      ram: wobble(latest.ram, 4),
+      responseMs: Math.round(120 + Math.random() * 140),
+      httpStatus: 200,
+    };
+  }
+  return { siteId, siteName: site.name, status: site.status === "up" ? "up" : "down", responseMs: site.latest?.responseMs ?? null };
+}
+
+export async function scanAll(): Promise<ScanResult[]> {
+  const targets = db().sites.filter((s) => s.ownership === "active");
+  return Promise.all(targets.map((s) => scanSite(s.id)));
 }
 
 export async function removeSite(siteId: string): Promise<void> {

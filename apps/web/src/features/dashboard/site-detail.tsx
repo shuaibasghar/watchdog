@@ -10,6 +10,7 @@ import { formatDateTime, formatPercent, formatUptime, timeAgo } from "@/lib/form
 import type { MetricRange, SiteDetail } from "@/types/dashboard";
 import { useMetrics, useSite } from "./hooks";
 import { MetricCharts } from "./metric-charts";
+import { ScanButton } from "./scan-button";
 
 const RANGES: { value: MetricRange; label: string }[] = [
   { value: "1h", label: "1 hour" },
@@ -50,7 +51,12 @@ function VerifiedSite({ site }: { site: SiteDetail }) {
       <PageHeader
         title={site.name}
         subtitle={`${site.hostname} · ${site.runtime === "docker" ? "Docker" : "PM2"}${proxyName ? ` behind ${proxyName}` : ""}`}
-        action={<SiteStatusBadge status={site.status} />}
+        action={
+          <div className="flex items-center gap-3">
+            <SiteStatusBadge status={site.status} />
+            <ScanButton siteId={site.id} />
+          </div>
+        }
       />
 
       <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-5">

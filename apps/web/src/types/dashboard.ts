@@ -124,3 +124,11 @@ export type ChatAnswer = {
 
 /** Shown once, when a site is verified or its token is rotated. */
 export type CollectorToken = { token: string };
+
+/** The answer of an on-demand scan of one site. */
+export type ScanResult = {
+  siteId: string;
+  siteName: string;
+  status: "up" | "down";
+  responseMs: number | null;
+};

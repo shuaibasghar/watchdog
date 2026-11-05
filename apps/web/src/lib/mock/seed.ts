@@ -38,10 +38,12 @@ export function buildMetrics(profile: MetricProfile, range: MetricRange, now: nu
   const random = seededRandom(profile.seed);
   const points: MetricPoint[] = [];
   const count = Math.floor(minutes / stepMinutes);
+  // Snap to a step boundary so every site (and every reload) gets the same timestamps.
+  const end = Math.floor(now / (stepMinutes * MINUTE)) * stepMinutes * MINUTE;
 
   for (let i = count; i >= 0; i--) {
     const minutesAgo = i * stepMinutes;
-    const at = now - minutesAgo * MINUTE;
+    const at = end - minutesAgo * MINUTE;
     // A slow daily wave plus noise, so the lines look like a real server.
     const wave = Math.sin((at / MINUTE / 1440) * Math.PI * 2);
     const down = profile.downForMinutes !== undefined && minutesAgo <= profile.downForMinutes;

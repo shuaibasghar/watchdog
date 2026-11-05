@@ -89,6 +89,16 @@ export function useRotateToken() {
   return useMutation({ mutationFn: (siteId: string) => backend.rotateToken(siteId), onSettled: refresh });
 }
 
+export function useScanSite() {
+  const refresh = useRefreshAll();
+  return useMutation({ mutationFn: (siteId: string) => backend.scanSite(siteId), onSettled: refresh });
+}
+
+export function useScanAll() {
+  const refresh = useRefreshAll();
+  return useMutation({ mutationFn: () => backend.scanAll(), onSettled: refresh });
+}
+
 export function useRemoveSite() {
   const refresh = useRefreshAll();
   return useMutation({ mutationFn: (siteId: string) => backend.removeSite(siteId), onSettled: refresh });
