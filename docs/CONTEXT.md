@@ -201,7 +201,7 @@ The collector connects outbound only, so the VPS needs no open inbound port for 
 | LLM | GPT-4o-mini for tool-calling, reasoning and intent (single model) |
 | Backend | FastAPI, Pydantic, SSE for agent events |
 | Database | Supabase (Postgres, Auth, Realtime, pgvector if needed) |
-| Frontend | Next.js, Tailwind, shadcn/ui, Recharts, supabase-js |
+| Frontend | Next.js (App Router), TypeScript, Tailwind CSS 4, TanStack Query, shadcn/ui, Recharts, supabase-js. Reads go to Supabase (RLS), writes go through the API |
 | Channels | WhatsApp Cloud API (webhook), web chat |
 | Collector | Python service: psutil, Docker SDK, PM2 (`pm2 jlist`), Caddy JSON and Nginx logs; Docker access behind `docker-socket-proxy` |
 | Infra | Docker Compose, Caddy, Ubuntu 24.04 on Contabo VPS |
