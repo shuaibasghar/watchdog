@@ -1,0 +1,220 @@
+from datetime import datetime, timedelta, timezone
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from postgrest.exceptions import APIError
+from pydantic import BaseModel, Field
+
+from app.db.client import get_supabase
+from app.deps import CurrentUser, get_current_user
+from app.dns_verify import DnsResult, check_txt, txt_record_name, txt_record_value
+from app.hostnames import normalize_hostname
+from app.security import generate_token, generate_verification_token, hash_token
+
+router = APIRouter(prefix="/sites", tags=["sites"])
+
+# Fixed for now; they move to per-tenant settings later.
+MAX_SITES_PER_TENANT = 5
+CHALLENGE_TTL = timedelta(days=7)
+MIN_SECONDS_BETWEEN_ATTEMPTS = 30  # DNS needs time to propagate; this also limits lookups
+MAX_ATTEMPTS_PER_CHALLENGE = 100
+UNIQUE_VIOLATION = "23505"
+
+# Sites a user may verify: new ones, and ones suspended because the record disappeared.
+VERIFIABLE_STATUSES = ["pending_verification", "suspended"]
+
+
+class AddSiteIn(BaseModel):
+    hostname: str = Field(max_length=253)
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _parse_time(value: str) -> datetime:
+    return datetime.fromisoformat(value.replace("Z", "+00:00"))
+
+
+def _challenge_body(site: dict, challenge: dict) -> dict:
+    """What the user needs to add to their DNS."""
+    return {
+        "site_id": site["id"],
+        "hostname": site["hostname"],
+        "status": site["status"],
+        "txt_record_name": txt_record_name(site["hostname"]),
+        "txt_record_value": txt_record_value(challenge["token"]),
+        "expires_at": challenge["expires_at"],
+    }
+
+
+def _own_site(site_id: UUID, user: CurrentUser) -> dict:
+    """The site, only if it belongs to the user's tenant. Another tenant's site and a site
+    that does not exist both give 404, so ids of other tenants cannot be probed."""
+    rows = (
+        get_supabase()
+        .table("sites")
+        .select("id, tenant_id, hostname, status")
+        .eq("id", str(site_id))
+        .eq("tenant_id", str(user.tenant_id))
+        .limit(1)
+        .execute()
+        .data
+    )
+    if not rows:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="site not found")
+    return rows[0]
+
+
+def _open_challenge(site_id: str) -> dict | None:
+    rows = (
+        get_supabase()
+        .table("domain_verifications")
+        .select("*")
+        .eq("site_id", site_id)
+        .is_("verified_at", "null")
+        .limit(1)
+        .execute()
+        .data
+    )
+    return rows[0] if rows else None
+
+
+def _new_challenge(site: dict) -> dict:
+    db = get_supabase()
+    # An expired challenge is replaced; the unique index allows one open challenge per site.
+    db.table("domain_verifications").delete().eq("site_id", site["id"]).is_("verified_at", "null").execute()
+    row = {
+        "tenant_id": site["tenant_id"],
+        "site_id": site["id"],
+        "hostname": site["hostname"],
+        "token": generate_verification_token(),
+        "expires_at": (_now() + CHALLENGE_TTL).isoformat(),
+    }
+    return db.table("domain_verifications").insert(row).execute().data[0]
+
+
+@router.post("", status_code=status.HTTP_201_CREATED)
+def add_site(body: AddSiteIn, user: CurrentUser = Depends(get_current_user)) -> dict:
+    """Add a hostname. The site stays pending (nothing is monitored) until the DNS TXT
+    record shown in the response is published and verified."""
+    try:
+        hostname = normalize_hostname(body.hostname)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+
+    db = get_supabase()
+    count = db.table("sites").select("id", count="exact").eq("tenant_id", str(user.tenant_id)).execute().count
+    if count is not None and count >= MAX_SITES_PER_TENANT:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="site limit reached")
+
+    try:
+        site = (
+            db.table("sites")
+            .insert({
+                "tenant_id": str(user.tenant_id),
+                "name": hostname,
+                "url": f"https://{hostname}",
+                "hostname": hostname,
+                "status": "pending_verification",
+            })
+            .execute()
+            .data[0]
+        )
+    except APIError as exc:
+        if exc.code == UNIQUE_VIOLATION:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="this hostname is already in your account")
+        raise
+
+    return _challenge_body(site, _new_challenge(site))
+
+
+@router.post("/{site_id}/challenge")
+def get_challenge(site_id: UUID, user: CurrentUser = Depends(get_current_user)) -> dict:
+    """Show the TXT record to publish. Returns the current one while it is still valid,
+    and issues a new one after it expired."""
+    site = _own_site(site_id, user)
+    if site["status"] == "active":
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="site is already verified")
+
+    challenge = _open_challenge(site["id"])
+    if challenge is None or _parse_time(challenge["expires_at"]) <= _now():
+        challenge = _new_challenge(site)
+    return _challenge_body(site, challenge)
+
+
+@router.post("/{site_id}/verify")
+def verify_site(site_id: UUID, user: CurrentUser = Depends(get_current_user)) -> dict:
+    """Check the DNS TXT record. On success the site becomes active and the collector token
+    is returned once; only its hash is stored, so it cannot be shown again."""
+    site = _own_site(site_id, user)
+    if site["status"] == "active":
+        return {"site_id": site["id"], "status": "active", "verified": True}
+
+    challenge = _open_challenge(site["id"])
+    if challenge is None or _parse_time(challenge["expires_at"]) <= _now():
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="no valid challenge, call POST /sites/{id}/challenge first",
+        )
+
+    # Limits come first, so a script cannot turn this endpoint into a DNS lookup machine.
+    if challenge["attempts"] >= MAX_ATTEMPTS_PER_CHALLENGE:
+        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail="too many attempts for this challenge")
+    last = challenge["last_attempt_at"]
+    if last is not None:
+        wait = MIN_SECONDS_BETWEEN_ATTEMPTS - (_now() - _parse_time(last)).total_seconds()
+        if wait > 0:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail=f"wait {int(wait) + 1} seconds before checking again",
+                headers={"Retry-After": str(int(wait) + 1)},
+            )
+
+    db = get_supabase()
+    # Counted before the lookup, so parallel requests cannot all slip past the limit.
+    db.table("domain_verifications").update(
+        {"attempts": challenge["attempts"] + 1, "last_attempt_at": _now().isoformat()}
+    ).eq("id", challenge["id"]).execute()
+
+    result = check_txt(site["hostname"], challenge["token"])
+    if result is not DnsResult.VERIFIED:
+        return {
+            **_challenge_body(site, challenge),
+            "verified": False,
+            "reason": "txt_record_not_found" if result is DnsResult.NOT_FOUND else "dns_lookup_failed",
+        }
+
+    collector_token = generate_token()
+    try:
+        activated = (
+            db.table("sites")
+            .update({
+                "status": "active",
+                "verified_at": _now().isoformat(),
+                "verification_method": "dns_txt",
+                "collector_token_hash": hash_token(collector_token),
+            })
+            .eq("id", site["id"])
+            # Only if still pending/suspended: a parallel verify must not issue a second token.
+            .in_("status", VERIFIABLE_STATUSES)
+            .execute()
+            .data
+        )
+    except APIError as exc:
+        if exc.code == UNIQUE_VIOLATION:
+            # Another tenant already holds this hostname as active.
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="this hostname is already verified by another account")
+        raise
+
+    if not activated:
+        return {"site_id": site["id"], "status": "active", "verified": True}
+
+    db.table("domain_verifications").update({"verified_at": _now().isoformat()}).eq("id", challenge["id"]).execute()
+    return {
+        "site_id": site["id"],
+        "status": "active",
+        "verified": True,
+        # Shown once. Put it in the collector's .env as COLLECTOR_TOKEN.
+        "collector_token": collector_token,
+    }

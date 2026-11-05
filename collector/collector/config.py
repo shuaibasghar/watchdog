@@ -23,10 +23,16 @@ class Settings(BaseSettings):
     site_url: str = Field(min_length=1)
     # Seconds between samples.
     collect_interval_sec: int = Field(30, ge=1)
+    # Filesystem whose usage is reported. In a container, mount the host path read-only and
+    # point this at it, otherwise "/" is the container's own filesystem.
+    disk_path: str = "/"
 
     @field_validator("api_url", "site_url")
     @classmethod
-    def strip_trailing_slash(cls, value: str) -> str:
+    def clean_url(cls, value: str) -> str:
+        # Only web URLs: rejects file://, ftp:// and the like before anything is requested.
+        if not value.startswith(("http://", "https://")):
+            raise ValueError("must start with http:// or https://")
         return value.rstrip("/")
 
 

@@ -2,7 +2,7 @@
 
 Tracks what is done and what remains. Feature tags (Must / Should / Later) and phases come from [CONTEXT.md](CONTEXT.md). Update this file when work lands.
 
-Last updated: 4 Nov 2026.
+Last updated: 5 Nov 2026.
 
 ## Done
 
@@ -15,6 +15,9 @@ Last updated: 4 Nov 2026.
 - [x] `app/security.py` (token generate and SHA-256 hash), `app/deps.py` (token to site lookup), `POST /ingest` (metrics insert, retry-safe, `site_status` upsert). Auth and validation tested; end-to-end test with the demo token still to run by hand
 - [x] Collector config (`collector/collector/config.py`; no Supabase keys, only API URL and token)
 - [x] Collector system metrics (`collector/collector/metrics.py`): CPU, steal, iowait, RAM, disk. Handles Linux-only fields (null elsewhere), out-of-range values (clamped) and a bad disk path (disk null). Not yet unit-tested
+- [x] Collector site check (`collector/collector/site_check.py`): `is_up`, `http_status`, `response_time_ms`. 2xx/3xx/4xx up, 5xx down; timeout, refused, DNS, TLS error, redirect loop and bad URL are down with no status. Body is not downloaded. Collector config only accepts http/https URLs. Tried against a local test server, no unit tests yet
+- [x] Collector sender and program (`collector/collector/sender.py`, `main.py`; run with `python -m collector` from `collector/`). Fixed-rate loop with no drift, skips missed slots, never crashes on one bad cycle, stops cleanly on Ctrl+C or SIGTERM, reports bad settings without printing values. Samples that cannot be delivered are kept (up to 120, oldest dropped first) and resent in order; 401/403/422 are dropped with an error log, 429/5xx/network errors are retried. Tried against a fake API. Not yet run against the real API
+- [x] Site ownership (multi-tenant): migration `0017` (site `hostname`, `status`, verification fields, `domain_verifications`), `app/hostnames.py` (rejects URLs, ports, IPs, localhost, internal and reserved names, wildcards), `app/dns_verify.py` (TXT lookup, handles split strings, missing records, DNS failures), `app/sites.py` (`POST /sites`, `/challenge`, `/verify`), `get_current_user` (Supabase login), `/ingest` accepts only active sites. Logic tested with a fake database and fake DNS (61 checks) plus one real lookup. Not yet tested with a real login or a real DNS record
 - [x] Migrations applied to the linked Supabase project with `supabase db reset --linked`: `0001` tenants, `0002` sites, `0003` tenant_members (+ RLS helper), `0004` metrics, `0005` site_status (Realtime), `0006` metrics retention (pg_cron, 14 days), `0007` error_logs, `0008` incidents, `0009` agent_runs, `0010` agent_steps, `0011` commands, `0012` audit_log, `0013` api_policies, `0014` wa_messages
 - [x] Migrations pushed later with `supabase db push`: `0015` `restart_pm2_process` in the action check, `0016` `metrics.cpu_iowait_percent`
 
@@ -22,7 +25,8 @@ Last updated: 4 Nov 2026.
 
 ### Phase 1: Supabase schema, collector, local compose, dashboard Overview
 - [ ] [Must] API `GET /commands/next` and the command result endpoint (per-site token; collector never holds Supabase keys)
-- [ ] [Must] Collector: site check (`is_up`, `http_status`, `response_time_ms`), sender loop for `POST /ingest` with retry, container status, uptime
+- [ ] [Must] Collector: container status, uptime
+- [ ] [Must] Site check hardening: `trust_env=False`, tri-state `is_up` (unknown when the collector itself cannot check), `error_kind` (needs a migration), a total deadline for the whole check. Timing split and async are later
 - [ ] [Should] Unit tests for collector metrics and `/ingest` (auth, validation, duplicate retry)
 - [ ] [Must] Collector: Caddy and Nginx log parsing, error logs, PII redaction, heartbeat
 - [ ] [Must] Collector: PM2 process status (`pm2 jlist`), runtime and proxy detection per site
@@ -51,6 +55,24 @@ Last updated: 4 Nov 2026.
 - [ ] [Must] Result verification before reporting success
 - [ ] [Must] Audit log
 - [ ] [Should] Redeploy and rollback
+
+### Phase 4b: Accounts and site onboarding (multi-tenant, decided 5 Nov 2026)
+- [ ] [Must] Supabase Auth sign up and log in in the web app
+- [x] Migration `0017`: `sites.hostname`, `status`, `verified_at`, `verification_method`; `domain_verifications` table
+- [x] Add-site endpoint with hostname validation; the site starts `pending_verification`
+- [x] DNS TXT verification (`_watchdog.<hostname>` = `watchdog-verify=<token>`): token expiry, rate-limited attempts
+- [ ] [Must] Re-check the TXT record periodically and suspend the site if it disappears (needs a scheduled job)
+- [x] Collector token issued only after verification, shown once, stored hashed
+- [ ] [Must] Collector token rotation (a lost token cannot be shown again)
+- [ ] [Must] Owner phone verification by WhatsApp code
+- [ ] [Must] Per-tenant limits (sites, verification attempts, API calls, LLM tokens, WhatsApp messages)
+- [ ] [Must] SSRF guard for server-side fetches of user hostnames
+- [ ] [Must] RLS write rules and tenant isolation tests
+- [ ] [Must] Actions opt-in per site setting (off by default)
+- [x] Admin-created sites (the demo seed) skip verification and are marked `verification_method = admin`
+- [ ] [Must] Create a tenant and membership on first login (a new user has no tenant yet and gets 403)
+- [ ] [Must] Web UI: sign up, add site, show the TXT record, verify
+- [ ] [Must] End-to-end test with a real Supabase login and a real DNS record
 
 ### Phase 5: Evaluation
 - [ ] [Must] Fault-injection scripts

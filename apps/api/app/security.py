@@ -13,6 +13,15 @@ def generate_token() -> str:
     return "wd_" + secrets.token_urlsafe(32)
 
 
+def generate_verification_token() -> str:
+    """Random value the user publishes in a DNS TXT record to prove they control a domain.
+
+    Not a secret (it ends up in public DNS), but it must be unguessable so nobody else can
+    pre-publish it for a hostname they do not own.
+    """
+    return secrets.token_urlsafe(24)
+
+
 def hash_token(token: str) -> str:
     """Return the SHA-256 hex digest of a token.
 

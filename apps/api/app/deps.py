@@ -41,6 +41,8 @@ def get_current_site(
         .table("sites")
         .select("id, tenant_id")
         .eq("collector_token_hash", hash_token(credentials.credentials))
+        # A site that is pending or suspended (domain not verified) is not accepted.
+        .eq("status", "active")
         .limit(1)
         .execute()
     )
@@ -49,3 +51,54 @@ def get_current_site(
 
     row = result.data[0]
     return CurrentSite(id=UUID(row["id"]), tenant_id=UUID(row["tenant_id"]))
+
+
+@dataclass(frozen=True)
+class CurrentUser:
+    """A logged-in dashboard user and the tenant they act for."""
+
+    id: UUID
+    tenant_id: UUID
+
+
+def get_current_user(
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+) -> CurrentUser:
+    """Identify the user from their Supabase Auth access token (Authorization: Bearer <jwt>).
+
+    Supabase checks the token (signature, expiry). The tenant comes from tenant_members in
+    the database, never from the request, so a user can only act for their own tenant.
+    """
+    if credentials is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="login required",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    db = get_supabase()
+    try:
+        user = db.auth.get_user(credentials.credentials).user
+    except Exception:
+        # Invalid or expired token (an unreachable auth service also lands here).
+        user = None
+    if user is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="invalid or expired login",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    # v1: one owner tenant per user. The oldest membership wins if there are several.
+    rows = (
+        db.table("tenant_members")
+        .select("tenant_id")
+        .eq("user_id", str(user.id))
+        .order("created_at")
+        .limit(1)
+        .execute()
+        .data
+    )
+    if not rows:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="this account has no tenant yet")
+    return CurrentUser(id=UUID(str(user.id)), tenant_id=UUID(rows[0]["tenant_id"]))

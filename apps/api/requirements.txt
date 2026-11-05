@@ -14,6 +14,9 @@ langchain-core
 langchain-openai
 openai
 
+# Site ownership (DNS TXT lookup)
+dnspython
+
 # Database
 supabase
 psycopg[binary,pool]

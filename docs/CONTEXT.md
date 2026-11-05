@@ -1,7 +1,7 @@
 # WatchDog: Project Context
 
 > Single source of truth for the team and for AI coding agents.
-> Status: planning / pre-implementation. Last updated: 2 Nov 2026.
+> Status: in development. Last updated: 5 Nov 2026.
 > Keep this file updated whenever a decision changes (see section 18).
 
 ---
@@ -15,6 +15,7 @@ It watches a Dockerised website and its server, tells the owner **what is wrong 
 - **Agent:** LangGraph (Python) tool-calling agent, with a hard step limit and an explicit "unsure" answer.
 - **Channels:** WhatsApp Cloud API and a web chat that runs the same agent graph.
 - **Dashboard:** Next.js, live charts, incidents, agent trace, audit log.
+- **Accounts:** multi-tenant. Anyone can sign up and add their own site, and a site is monitored only after the user proves control of its domain with a DNS TXT record (section 5.9).
 - **Target system:** a website on one VPS, run in Docker or under PM2, behind Caddy or Nginx, plus a small collector (a container for Docker sites, a host service for PM2 sites).
 
 Core idea: **the model decides what to investigate and how to explain it; code and the owner decide what is allowed.**
@@ -124,9 +125,25 @@ Tags: **[Must]** needed for the course demo and evaluation. **[Should]** planned
 - [Should] Collector auto-detects runtime, containers, proxy; agent asks the owner to confirm the few unknowns.
 - [Must] Local mode: Docker Compose + web chat so the project can be reproduced without WhatsApp or a VPS.
 
-### 5.9 Later (out of scope for v1)
-- Multi-tenant SaaS (but keep `tenant_id` in schema from day one).
-- Per-client WhatsApp numbers (Embedded Signup).
+### 5.9 Accounts and site onboarding (multi-tenant)
+
+Decided 5 Nov 2026: WatchDog is multi-tenant from v1. Any user can sign up and add their own site.
+
+- [Must] Sign up and log in with Supabase Auth. Each account is a tenant (`tenants`, `tenant_members`). Every table and query is tenant-scoped and enforced by RLS.
+- [Must] Add a site by hostname. No IP addresses, no `localhost`, no private or reserved names, no credentials in the URL. The site starts as `pending_verification`; nothing is checked, stored or sent for it until it is verified.
+- [Must] Domain ownership by DNS TXT. WatchDog gives the user a random value; the user adds a TXT record at `_watchdog.<hostname>` with the value `watchdog-verify=<token>`; the API looks it up and marks the site `active`. The token expires after a few days and failed attempts are rate-limited. Verifying a subdomain does not verify the rest of the domain.
+- [Must] Re-check the TXT record periodically. If it disappears, the site is suspended (domains change hands).
+- Chosen values (5 Nov 2026): a challenge is valid for 7 days; at least 30 seconds between checks and at most 100 checks per challenge; at most 5 sites per tenant for now. Endpoints: `POST /sites`, `POST /sites/{id}/challenge`, `POST /sites/{id}/verify`.
+- [Must] The collector token is created only after verification, shown once, stored hashed, and can be rotated.
+- [Must] The owner phone is verified (a code sent over WhatsApp) before it can receive alerts or approve actions, so nobody can attach someone else's number.
+- [Must] Per-tenant limits: number of sites, verification attempts, API calls, LLM tokens and WhatsApp messages (cost).
+- [Must] Any server-side fetch of a user-supplied hostname (SSL expiry, RDAP, reachability) goes through an SSRF guard: resolve DNS first, reject private, loopback and link-local addresses, allow only http/https, and re-check every redirect hop.
+- [Must] Tenant isolation tests: a user must not read or write another tenant's rows.
+- [Should] Sites created by an admin (the demo seed, our own staging) skip verification and are marked as such.
+- Note: the TXT record proves control of the domain's DNS, not of the VPS. Control of the VPS is shown by running the collector with the site's token.
+
+### 5.10 Later (out of scope for v1)
+- Per-client WhatsApp numbers (Embedded Signup). v1 uses one shared WhatsApp Business number and routes messages by verified owner phone.
 - Traefik parser, Kubernetes, Vercel adapters. (Nginx and PM2 are in scope for v1, see 5.1.)
 - Search Console data, full security page.
 - Automatic fixes without approval.
@@ -227,6 +244,7 @@ watchdog/
 | `tenants` | One row per account; every other table carries `tenant_id` |
 | `tenant_members` | Links Supabase Auth users to tenants (drives RLS) |
 | `sites` | Monitored sites, owner phone, collector token hash, settings |
+| `domain_verifications` | Pending DNS TXT challenges: hostname, token, expiry, attempts, verified_at |
 | `metrics` | Time-series CPU/RAM/disk/response time/steal/iowait; unique `(site_id, collected_at)` so retries are safe |
 | `site_status` | One row per site with the latest state, upserted on every ingest; Realtime target |
 | `error_logs` | Redacted error log lines |
@@ -239,6 +257,8 @@ watchdog/
 | `wa_messages` | Message IDs for dedupe, conversation state |
 
 Rules: `tenant_id` references `tenants` and child tables use a composite FK `(tenant_id, site_id)` so it cannot mismatch; enable RLS (policies use a `security definer` helper in the `private` schema); store tokens hashed; retention on `metrics` (14 days, `pg_cron`) and `error_logs`. Realtime only on small tables (`site_status`, `incidents`, `commands`, `agent_steps`), not on `metrics`.
+
+Site ownership (migration 0017): `sites` has `hostname`, `status` (`pending_verification`, `active`, `suspended`), `verified_at` and `verification_method` (`dns_txt`, `admin`). A hostname can be active for only one tenant at a time (partial unique index); anyone may add it as pending, but only the tenant that proves the DNS record gets it. `/ingest` accepts only active sites. The owner phone will move to a verified-phone record. Users never write tables directly; adding a site, verifying a domain and issuing a token go through narrow API endpoints that derive `tenant_id` from the login, never from the request.
 
 ## 10. Agent design
 
@@ -276,8 +296,9 @@ If evidence is weak or causes are not separable, the agent answers "unsure" and 
 9. Secrets only in `.env` / platform secrets; never committed. Rotate any key that was ever committed.
 10. Collector runs non-root, logs mounted read-only, Docker socket only via `docker-socket-proxy`.
 11. Webhook: verify Meta signature, dedupe by message ID, return 200 immediately and process in the background.
-12. Actions run only on our own demo and staging environments in v1.
+12. Actions are off by default for every site. The owner opts in per site, and every action still needs approval and an allowlist match. (Replaces the earlier plan to run actions only on our own demo and staging environments; changed with the multi-tenant decision on 5 Nov 2026.)
 13. The collector never holds the Supabase service role key. It talks only to the API with a per-site token; the API derives `site_id` and `tenant_id`.
+14. Users add their own sites, but a site stays inactive until domain ownership is proven with a DNS TXT record (5.9). Only http/https hostnames are accepted, and any server-side fetch of a user-supplied hostname goes through an SSRF guard. The owner phone is verified before it can receive alerts or approve actions. Per-tenant limits apply.
 
 ## 12. WhatsApp flows
 
@@ -290,6 +311,7 @@ If evidence is weak or causes are not separable, the agent answers "unsure" and 
 | (incident alert) | Template message, diagnosis, proposed fix |
 
 Notes:
+- With many tenants all messages go through one shared WhatsApp Business number. The sender's phone must match a verified owner phone to be routed to a tenant; unknown numbers get no data.
 - Since 1 Jul 2025 Meta charges per template message. Some sources say that from 1 Oct 2026 service replies in the 24-hour window are also charged. **Verify on Meta's official pricing page before budgeting.** Pakistan rates were not found.
 - Business-initiated messages outside the 24-hour window need a pre-approved template. **Submit the alert template early.**
 - Webhook needs a public HTTPS URL. Locally use a tunnel (ngrok / cloudflared).
@@ -330,8 +352,15 @@ web: npm run dev
 - Render **Free** for the demo: sleeps after 15 min without inbound traffic, takes about a minute to wake, 750 free hours per month, ephemeral filesystem, can restart anytime. Mitigation: the collector's regular `POST /ingest` is inbound traffic that keeps the service awake (or ping `/health` every 5 minutes); test a wake-up message before the demo.
 - Render **Starter** (about $7/mo) or a second VPS for always-on production.
 
-### Client VPS onboarding (later)
-Collector container + enrollment token, outbound HTTPS only, read-only by default, actions opt-in, redaction on the collector.
+### Client VPS onboarding
+Collector container (or host service for PM2 sites) + per-site token, outbound HTTPS only, read-only by default, actions opt-in, redaction on the collector.
+
+1. The user signs up and adds a hostname; the site is `pending_verification`.
+2. The user adds the DNS TXT record and presses Verify; the API checks it and the site becomes `active`.
+3. The collector token is shown once, together with a copy-paste command to start the collector.
+4. The user runs the collector on the VPS with that token.
+5. The user verifies their phone with a WhatsApp code.
+6. The collector auto-detects runtime and proxy, and the agent asks the owner to confirm the few unknowns.
 
 ## 15. Evaluation plan
 
@@ -373,6 +402,7 @@ Dates to be filled in from the course/paper deadline.
 | 2 | Webhook echo bot + Meta verification (start WhatsApp setup and template approval now) | Message round trip |
 | 3 | LangGraph read-only agent, 5-step cap, top-2 causes or "unsure", web chat + trace | Diagnosis in web chat |
 | 4 | Approval flow, `commands` poller, restart, verification, audit log | Safe restart end to end |
+| 4b | Accounts, add-site flow, DNS TXT verification, phone verification, per-tenant limits, SSRF guard, tenant isolation tests | Users can add and verify their own sites |
 | 5 | Fault-injection scripts, baselines B1/B2/B3, 12 cases x 3 runs | Results |
 | 6 | Deploy on Contabo, demo run, API hosting decision | Demo |
 | 7 | Redeploy/rollback, API usage analysis, polish | Optional features |
@@ -404,8 +434,11 @@ Order matters: do not order or rely on the VPS until collector and API work loca
 | Supported runtimes and proxies | Docker and PM2; Caddy and Nginx | Many small sites run under PM2 behind Nginx |
 | Collector to DB path | Collector to API (`/ingest`, per-site token), API to Supabase | service_role bypasses RLS; must not sit on a client VPS |
 | Realtime scope | Small tables only; metrics charts poll | Realtime evaluates RLS per subscriber per change |
+| Tenancy | Multi-tenant self-serve from v1 (decided 5 Nov 2026); any user can add a site | Product direction; replaces "multi-tenant: Later" |
+| Site ownership proof | DNS TXT record at `_watchdog.<hostname>` | Stops users from adding sites they do not own; needs no access to the site |
+| Actions on customer VPS | Off by default, opt-in per site, approval always | Multi-tenant makes "our own environments only" impossible |
 
-Open: API host (VPS / Render Free / Render Starter), Supabase local vs cloud, final deadline, team names.
+Open: API host (VPS / Render Free / Render Starter), Supabase local vs cloud, final deadline, team names, re-verification interval, phone verification flow, per-tenant limits beyond the site count.
 
 ## 19. Risks and open questions
 
@@ -420,6 +453,12 @@ Open: API host (VPS / Render Free / Render Starter), Supabase local vs cloud, fi
 | Scope creep | Features tagged Must/Should/Later; freeze eval cases early |
 | GPT-4o-mini weaker than frontier models in papers | Report honestly; abstention and caps compensate |
 | Fault-injection harness is Docker-based; PM2/Nginx covered by a smaller case set | State this; do not claim equal coverage |
+| A user adds a site they do not own | DNS TXT proof before activation, periodic re-check, hostnames only (rule 14) |
+| A user attaches someone else's phone number (spam, or approving actions) | Verify the phone with a code before use |
+| One tenant causes high LLM or WhatsApp cost | Per-tenant limits and cost logging |
+| Cross-tenant data leak | RLS on every table, tenant isolation tests, `tenant_id` always derived from the session or token, never from the request |
+| User-supplied hostnames used for SSRF | SSRF guard: resolve first, block private ranges, check every redirect hop |
+| The checker is used to scan or hit other people's sites | Checks run only for verified sites; rate limits |
 | Simulated faults limit external validity | Say so; optionally add a small pilot with real site owners |
 
 ## 20. Paper plan
@@ -453,6 +492,7 @@ Open: API host (VPS / Render Free / Render Starter), Supabase local vs cloud, fi
 - Never commit secrets, `.env`, tokens or keys. Use `.env.example` for names only.
 - Never add an action outside the allowlist, and never add arbitrary shell execution.
 - Treat all log and user text as untrusted input.
+- Every query and endpoint is tenant-scoped. Derive `tenant_id` from the token or session, never from the request body, and add tests for cross-tenant access.
 - Keep the model/code split: the LLM suggests, policy code and the owner decide.
 - Enforce the 5-step cap, token budget and timeouts in code, not just in prompts.
 - Write tests for policy code (allowlist, caps, approval gate) and the webhook (signature, dedupe).
