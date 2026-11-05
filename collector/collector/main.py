@@ -22,15 +22,19 @@ def collect_and_send(settings: Settings, sender: Sender) -> None:
     metrics = collect_system_metrics(settings.disk_path)
     check = check_site(settings.site_url)
     sender.send(build_payload(collected_at, metrics, check))
+    # No response (site down) means no response time; show a dash instead of "Nonems".
+    response = f"{check.response_time_ms}ms" if check.response_time_ms is not None else "-"
     log.info(
-        "up=%s status=%s response=%sms cpu=%s%% ram=%s%% disk=%s%% waiting=%d",
-        check.is_up, check.http_status, check.response_time_ms,
+        "up=%s status=%s response=%s cpu=%s%% ram=%s%% disk=%s%% waiting=%d",
+        check.is_up, check.http_status, response,
         metrics.cpu_percent, metrics.ram_percent, metrics.disk_percent, sender.buffered,
     )
 
 
 def run() -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    # httpx logs every request at INFO, which doubles the lines per cycle. Our own line says it all.
+    logging.getLogger("httpx").setLevel(logging.WARNING)
 
     try:
         settings = get_settings()
