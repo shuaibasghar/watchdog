@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { SignOutButton } from "@/features/auth/sign-out-button";
 import { useSession } from "@/features/auth/use-session";
+import { ChatWidget } from "@/features/dashboard/chat-view";
 import { usePendingApprovals } from "@/features/dashboard/hooks";
 import { useOnboarding } from "@/features/onboarding/use-onboarding";
 
@@ -11,7 +12,6 @@ const NAV = [
   { href: "/", label: "Sites" },
   { href: "/incidents", label: "Incidents" },
   { href: "/approvals", label: "Approvals" },
-  { href: "/chat", label: "Chat" },
   { href: "/settings", label: "Settings" },
 ] as const;
 
@@ -29,7 +29,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="flex min-h-screen flex-1 flex-col md:flex-row">
-      <aside className="flex shrink-0 flex-col gap-4 border-b border-foreground/15 p-4 md:w-60 md:border-r md:border-b-0">
+      {/* The menu stays in place while the page scrolls. The bottom padding on wide screens leaves
+          room for the chat button, which floats over the bottom left corner. */}
+      <aside className="sticky top-0 z-30 flex shrink-0 flex-col gap-4 border-b border-foreground/15 bg-background p-4 md:h-screen md:w-60 md:overflow-y-auto md:border-r md:border-b-0 md:pb-20">
         <div>
           <Link href="/" className="text-lg font-semibold">
             WatchDog
@@ -68,6 +70,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </aside>
 
       <main className="min-w-0 flex-1 p-4 md:p-8">{children}</main>
+      <ChatWidget />
     </div>
   );
 }
