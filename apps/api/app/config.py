@@ -22,6 +22,9 @@ class Settings(BaseSettings):
     whatsapp_phone_number_id: str = ""
     whatsapp_app_secret: str = ""
 
+    # The one browser origin allowed to call the API (the dashboard). No trailing slash.
+    web_origin: str = "http://localhost:3000"
+
     collector_token: str = ""
     site_url: str = ""
     collect_interval_sec: int = 30

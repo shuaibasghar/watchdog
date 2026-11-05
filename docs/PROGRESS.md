@@ -18,6 +18,10 @@ Last updated: 5 Nov 2026.
 - [x] Collector site check (`collector/collector/site_check.py`): `is_up`, `http_status`, `response_time_ms`. 2xx/3xx/4xx up, 5xx down; timeout, refused, DNS, TLS error, redirect loop and bad URL are down with no status. Body is not downloaded. Collector config only accepts http/https URLs. Tried against a local test server, no unit tests yet
 - [x] Collector sender and program (`collector/collector/sender.py`, `main.py`; run with `python -m collector` from `collector/`). Fixed-rate loop with no drift, skips missed slots, never crashes on one bad cycle, stops cleanly on Ctrl+C or SIGTERM, reports bad settings without printing values. Samples that cannot be delivered are kept (up to 120, oldest dropped first) and resent in order; 401/403/422 are dropped with an error log, 429/5xx/network errors are retried. Tried against a fake API and against the real local API
 - [x] Web project (`apps/web`): Next.js 16, React 19, TypeScript, Tailwind CSS 4, TanStack Query 5 with a query provider in the root layout, folder structure under `src/` (see `apps/web/README.md`). Type-check, lint and production build pass. No screens yet
+- [x] Web login (W2, first half): `/login` page with email and password (Supabase Auth in the browser, session via supabase-js), `AuthGate` that sends logged-out users to `/login`, log out that clears the query cache, placeholder home screen. Type-check, lint and build pass; not yet tried in a browser with real keys
+- [x] Hydration warning in the browser console: server HTML was checked and is stable, so the likely cause is a browser extension changing `<html>` or `<body>`; `suppressHydrationWarning` added on those two tags. If it still appears, open the page in a private window with extensions off and read the attribute diff in the message
+- [x] Onboarding (W2, second half): after the first login a user who has not finished onboarding is sent to `/onboarding`, where they enter their name, WhatsApp number and organization name. `POST /onboarding` creates the tenant and owner membership (if the user has none) and saves the profile (migrations `0018` one owner tenant per user, `0019` `profiles`). Name and organization are trimmed and checked; the number must be E.164 with a country code (spaces, dashes and a leading 00 are accepted); a double submit or second tab gives 409, which the form treats as done; a lost race removes the new tenant; a user who already has a tenant (admin script) is only asked for the personal details. Also: CORS for `WEB_ORIGIN`, `lib/api-client.ts`. API logic tested with a fake database (39 checks); the screens are not yet tried in a browser with real keys
+- [x] `apps/api/scripts/create_user.py`: creates a confirmed user directly (password asked without echo; `--tenant-name` also creates a tenant they own). Run from `apps/api` with `python -m scripts.create_user --email ...`. Only its input checks were run; creating a real user was not tried
 - [x] Site ownership (multi-tenant): migration `0017` (site `hostname`, `status`, verification fields, `domain_verifications`), `app/hostnames.py` (rejects URLs, ports, IPs, localhost, internal and reserved names, wildcards), `app/dns_verify.py` (TXT lookup, handles split strings, missing records, DNS failures), `app/sites.py` (`POST /sites`, `/challenge`, `/verify`), `get_current_user` (Supabase login), `/ingest` accepts only active sites. Logic tested with a fake database and fake DNS (61 checks) plus one real lookup. Not yet tested with a real login or a real DNS record
 - [x] Migrations applied to the linked Supabase project with `supabase db reset --linked`: `0001` tenants, `0002` sites, `0003` tenant_members (+ RLS helper), `0004` metrics, `0005` site_status (Realtime), `0006` metrics retention (pg_cron, 14 days), `0007` error_logs, `0008` incidents, `0009` agent_runs, `0010` agent_steps, `0011` commands, `0012` audit_log, `0013` api_policies, `0014` wa_messages
 - [x] Migrations pushed later with `supabase db push`: `0015` `restart_pm2_process` in the action check, `0016` `metrics.cpu_iowait_percent`
@@ -36,7 +40,7 @@ Last updated: 5 Nov 2026.
 - [ ] [Must] Local Docker Compose (demo site, Caddy, collector, api)
 - [ ] [Must] Dashboard, built in small sections (reads from Supabase via RLS, writes through the API; charts poll every 15 to 30 s, up/down status live via Realtime on `site_status`):
   - [ ] W1 Foundation: app shell, API client, Supabase client, env
-  - [ ] W2 Login and sign up (needs: tenant created on first login)
+  - [ ] W2 Sign up page (login and onboarding are done; users are created with the script until then)
   - [ ] W3 Add site, show the TXT record with copy buttons, verify, show the collector token once (needs: CORS on the API)
   - [ ] W4 Sites list and site overview: up/down badge, last seen, CPU/RAM/disk, response time
   - [ ] W5 Metrics charts (Recharts) with a time range
@@ -80,9 +84,9 @@ Last updated: 5 Nov 2026.
 - [ ] [Must] RLS write rules and tenant isolation tests
 - [ ] [Must] Actions opt-in per site setting (off by default)
 - [x] Admin-created sites (the demo seed) skip verification and are marked `verification_method = admin`
-- [ ] [Must] Create a tenant and membership on first login (a new user has no tenant yet and gets 403)
+- [x] Create a tenant and membership on first login (onboarding)
 - [ ] [Must] Web UI for sign up and the add-site flow (sections W2 and W3 above)
-- [ ] [Must] CORS on the API for the web origin (the browser calls the API directly)
+- [x] CORS on the API for the web origin (`WEB_ORIGIN`, default http://localhost:3000)
 - [ ] [Must] End-to-end test with a real Supabase login and a real DNS record
 
 ### Phase 5: Evaluation

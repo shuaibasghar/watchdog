@@ -129,6 +129,7 @@ Tags: **[Must]** needed for the course demo and evaluation. **[Should]** planned
 
 Decided 5 Nov 2026: WatchDog is multi-tenant from v1. Any user can sign up and add their own site.
 
+- [Must] Onboarding after the first login: the user enters their name, WhatsApp number (E.164, with country code) and an organization name, which creates their tenant. `POST /onboarding`.
 - [Must] Sign up and log in with Supabase Auth. Each account is a tenant (`tenants`, `tenant_members`). Every table and query is tenant-scoped and enforced by RLS.
 - [Must] Add a site by hostname. No IP addresses, no `localhost`, no private or reserved names, no credentials in the URL. The site starts as `pending_verification`; nothing is checked, stored or sent for it until it is verified.
 - [Must] Domain ownership by DNS TXT. WatchDog gives the user a random value; the user adds a TXT record at `_watchdog.<hostname>` with the value `watchdog-verify=<token>`; the API looks it up and marks the site `active`. The token expires after a few days and failed attempts are rate-limited. Verifying a subdomain does not verify the rest of the domain.
@@ -243,6 +244,7 @@ watchdog/
 |---|---|
 | `tenants` | One row per account; every other table carries `tenant_id` |
 | `tenant_members` | Links Supabase Auth users to tenants (drives RLS) |
+| `profiles` | Name and WhatsApp number a user adds during onboarding (`phone`, `phone_verified_at`); a number can be verified by one account only |
 | `sites` | Monitored sites, owner phone, collector token hash, settings |
 | `domain_verifications` | Pending DNS TXT challenges: hostname, token, expiry, attempts, verified_at |
 | `metrics` | Time-series CPU/RAM/disk/response time/steal/iowait; unique `(site_id, collected_at)` so retries are safe |
@@ -258,7 +260,7 @@ watchdog/
 
 Rules: `tenant_id` references `tenants` and child tables use a composite FK `(tenant_id, site_id)` so it cannot mismatch; enable RLS (policies use a `security definer` helper in the `private` schema); store tokens hashed; retention on `metrics` (14 days, `pg_cron`) and `error_logs`. Realtime only on small tables (`site_status`, `incidents`, `commands`, `agent_steps`), not on `metrics`.
 
-Site ownership (migration 0017): `sites` has `hostname`, `status` (`pending_verification`, `active`, `suspended`), `verified_at` and `verification_method` (`dns_txt`, `admin`). A hostname can be active for only one tenant at a time (partial unique index); anyone may add it as pending, but only the tenant that proves the DNS record gets it. `/ingest` accepts only active sites. The owner phone will move to a verified-phone record. Users never write tables directly; adding a site, verifying a domain and issuing a token go through narrow API endpoints that derive `tenant_id` from the login, never from the request.
+Site ownership (migration 0017): `sites` has `hostname`, `status` (`pending_verification`, `active`, `suspended`), `verified_at` and `verification_method` (`dns_txt`, `admin`). A hostname can be active for only one tenant at a time (partial unique index); anyone may add it as pending, but only the tenant that proves the DNS record gets it. `/ingest` accepts only active sites. The owner phone is collected at onboarding in `profiles`; verifying it with a WhatsApp code comes later, and until then it is not used for alerts or approvals. Users never write tables directly; adding a site, verifying a domain and issuing a token go through narrow API endpoints that derive `tenant_id` from the login, never from the request.
 
 ## 10. Agent design
 

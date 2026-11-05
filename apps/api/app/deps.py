@@ -54,6 +54,13 @@ def get_current_site(
 
 
 @dataclass(frozen=True)
+class AuthUser:
+    """A logged-in dashboard user. They may not have a tenant yet (before onboarding)."""
+
+    id: UUID
+
+
+@dataclass(frozen=True)
 class CurrentUser:
     """A logged-in dashboard user and the tenant they act for."""
 
@@ -61,13 +68,13 @@ class CurrentUser:
     tenant_id: UUID
 
 
-def get_current_user(
+def get_auth_user(
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
-) -> CurrentUser:
+) -> AuthUser:
     """Identify the user from their Supabase Auth access token (Authorization: Bearer <jwt>).
 
-    Supabase checks the token (signature, expiry). The tenant comes from tenant_members in
-    the database, never from the request, so a user can only act for their own tenant.
+    Supabase checks the token (signature, expiry). Use this where the user may not have a
+    tenant yet, such as onboarding; everywhere else use get_current_user.
     """
     if credentials is None:
         raise HTTPException(
@@ -76,9 +83,8 @@ def get_current_user(
             headers={"WWW-Authenticate": "Bearer"},
         )
 
-    db = get_supabase()
     try:
-        user = db.auth.get_user(credentials.credentials).user
+        user = get_supabase().auth.get_user(credentials.credentials).user
     except Exception:
         # Invalid or expired token (an unreachable auth service also lands here).
         user = None
@@ -88,10 +94,19 @@ def get_current_user(
             detail="invalid or expired login",
             headers={"WWW-Authenticate": "Bearer"},
         )
+    return AuthUser(id=UUID(str(user.id)))
 
+
+def get_current_user(user: AuthUser = Depends(get_auth_user)) -> CurrentUser:
+    """A logged-in user together with their tenant.
+
+    The tenant comes from tenant_members in the database, never from the request, so a user
+    can only act for their own tenant. A user who has not finished onboarding gets 403.
+    """
     # v1: one owner tenant per user. The oldest membership wins if there are several.
     rows = (
-        db.table("tenant_members")
+        get_supabase()
+        .table("tenant_members")
         .select("tenant_id")
         .eq("user_id", str(user.id))
         .order("created_at")
@@ -101,4 +116,4 @@ def get_current_user(
     )
     if not rows:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="this account has no tenant yet")
-    return CurrentUser(id=UUID(str(user.id)), tenant_id=UUID(rows[0]["tenant_id"]))
+    return CurrentUser(id=user.id, tenant_id=UUID(rows[0]["tenant_id"]))

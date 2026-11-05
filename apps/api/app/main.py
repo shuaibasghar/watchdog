@@ -1,12 +1,26 @@
 from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
 
+from app.config import get_settings
 from app.db.client import get_supabase
 from app.ingest import router as ingest_router
+from app.onboarding import router as onboarding_router
 from app.sites import router as sites_router
 
 app = FastAPI(title="WatchDog API")
+
+# The dashboard runs in the browser on another origin and calls this API directly.
+# Login is a bearer token in a header (no cookies), so credentials stay off.
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[get_settings().web_origin],
+    allow_methods=["GET", "POST"],
+    allow_headers=["Authorization", "Content-Type"],
+)
+
 app.include_router(ingest_router)
 app.include_router(sites_router)
+app.include_router(onboarding_router)
 
 
 @app.get("/health")

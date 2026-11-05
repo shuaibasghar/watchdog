@@ -1,8 +1,13 @@
+import { AuthGate } from "@/features/auth/auth-gate";
+import { SignedInHome } from "@/features/auth/signed-in-home";
+import { OnboardingGate } from "@/features/onboarding/onboarding-gate";
+
 export default function Home() {
   return (
-    <main className="flex flex-1 flex-col items-center justify-center gap-2 p-8">
-      <h1 className="text-3xl font-semibold">WatchDog</h1>
-      <p className="text-sm opacity-70">Dashboard setup is ready. Sections come next.</p>
-    </main>
+    <AuthGate>
+      <OnboardingGate>
+        <SignedInHome />
+      </OnboardingGate>
+    </AuthGate>
   );
 }
