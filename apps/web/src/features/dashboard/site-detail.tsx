@@ -6,11 +6,15 @@ import { useEffect, useState } from "react";
 import { Card, PageHeader, StatCard } from "@/components/ui/card";
 import { Empty, LoadError, Loading } from "@/components/ui/query-state";
 import { Badge, SiteStatusBadge } from "@/components/ui/status-badge";
-import { formatDateTime, formatPercent, formatUptime, timeAgo } from "@/lib/format";
+import { formatDateTime, formatPercent, formatUptime, humanize, shortAgo } from "@/lib/format";
+import { useNow } from "@/lib/use-now";
 import type { MetricRange, SiteDetail } from "@/types/dashboard";
-import { useMetrics, useSite } from "./hooks";
+import { ActionsCard } from "./actions-card";
+import { useIncidents, useMetrics, useSite } from "./hooks";
 import { MetricCharts } from "./metric-charts";
 import { ScanButton } from "./scan-button";
+import { CollectorLine, IncidentCallout, SiteFacts } from "./site-facts";
+import { TraceList } from "./trace-list";
 
 const RANGES: { value: MetricRange; label: string }[] = [
   { value: "1h", label: "1 hour" },
@@ -38,8 +42,14 @@ export function SiteDetailView({ id }: { id: string }) {
 function VerifiedSite({ site }: { site: SiteDetail }) {
   const [range, setRange] = useState<MetricRange>("6h");
   const metrics = useMetrics(site.id, range);
+  const incidents = useIncidents();
+  const now = useNow(1000);
   const latest = site.latest;
   const proxyName = site.proxy === "caddy" ? "Caddy" : site.proxy === "nginx" ? "Nginx" : null;
+
+  const siteIncidents = (incidents.data ?? []).filter((i) => i.siteId === site.id);
+  // The agent trace shown is for the open incident, or else the newest one.
+  const focus = siteIncidents.find((i) => i.status === "open") ?? siteIncidents[0];
 
   return (
     <>
@@ -59,8 +69,23 @@ function VerifiedSite({ site }: { site: SiteDetail }) {
         }
       />
 
+      <div className="-mt-3 mb-4 space-y-1">
+        <SiteFacts site={site} now={now} />
+        <CollectorLine collector={site.collector} now={now} />
+      </div>
+
+      {site.status === "unknown" && (
+        <p role="status" className="mb-4 rounded-xl border border-amber-500/40 bg-amber-500/5 p-3 text-sm">
+          The collector stopped reporting {shortAgo(site.collector.lastReportAt, now)}, so WatchDog cannot see this site. It is
+          <strong> not</strong> marked down. Check that the collector is still running on the server.
+        </p>
+      )}
+      <div className="mb-6 -mt-4">
+        <IncidentCallout site={site} now={now} />
+      </div>
+
       <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-5">
-        <StatCard label="Last seen" value={<span className="text-lg">{timeAgo(site.lastSeenAt)}</span>} />
+        <StatCard label="Last seen" value={<span className="text-lg">{shortAgo(site.lastSeenAt, now)}</span>} />
         <StatCard
           label="CPU"
           value={formatPercent(latest?.cpu)}
@@ -95,52 +120,91 @@ function VerifiedSite({ site }: { site: SiteDetail }) {
       </div>
       {metrics.isPending && <Loading label="Loading charts..." />}
       {metrics.isError && <LoadError onRetry={() => metrics.refetch()} />}
-      {metrics.data && metrics.data.length > 0 && <MetricCharts points={metrics.data} range={range} />}
+      {metrics.data && metrics.data.length > 0 && <MetricCharts points={metrics.data} range={range} incidents={siteIncidents} />}
       {metrics.data && metrics.data.length === 0 && <Empty>No data yet. Start the collector on your server.</Empty>}
 
-      <div className="mt-8 grid gap-4 lg:grid-cols-2">
-        <Card>
-          <h2 className="mb-3 font-semibold">{site.runtime === "docker" ? "Containers" : "PM2 processes"}</h2>
-          {site.services.length === 0 ? (
-            <p className="text-sm opacity-70">Nothing reported yet.</p>
-          ) : (
-            <ul className="divide-y divide-foreground/10">
-              {site.services.map((s) => (
-                <li key={s.name} className="flex items-center justify-between gap-3 py-2 text-sm">
-                  <div className="min-w-0">
-                    <p className="truncate font-medium">{s.name}</p>
-                    <p className="text-xs opacity-60">
-                      Up {formatUptime(s.uptimeSeconds)} · {s.restarts} restart{s.restarts === 1 ? "" : "s"}
-                    </p>
-                  </div>
-                  <Badge tone={s.state === "running" ? "green" : s.state === "restarting" ? "amber" : "red"}>
-                    {s.state === "running" ? "Running" : s.state === "restarting" ? "Restarting" : "Stopped"}
-                  </Badge>
-                </li>
-              ))}
-            </ul>
-          )}
-        </Card>
-
-        <Card>
-          <h2 className="mb-3 font-semibold">Recent errors</h2>
-          {site.errorLogs.length === 0 ? (
-            <p className="text-sm opacity-70">No errors in the logs.</p>
-          ) : (
+      <div className="mt-8 grid gap-4 lg:grid-cols-[1fr_20rem]">
+        <div className="space-y-4">
+          <Card>
+            <h2 className="mb-3 font-semibold">Incident timeline</h2>
+            {incidents.isPending && <Loading />}
+            {incidents.isError && <LoadError onRetry={() => incidents.refetch()} />}
+            {incidents.isSuccess && siteIncidents.length === 0 && <p className="text-sm opacity-70">No incidents for this site.</p>}
             <ul className="space-y-3">
-              {site.errorLogs.map((log) => (
-                <li key={`${log.at}-${log.source}`} className="text-sm">
-                  <p className="flex items-center gap-2 text-xs opacity-60">
-                    <Badge tone={log.level === "error" ? "red" : "amber"}>{log.level === "error" ? "Error" : "Warning"}</Badge>
-                    {log.source} · {formatDateTime(log.at)}
+              {siteIncidents.map((incident) => (
+                <li key={incident.id} className="text-sm">
+                  <Link href={`/incidents/${incident.id}`} className="font-medium underline">
+                    {humanize(incident.type)}
+                  </Link>{" "}
+                  <Badge tone={incident.status === "open" ? "red" : "green"}>{incident.status === "open" ? "Open" : "Resolved"}</Badge>
+                  <p className="text-xs opacity-60">
+                    {formatDateTime(incident.openedAt)}
+                    {incident.resolvedAt && ` to ${formatDateTime(incident.resolvedAt)}`}
                   </p>
-                  <p className="mt-1 font-mono text-xs break-words">{log.message}</p>
+                  <p className="opacity-80">{incident.summary}</p>
                 </li>
               ))}
             </ul>
+          </Card>
+
+          {focus && (
+            <Card>
+              <h2 className="mb-1 font-semibold">Agent trace</h2>
+              <p className="mb-3 text-xs opacity-60">
+                Which tools ran and what they found, for {humanize(focus.type).toLowerCase()} ({focus.status}).
+              </p>
+              <TraceList steps={focus.steps} />
+            </Card>
           )}
-        </Card>
+        </div>
+
+        <div className="space-y-4">
+          <ActionsCard site={site} />
+
+          <Card>
+            <h2 className="mb-3 font-semibold">{site.runtime === "docker" ? "Containers" : "PM2 processes"}</h2>
+            {site.services.length === 0 ? (
+              <p className="text-sm opacity-70">Nothing reported yet.</p>
+            ) : (
+              <ul className="divide-y divide-foreground/10">
+                {site.services.map((s) => (
+                  <li key={s.name} className="flex items-center justify-between gap-3 py-2 text-sm">
+                    <div className="min-w-0">
+                      <p className="truncate font-medium">{s.name}</p>
+                      <p className="text-xs opacity-60">
+                        Up {formatUptime(s.uptimeSeconds)} · {s.restarts} restart{s.restarts === 1 ? "" : "s"}
+                      </p>
+                    </div>
+                    <Badge tone={s.state === "running" ? "green" : s.state === "restarting" ? "amber" : "red"}>
+                      {s.state === "running" ? "Running" : s.state === "restarting" ? "Restarting" : "Stopped"}
+                    </Badge>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Card>
+        </div>
       </div>
+
+      <Card className="mt-4">
+        <h2 className="mb-1 font-semibold">Recent errors</h2>
+        <p className="mb-3 text-xs opacity-60">Passwords, tokens and keys are hidden before logs are stored.</p>
+        {site.errorLogs.length === 0 ? (
+          <p className="text-sm opacity-70">No errors in the logs.</p>
+        ) : (
+          <ul className="space-y-3">
+            {site.errorLogs.map((log) => (
+              <li key={`${log.at}-${log.source}`} className="text-sm">
+                <p className="flex items-center gap-2 text-xs opacity-60">
+                  <Badge tone={log.level === "error" ? "red" : "amber"}>{log.level === "error" ? "Error" : "Warning"}</Badge>
+                  {log.source} · {formatDateTime(log.at)}
+                </p>
+                <p className="mt-1 font-mono text-xs break-words">{log.message}</p>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Card>
     </>
   );
 }

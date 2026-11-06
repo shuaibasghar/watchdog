@@ -9,9 +9,12 @@
  */
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import * as backend from "@/lib/mock/db";
-import type { MetricRange } from "@/types/dashboard";
+import type { AlertSettings, CommandAction, MetricRange, Person, Proxy, Runtime } from "@/types/dashboard";
 
 const dash = ["dash"] as const;
+/** How often the live screens ask again. The real API will use Supabase Realtime instead. */
+const LIVE_REFRESH_MS = 10_000;
+
 const keys = {
   sites: [...dash, "sites"] as const,
   site: (id: string) => [...dash, "site", id] as const,
@@ -20,9 +23,12 @@ const keys = {
   incident: (id: string) => [...dash, "incident", id] as const,
   commands: [...dash, "commands"] as const,
   audit: [...dash, "audit"] as const,
+  settings: [...dash, "settings"] as const,
+  people: [...dash, "people"] as const,
 };
 
-export const useSites = () => useQuery({ queryKey: keys.sites, queryFn: backend.listSites });
+export const useSites = () =>
+  useQuery({ queryKey: keys.sites, queryFn: backend.listSites, refetchInterval: LIVE_REFRESH_MS });
 
 export const useSite = (id: string, enabled = true) =>
   useQuery({ queryKey: keys.site(id), queryFn: () => backend.getSite(id), enabled });
@@ -41,9 +47,16 @@ export const useIncidents = () => useQuery({ queryKey: keys.incidents, queryFn: 
 export const useIncident = (id: string) =>
   useQuery({ queryKey: keys.incident(id), queryFn: () => backend.getIncident(id) });
 
-export const useCommands = () => useQuery({ queryKey: keys.commands, queryFn: backend.listCommands });
+// Refreshed on a timer so an approval given on WhatsApp shows up here too.
+export const useCommands = () =>
+  useQuery({ queryKey: keys.commands, queryFn: backend.listCommands, refetchInterval: LIVE_REFRESH_MS });
 
-export const useAudit = () => useQuery({ queryKey: keys.audit, queryFn: backend.listAudit });
+export const useAudit = () =>
+  useQuery({ queryKey: keys.audit, queryFn: backend.listAudit, refetchInterval: LIVE_REFRESH_MS });
+
+export const useSettings = () => useQuery({ queryKey: keys.settings, queryFn: backend.getSettings });
+
+export const usePeople = () => useQuery({ queryKey: keys.people, queryFn: backend.listPeople });
 
 /** Number of requests waiting for the owner, for the badge in the menu. */
 export function usePendingApprovals(): number {
@@ -76,7 +89,11 @@ export function useSetActions() {
 
 export function useAddSite() {
   const refresh = useRefreshAll();
-  return useMutation({ mutationFn: (hostname: string) => backend.addSite(hostname), onSettled: refresh });
+  return useMutation({
+    mutationFn: (input: { hostname: string; runtime: Runtime; proxy: Proxy }) =>
+      backend.addSite(input.hostname, input.runtime, input.proxy),
+    onSettled: refresh,
+  });
 }
 
 export function useVerifySite() {
@@ -105,5 +122,48 @@ export function useRemoveSite() {
 }
 
 export function useAskAgent() {
-  return useMutation({ mutationFn: (question: string) => backend.askAgent(question) });
+  return useMutation({ mutationFn: (input: { question: string; siteId?: string }) => backend.askAgent(input.question, input.siteId) });
+}
+
+export function useRequestAction() {
+  const refresh = useRefreshAll();
+  return useMutation({
+    mutationFn: (input: { siteId: string; action: CommandAction; target: string }) =>
+      backend.requestAction(input.siteId, input.action, input.target),
+    onSettled: refresh,
+  });
+}
+
+export function useSetAllowedTargets() {
+  const refresh = useRefreshAll();
+  return useMutation({
+    mutationFn: (input: { siteId: string; targets: string[] }) => backend.setAllowedTargets(input.siteId, input.targets),
+    onSettled: refresh,
+  });
+}
+
+export function useSaveSettings() {
+  const refresh = useRefreshAll();
+  return useMutation({ mutationFn: (next: AlertSettings) => backend.saveSettings(next), onSettled: refresh });
+}
+
+export function useAddPerson() {
+  const refresh = useRefreshAll();
+  return useMutation({
+    mutationFn: (input: { name: string; phone: string; role: Person["role"] }) => backend.addPerson(input),
+    onSettled: refresh,
+  });
+}
+
+export function useRemovePerson() {
+  const refresh = useRefreshAll();
+  return useMutation({ mutationFn: (id: string) => backend.removePerson(id), onSettled: refresh });
+}
+
+export function useSetPersonRole() {
+  const refresh = useRefreshAll();
+  return useMutation({
+    mutationFn: (input: { id: string; role: Person["role"] }) => backend.setPersonRole(input.id, input.role),
+    onSettled: refresh,
+  });
 }

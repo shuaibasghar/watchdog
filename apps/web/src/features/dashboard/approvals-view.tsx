@@ -6,7 +6,8 @@ import { Card, PageHeader, buttonClass, outlineButtonClass } from "@/components/
 import { Empty, LoadError, Loading } from "@/components/ui/query-state";
 import { Badge } from "@/components/ui/status-badge";
 import { useToast } from "@/components/ui/toast";
-import { formatDateTime, humanize, timeAgo, timeLeft } from "@/lib/format";
+import { describeAction, formatDateTime, humanize, shortAgo, timeLeft } from "@/lib/format";
+import { useNow } from "@/lib/use-now";
 import { ALLOWED_ACTIONS } from "@/lib/allowed-actions";
 import type { Command, CommandStatus } from "@/types/dashboard";
 import { useAudit, useCommands, useDecideCommand } from "./hooks";
@@ -19,9 +20,18 @@ const STATUS: Record<CommandStatus, { label: string; tone: "green" | "red" | "am
   expired: { label: "Expired", tone: "gray" },
 };
 
+/** "Approved via WhatsApp", "Rejected via the dashboard", "Expired". */
+export function decisionText(command: Command): string {
+  if (command.status === "expired") return "Expired, nobody answered";
+  if (command.status === "pending_approval") return "Waiting";
+  const via = command.decidedVia === "whatsapp" ? "WhatsApp" : "the dashboard";
+  return `${command.status === "rejected" ? "Rejected" : "Approved"} via ${via}`;
+}
+
 export function ApprovalsView() {
   const commands = useCommands();
   const audit = useAudit();
+  const now = useNow(5000);
 
   const waiting = (commands.data ?? []).filter((c) => c.status === "pending_approval");
   const history = (commands.data ?? []).filter((c) => c.status !== "pending_approval");
@@ -59,12 +69,9 @@ export function ApprovalsView() {
               {history.map((command) => (
                 <li key={command.id} className="flex flex-wrap items-center justify-between gap-2 p-4 text-sm">
                   <div className="min-w-0">
-                    <p className="font-medium">
-                      {humanize(command.action)} <span className="font-mono text-xs">{command.target}</span>
-                    </p>
+                    <p className="font-medium">{describeAction(command.action, command.target)}</p>
                     <p className="text-xs opacity-60">
-                      {command.siteName} · {timeAgo(command.requestedAt)}
-                      {command.decidedBy && ` · ${command.decidedBy}`}
+                      {command.siteName} · {shortAgo(command.requestedAt, now)} · {decisionText(command)}
                     </p>
                   </div>
                   <Badge tone={STATUS[command.status].tone}>{STATUS[command.status].label}</Badge>
@@ -100,7 +107,8 @@ export function ApprovalsView() {
   );
 }
 
-function PendingCard({ command }: { command: Command }) {
+export function PendingCard({ command }: { command: Command }) {
+  const now = useNow(1000);
   const toast = useToast();
   const decide = useDecideCommand();
   // Approving asks once more, so a mis-click cannot run an action on the server.
@@ -123,17 +131,19 @@ function PendingCard({ command }: { command: Command }) {
     <Card className="border-amber-500/50">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
-          <p className="font-semibold">
-            {humanize(command.action)} <span className="font-mono text-sm">{command.target}</span>
-          </p>
+          <p className="font-semibold">{describeAction(command.action, command.target)}</p>
           <p className="text-xs opacity-60">
-            {command.siteName} · asked {timeAgo(command.requestedAt)} · {timeLeft(command.expiresAt)}
+            {command.siteName} · asked {shortAgo(command.requestedAt, now)} ·{" "}
+            <span className="font-medium">{timeLeft(command.expiresAt, now)}</span>
           </p>
         </div>
         <Badge tone="amber">Waiting</Badge>
       </div>
 
-      <p className="mt-3 text-sm opacity-80">{command.reason}</p>
+      <p className="mt-3 text-sm opacity-80">
+        <span className="font-medium">Why: </span>
+        {command.reason}
+      </p>
       {command.incidentId && (
         <p className="mt-1 text-sm">
           <Link href={`/incidents/${command.incidentId}`} className="underline">

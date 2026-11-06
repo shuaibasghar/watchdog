@@ -43,3 +43,46 @@ export function humanize(slug: string): string {
   const text = slug.replace(/_/g, " ");
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
+
+/** "12s ago", "9m ago", "3h ago", "2d ago": the short form used on cards. */
+export function shortAgo(iso: string | null, now = Date.now()): string {
+  if (!iso) return "never";
+  const seconds = Math.max(0, Math.round((now - Date.parse(iso)) / 1000));
+  if (seconds < 60) return `${seconds}s ago`;
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `${minutes}m ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}h ago`;
+  return `${Math.floor(hours / 24)}d ago`;
+}
+
+/** A length of time: "14 min", "2 h 5 min", "3 d". */
+export function formatSpan(ms: number): string {
+  const minutes = Math.max(0, Math.floor(ms / 60_000));
+  if (minutes < 1) return "under 1 min";
+  if (minutes < 60) return `${minutes} min`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return minutes % 60 ? `${hours} h ${minutes % 60} min` : `${hours} h`;
+  return `${Math.floor(hours / 24)} d`;
+}
+
+/** Whole days from now until `iso`; negative once it has passed. */
+export function daysUntil(iso: string, now = Date.now()): number {
+  return Math.floor((Date.parse(iso) - now) / 86_400_000);
+}
+
+/** A readable name for an action request: "Restart acme-api process". */
+export function describeAction(action: string, target: string): string {
+  switch (action) {
+    case "restart_container":
+      return `Restart ${target} container`;
+    case "restart_pm2_process":
+      return `Restart ${target} process`;
+    case "redeploy":
+      return `Redeploy ${target}`;
+    case "rollback":
+      return `Roll back ${target}`;
+    default:
+      return `${humanize(action)} ${target}`;
+  }
+}

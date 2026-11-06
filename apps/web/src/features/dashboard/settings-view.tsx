@@ -10,6 +10,7 @@ import { useSession } from "@/features/auth/use-session";
 import { useOnboarding } from "@/features/onboarding/use-onboarding";
 import type { Site } from "@/types/dashboard";
 import { useRemoveSite, useRotateToken, useSetActions, useSites } from "./hooks";
+import { AlertSettingsCard, AllowlistEditor, PeopleCard } from "./settings-extra";
 
 export function SettingsView() {
   const { session } = useSession();
@@ -41,6 +42,10 @@ export function SettingsView() {
           </p>
         )}
       </Card>
+
+      <PeopleCard />
+
+      <AlertSettingsCard />
 
       <section>
         <h2 className="mb-1 text-lg font-semibold">Sites</h2>
@@ -141,8 +146,18 @@ function SiteSettings({ site }: { site: Site }) {
         </button>
       </div>
 
+      {verified && site.actionsEnabled && (
+        <div className="mt-4 border-t border-foreground/10 pt-4">
+          <AllowlistEditor siteId={site.id} />
+        </div>
+      )}
+
       {verified && (
         <div className="mt-4 space-y-3 border-t border-foreground/10 pt-4">
+          <p className="text-xs opacity-60">
+            Collector: run <code className="rounded bg-foreground/10 px-1">python -m collector</code> on the server with the
+            token below in its .env file.
+          </p>
           {token && (
             <div className="rounded-lg border border-amber-500/50 bg-amber-500/10 p-3 text-sm">
               <p className="mb-2">

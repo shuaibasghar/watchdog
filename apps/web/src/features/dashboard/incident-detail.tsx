@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { Card, PageHeader } from "@/components/ui/card";
 import { LoadError, Loading } from "@/components/ui/query-state";
+import { Badge } from "@/components/ui/status-badge";
 import { formatDateTime, humanize } from "@/lib/format";
 import { useCommands, useIncident } from "./hooks";
 import { IncidentBadges } from "./incidents-list";
@@ -25,7 +26,15 @@ export function IncidentDetail({ id }: { id: string }) {
           &larr; All incidents
         </Link>
       </p>
-      <PageHeader title={humanize(data.type)} subtitle={`${data.siteName} · started ${formatDateTime(data.openedAt)}`} action={<div className="flex gap-2"><IncidentBadges incident={data} /></div>} />
+      <PageHeader
+        title={humanize(data.type)}
+        subtitle={`${data.siteName} · started ${formatDateTime(data.openedAt)}`}
+        action={
+          <div className="flex gap-2">
+            <IncidentBadges incident={data} />
+          </div>
+        }
+      />
 
       <Card className="mb-6">
         <h2 className="mb-1 font-semibold">What happened</h2>
@@ -33,7 +42,29 @@ export function IncidentDetail({ id }: { id: string }) {
         {data.resolvedAt && <p className="mt-2 text-xs opacity-60">Resolved {formatDateTime(data.resolvedAt)}</p>}
       </Card>
 
-      <h2 className="mb-3 text-lg font-semibold">What the agent did</h2>
+      <Card className="mb-6">
+        <h2 className="mb-2 font-semibold">Diagnosis</h2>
+        {data.diagnosis.likelyCause === null ? (
+          <p className="text-sm">
+            The agent is <strong>unsure</strong>. It looked at {data.diagnosis.evidenceCount} things and none of them
+            pointed to one clear cause, so it did not guess and proposed no action.
+          </p>
+        ) : (
+          <p className="text-sm">
+            Likely cause: <strong>{data.diagnosis.likelyCause}</strong>{" "}
+            <span className="opacity-60">(evidence: {data.diagnosis.evidenceCount} tool results)</span>
+          </p>
+        )}
+        <p className="mt-2 flex items-center gap-2 text-sm">
+          Confidence:{" "}
+          <Badge tone={data.diagnosis.confidence === "high" ? "green" : data.diagnosis.confidence === "unsure" ? "gray" : "amber"}>
+            {humanize(data.diagnosis.confidence)}
+          </Badge>
+        </p>
+      </Card>
+
+      <h2 className="mb-1 text-lg font-semibold">What the agent did</h2>
+      <p className="mb-3 text-xs opacity-60">Each step shows which tool ran and what it found.</p>
       <TraceList steps={data.steps} />
 
       {related.length > 0 && (

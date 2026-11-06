@@ -1,6 +1,6 @@
 "use client";
 
-import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { CartesianGrid, Line, LineChart, ReferenceArea, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import type { MetricPoint, MetricRange } from "@/types/dashboard";
 
 type Series = { key: keyof MetricPoint; label: string; color: string };
@@ -27,10 +27,32 @@ function tickLabel(range: MetricRange) {
   return (at: number) => new Date(at).toLocaleString(undefined, options);
 }
 
+/** When an incident was open. `resolvedAt` is null while it is still open. */
+export type IncidentSpan = { id: string; openedAt: string; resolvedAt: string | null };
+
 const axisTick = { fontSize: 11, fill: "currentColor", opacity: 0.6 };
 
 /** Four small line charts for one site. A gap in the response line means the site did not answer. */
-export function MetricCharts({ points, range }: { points: MetricPoint[]; range: MetricRange }) {
+export function MetricCharts({
+  points,
+  range,
+  incidents = [],
+}: {
+  points: MetricPoint[];
+  range: MetricRange;
+  incidents?: IncidentSpan[];
+}) {
+  const first = points[0]?.at ?? 0;
+  const last = points[points.length - 1]?.at ?? 0;
+  // Only incidents that overlap the visible range are drawn, cut to its edges.
+  const spans = incidents
+    .map((i) => {
+      const opened = Date.parse(i.openedAt);
+      const closed = i.resolvedAt ? Date.parse(i.resolvedAt) : null;
+      return { id: i.id, opened, closed, from: Math.max(opened, first), to: Math.min(closed ?? last, last) };
+    })
+    .filter((span) => span.to > span.from);
+
   return (
     <div className="grid gap-4 lg:grid-cols-2">
       {CHARTS.map((chart) => (
@@ -70,6 +92,18 @@ export function MetricCharts({ points, range }: { points: MetricPoint[]; range: 
                     fontSize: 12,
                   }}
                 />
+                {spans.map((span) => (
+                  <ReferenceArea key={`band-${span.id}`} x1={span.from} x2={span.to} fill="#dc2626" fillOpacity={0.12} strokeOpacity={0} ifOverflow="hidden" />
+                ))}
+                {chart.title === "Response time" &&
+                  spans.flatMap((span) => [
+                    span.opened >= first && (
+                      <ReferenceLine key={`open-${span.id}`} x={span.opened} stroke="#dc2626" strokeDasharray="4 3" label={{ value: "Opened", fontSize: 10, fill: "#dc2626", position: "insideTopRight" }} />
+                    ),
+                    span.closed !== null && span.closed <= last && (
+                      <ReferenceLine key={`close-${span.id}`} x={span.closed} stroke="#16a34a" strokeDasharray="4 3" label={{ value: "Resolved", fontSize: 10, fill: "#16a34a", position: "insideTopLeft" }} />
+                    ),
+                  ])}
                 {chart.series.map((s) => (
                   <Line
                     key={s.key}
@@ -86,6 +120,12 @@ export function MetricCharts({ points, range }: { points: MetricPoint[]; range: 
               </LineChart>
             </ResponsiveContainer>
           </div>
+          {chart.title === "Response time" && spans.length > 0 && (
+            <p className="mt-2 flex items-center gap-1.5 text-xs opacity-70">
+              <span aria-hidden className="size-2 rounded-sm bg-red-600/40" />
+              Red band: an incident was open
+            </p>
+          )}
           {chart.series.length > 1 && (
             <p className="mt-2 flex flex-wrap gap-3 text-xs opacity-70">
               {chart.series.map((s) => (

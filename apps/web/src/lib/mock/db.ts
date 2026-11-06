@@ -6,24 +6,31 @@
  * and the types stay as they are.
  */
 import type {
+  AlertSettings,
   AuditEntry,
   ChatAnswer,
   CollectorToken,
   Command,
+  CommandAction,
   Incident,
+  IncidentSummary,
   MetricPoint,
   MetricRange,
+  Person,
+  Proxy,
+  Runtime,
   ScanResult,
   Site,
   SiteDetail,
   TraceStep,
 } from "@/types/dashboard";
+import { ALLOWED_ACTIONS } from "../allowed-actions";
 import { buildMetrics, type MetricProfile } from "./seed";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
-const MAX_SITES = 5;
+const MAX_SITES = 8;
 const COMMAND_LIFETIME_MS = 15 * MINUTE;
 const sleep = (ms = 300) => new Promise((resolve) => setTimeout(resolve, ms));
 const iso = (ms: number) => new Date(ms).toISOString();
@@ -31,6 +38,8 @@ const iso = (ms: number) => new Date(ms).toISOString();
 type SiteRecord = SiteDetail & { profile: MetricProfile | null; verifyAttempts: number };
 
 type State = {
+  people: Person[];
+  settings: AlertSettings;
   sites: SiteRecord[];
   incidents: Incident[];
   commands: Command[];
@@ -42,6 +51,7 @@ let state: State | null = null;
 
 function seedState(): State {
   const now = Date.now();
+  const inDays = (days: number) => iso(now + days * DAY);
 
   const sites: SiteRecord[] = [
     {
@@ -51,12 +61,18 @@ function seedState(): State {
       url: "https://shop.acme-traders.pk",
       ownership: "active",
       status: "up",
-      lastSeenAt: iso(now - 20_000),
+      lastSeenAt: iso(now - 12_000),
       runtime: "docker",
       proxy: "caddy",
       actionsEnabled: true,
       latest: { cpu: 34, cpuSteal: 0.4, cpuIowait: 1.2, ram: 61, disk: 58, responseMs: 182, httpStatus: 200 },
       openIncidents: 0,
+      collector: { online: true, lastReportAt: iso(now - 12_000) },
+      uptime24h: 99.98,
+      sslExpiresAt: inDays(61),
+      domainExpiresAt: inDays(210),
+      incident: null,
+      allowedTargets: ["acme-web", "acme-worker"],
       services: [
         { name: "acme-web", kind: "container", state: "running", uptimeSeconds: 3 * 86400 + 4000, restarts: 0 },
         { name: "acme-worker", kind: "container", state: "running", uptimeSeconds: 2 * 86400, restarts: 1 },
@@ -64,6 +80,7 @@ function seedState(): State {
       ],
       errorLogs: [
         { at: iso(now - 12 * MINUTE), level: "error", source: "caddy", message: "dial tcp 172.18.0.4:3000: connect: connection refused" },
+        { at: iso(now - 30 * MINUTE), level: "error", source: "acme-web", message: "request to payments failed: Authorization: Bearer [redacted] was rejected (401)" },
         { at: iso(now - 47 * MINUTE), level: "warning", source: "acme-web", message: "slow query: SELECT * FROM orders took 1840 ms" },
         { at: iso(now - 3 * HOUR), level: "warning", source: "acme-worker", message: "retrying job email:send (attempt 2 of 5)" },
       ],
@@ -84,13 +101,72 @@ function seedState(): State {
       actionsEnabled: true,
       latest: { cpu: 7, cpuSteal: 0.1, cpuIowait: 0.3, ram: 48, disk: 71, responseMs: null, httpStatus: null },
       openIncidents: 1,
+      collector: { online: true, lastReportAt: iso(now - 15_000) },
+      uptime24h: 98.75,
+      sslExpiresAt: inDays(33),
+      domainExpiresAt: inDays(12),
+      incident: null,
+      allowedTargets: ["acme-api"],
       services: [{ name: "acme-api", kind: "pm2", state: "stopped", uptimeSeconds: 0, restarts: 14 }],
       errorLogs: [
-        { at: iso(now - 18 * MINUTE), level: "error", source: "nginx", message: "connect() failed (111: Connection refused) while connecting to upstream 127.0.0.1:4000" },
-        { at: iso(now - 19 * MINUTE), level: "error", source: "pm2", message: "acme-api: process exited with code 1 (out of memory)" },
+        { at: iso(now - 14 * MINUTE), level: "error", source: "nginx", message: "connect() failed (111: Connection refused) while connecting to upstream 127.0.0.1:4000" },
+        { at: iso(now - 15 * MINUTE), level: "error", source: "pm2", message: "acme-api: process exited with code 1 (out of memory)" },
       ],
       verification: null,
-      profile: { seed: 22, cpu: 12, ram: 48, disk: 71, responseMs: 240, downForMinutes: 18 },
+      profile: { seed: 22, cpu: 12, ram: 48, disk: 71, responseMs: 240, downForMinutes: 14 },
+      verifyAttempts: 0,
+    },
+    {
+      id: "site-docs",
+      name: "Acme Docs",
+      hostname: "docs.acme-traders.pk",
+      url: "https://docs.acme-traders.pk",
+      ownership: "active",
+      status: "degraded",
+      lastSeenAt: iso(now - 8_000),
+      runtime: "docker",
+      proxy: "caddy",
+      actionsEnabled: false,
+      latest: { cpu: 52, cpuSteal: 6.5, cpuIowait: 9.8, ram: 74, disk: 49, responseMs: 2410, httpStatus: 200 },
+      openIncidents: 1,
+      collector: { online: true, lastReportAt: iso(now - 8_000) },
+      uptime24h: 99.4,
+      sslExpiresAt: inDays(10),
+      domainExpiresAt: inDays(300),
+      incident: null,
+      allowedTargets: ["docs-app"],
+      services: [
+        { name: "docs-app", kind: "container", state: "running", uptimeSeconds: 6 * 86400, restarts: 0 },
+        { name: "docs-search", kind: "container", state: "running", uptimeSeconds: 6 * 86400, restarts: 2 },
+      ],
+      errorLogs: [{ at: iso(now - 22 * MINUTE), level: "warning", source: "docs-app", message: "upstream docs-search answered in 2100 ms" }],
+      verification: null,
+      profile: { seed: 33, cpu: 52, ram: 74, disk: 49, responseMs: 2300 },
+      verifyAttempts: 0,
+    },
+    {
+      id: "site-staging",
+      name: "Acme Staging",
+      hostname: "staging.acme-traders.pk",
+      url: "https://staging.acme-traders.pk",
+      ownership: "active",
+      status: "unknown",
+      lastSeenAt: iso(now - 9 * MINUTE),
+      runtime: "pm2",
+      proxy: "nginx",
+      actionsEnabled: false,
+      latest: { cpu: 18, cpuSteal: 0.2, cpuIowait: 0.5, ram: 39, disk: 33, responseMs: 210, httpStatus: 200 },
+      openIncidents: 0,
+      collector: { online: false, lastReportAt: iso(now - 9 * MINUTE) },
+      uptime24h: 96.2,
+      sslExpiresAt: inDays(80),
+      domainExpiresAt: inDays(210),
+      incident: null,
+      allowedTargets: ["staging-api"],
+      services: [{ name: "staging-api", kind: "pm2", state: "running", uptimeSeconds: 86400, restarts: 3 }],
+      errorLogs: [],
+      verification: null,
+      profile: { seed: 44, cpu: 18, ram: 39, disk: 33, responseMs: 210 },
       verifyAttempts: 0,
     },
     {
@@ -99,13 +175,19 @@ function seedState(): State {
       hostname: "blog.acme-traders.pk",
       url: "https://blog.acme-traders.pk",
       ownership: "pending",
-      status: "pending",
+      status: "unverified",
       lastSeenAt: null,
       runtime: "docker",
       proxy: "none",
       actionsEnabled: false,
       latest: null,
       openIncidents: 0,
+      collector: { online: false, lastReportAt: null },
+      uptime24h: null,
+      sslExpiresAt: null,
+      domainExpiresAt: null,
+      incident: null,
+      allowedTargets: [],
       services: [],
       errorLogs: [],
       verification: { recordName: "_watchdog.blog.acme-traders.pk", recordValue: "watchdog-verify=7f3c9a1e5b2d4086a9c1e3f5d7b92a40" },
@@ -115,11 +197,12 @@ function seedState(): State {
   ];
 
   const downSteps: TraceStep[] = [
-    { id: "t1", at: iso(now - 18 * MINUTE), kind: "observation", title: "Site stopped answering", detail: "3 checks in a row returned no response from https://api.acme-traders.pk." },
-    { id: "t2", at: iso(now - 17 * MINUTE), kind: "tool", title: "Checked the process list", detail: "pm2 shows acme-api as stopped, 14 restarts. The last exit was an out of memory error." },
-    { id: "t3", at: iso(now - 17 * MINUTE), kind: "tool", title: "Read the proxy log", detail: "nginx reports connection refused to the upstream on port 4000." },
-    { id: "t4", at: iso(now - 16 * MINUTE), kind: "decision", title: "Proposed a restart", detail: "Restarting only the acme-api process is the smallest safe fix. Memory was 48% overall, so the crash was inside this process." },
-    { id: "t5", at: iso(now - 16 * MINUTE), kind: "approval", title: "Waiting for the owner", detail: "Approval was requested. Nothing runs until it is approved." },
+    { id: "t1", at: iso(now - 14 * MINUTE), kind: "observation", title: "Site stopped answering", detail: "3 checks in a row returned no response from https://api.acme-traders.pk." },
+    { id: "t2", at: iso(now - 14 * MINUTE + 30_000), kind: "tool", title: "Read the process list", detail: "pm2 shows acme-api as stopped, 14 restarts. The last exit was an out of memory error." },
+    { id: "t3", at: iso(now - 14 * MINUTE + 45_000), kind: "tool", title: "Read the proxy log", detail: "nginx reports connection refused to the upstream on port 4000." },
+    { id: "t4", at: iso(now - 13 * MINUTE), kind: "tool", title: "Read memory history", detail: "Memory was 48% overall, so the crash happened inside this one process." },
+    { id: "t5", at: iso(now - 13 * MINUTE + 20_000), kind: "decision", title: "Proposed a restart", detail: "Restarting only the acme-api process is the smallest safe fix." },
+    { id: "t6", at: iso(now - 13 * MINUTE + 25_000), kind: "approval", title: "Waiting for the owner", detail: "Approval was requested. Nothing runs until it is approved." },
   ];
 
   const incidents: Incident[] = [
@@ -130,10 +213,31 @@ function seedState(): State {
       type: "site_down",
       severity: "critical",
       status: "open",
-      openedAt: iso(now - 18 * MINUTE),
+      openedAt: iso(now - 14 * MINUTE),
       resolvedAt: null,
       summary: "The API is not answering. The acme-api process crashed with an out of memory error.",
+      diagnosis: { likelyCause: "container crashed (out of memory)", confidence: "high", evidenceCount: 3 },
       steps: downSteps,
+    },
+    {
+      id: "inc-4",
+      siteId: "site-docs",
+      siteName: "Acme Docs",
+      type: "slow_response",
+      severity: "warning",
+      status: "open",
+      openedAt: iso(now - 26 * MINUTE),
+      resolvedAt: null,
+      summary: "Pages take about 2.4 seconds to load, normally under 400 ms. The agent could not find one clear cause.",
+      diagnosis: { likelyCause: null, confidence: "unsure", evidenceCount: 4 },
+      steps: [
+        { id: "t1", at: iso(now - 26 * MINUTE), kind: "observation", title: "Response time is 6 times higher", detail: "Median 2.3 s over 10 minutes. The site still answers with HTTP 200." },
+        { id: "t2", at: iso(now - 25 * MINUTE), kind: "tool", title: "Read CPU details", detail: "CPU 52%, steal 6.5%, I/O wait 9.8%. Both are higher than usual but not extreme." },
+        { id: "t3", at: iso(now - 25 * MINUTE + 20_000), kind: "tool", title: "Read container stats", detail: "docs-search restarted twice this week. Nothing odd right now." },
+        { id: "t4", at: iso(now - 24 * MINUTE), kind: "tool", title: "Read the proxy log", detail: "Slow requests mostly go to /search, but a few others are slow too." },
+        { id: "t5", at: iso(now - 24 * MINUTE + 30_000), kind: "tool", title: "Compared with last week", detail: "Load looks the same as last week, when the site was fast." },
+        { id: "t6", at: iso(now - 23 * MINUTE), kind: "decision", title: "Not sure about the cause", detail: "Several things could explain it (a noisy neighbour on the host, the search service, disk waits). No action is proposed, because a restart might not help." },
+      ],
     },
     {
       id: "inc-2",
@@ -145,6 +249,7 @@ function seedState(): State {
       openedAt: iso(now - 2 * DAY - HOUR),
       resolvedAt: iso(now - 2 * DAY - HOUR + 25 * MINUTE),
       summary: "CPU stayed above 90% for 10 minutes because the worker got stuck in a loop. A restart fixed it.",
+      diagnosis: { likelyCause: "worker stuck in a loop", confidence: "high", evidenceCount: 2 },
       steps: [
         { id: "t1", at: iso(now - 2 * DAY - HOUR), kind: "observation", title: "CPU above 90%", detail: "Average 94% over 10 minutes. Steal time was low, so the load came from inside the server." },
         { id: "t2", at: iso(now - 2 * DAY - 55 * MINUTE), kind: "tool", title: "Found the busy container", detail: "acme-worker used 88% of the CPU. The other containers were normal." },
@@ -162,6 +267,7 @@ function seedState(): State {
       openedAt: iso(now - 5 * DAY),
       resolvedAt: iso(now - 5 * DAY + 3 * HOUR),
       summary: "Disk passed 90% because old container logs were never rotated. The owner cleaned them up.",
+      diagnosis: { likelyCause: "container logs were never rotated", confidence: "medium", evidenceCount: 2 },
       steps: [
         { id: "t1", at: iso(now - 5 * DAY), kind: "observation", title: "Disk at 91%", detail: "It grew 6% in two days. No action in the allowed list can free disk space, so the owner was told." },
         { id: "t2", at: iso(now - 5 * DAY + 3 * HOUR), kind: "observation", title: "Disk back at 58%", detail: "The owner cleaned the logs by hand. Incident closed." },
@@ -179,10 +285,11 @@ function seedState(): State {
       target: "acme-api",
       status: "pending_approval",
       reason: "The process crashed (out of memory) and is stopped. Restarting only this process brings the API back.",
-      requestedAt: iso(now - 16 * MINUTE + 10 * MINUTE),
+      requestedAt: iso(now - 6 * MINUTE),
       expiresAt: iso(now + COMMAND_LIFETIME_MS - 6 * MINUTE),
       decidedAt: null,
       decidedBy: null,
+      decidedVia: null,
     },
     {
       id: "cmd-2",
@@ -196,7 +303,8 @@ function seedState(): State {
       requestedAt: iso(now - 2 * DAY - 52 * MINUTE),
       expiresAt: iso(now - 2 * DAY - 37 * MINUTE),
       decidedAt: iso(now - 2 * DAY - 50 * MINUTE),
-      decidedBy: "Owner (WhatsApp)",
+      decidedBy: "Owner",
+      decidedVia: "whatsapp",
     },
     {
       id: "cmd-3",
@@ -210,19 +318,35 @@ function seedState(): State {
       requestedAt: iso(now - 4 * DAY),
       expiresAt: iso(now - 4 * DAY + COMMAND_LIFETIME_MS),
       decidedAt: iso(now - 4 * DAY + 4 * MINUTE),
-      decidedBy: "Owner (dashboard)",
+      decidedBy: "Owner",
+      decidedVia: "dashboard",
     },
   ];
 
   const audit: AuditEntry[] = [
+    { id: "aud-0", at: iso(now - 6 * MINUTE), actor: "Agent", event: "Asked for approval", detail: "Restart acme-api process on Acme API." },
     { id: "aud-1", at: iso(now - 9 * DAY), actor: "Owner", event: "Site added", detail: "shop.acme-traders.pk ownership verified with a DNS TXT record." },
-    { id: "aud-2", at: iso(now - 9 * DAY), actor: "Owner", event: "Actions turned on", detail: "Acme Shop: restart, redeploy and rollback may be requested." },
+    { id: "aud-2", at: iso(now - 9 * DAY + MINUTE), actor: "Owner", event: "Actions turned on", detail: "Acme Shop: restart, redeploy and rollback may be requested." },
     { id: "aud-3", at: iso(now - 4 * DAY + 4 * MINUTE), actor: "Owner (dashboard)", event: "Rejected", detail: "rollback acme-web on Acme Shop." },
-    { id: "aud-4", at: iso(now - 2 * DAY - 50 * MINUTE), actor: "Owner (WhatsApp)", event: "Approved", detail: "restart_container acme-worker on Acme Shop." },
-    { id: "aud-5", at: iso(now - 2 * DAY - 45 * MINUTE), actor: "Collector", event: "Command succeeded", detail: "restart_container acme-worker finished in 4 seconds." },
+    { id: "aud-4", at: iso(now - 2 * DAY - 50 * MINUTE), actor: "Owner (WhatsApp)", event: "Approved via WhatsApp", detail: "restart_container acme-worker on Acme Shop." },
+    { id: "aud-5", at: iso(now - 2 * DAY - 45 * MINUTE), actor: "Agent", event: "Restarted acme-worker (verified OK)", detail: "CPU dropped from 94% to 31% afterwards." },
   ];
 
-  return { sites, incidents, commands, audit, nextId: 10 };
+  const people: Person[] = [
+    { id: "p-1", name: "You", phone: "", role: "owner" },
+    { id: "p-2", name: "Hamza (ops)", phone: "+923331234567", role: "viewer" },
+  ];
+
+  const settings: AlertSettings = {
+    approvalTimeoutMinutes: 15,
+    cpuPercent: 90,
+    ramPercent: 90,
+    diskPercent: 90,
+    slowResponseMs: 1500,
+    quietHours: { enabled: false, from: "23:00", to: "07:00" },
+  };
+
+  return { sites, incidents, commands, audit, people, settings, nextId: 10 };
 }
 
 function db(): State {
@@ -232,6 +356,14 @@ function db(): State {
 
 function openIncidentCount(siteId: string): number {
   return db().incidents.filter((i) => i.siteId === siteId && i.status === "open").length;
+}
+
+/** The open incident that explains a site that is Down or Degraded (the critical one first). */
+function summaryFor(siteId: string): IncidentSummary | null {
+  const open = db().incidents.filter((i) => i.siteId === siteId && i.status === "open");
+  const incident = open.find((i) => i.severity === "critical") ?? open[0];
+  if (!incident) return null;
+  return { id: incident.id, type: incident.type, severity: incident.severity, openedAt: incident.openedAt, diagnosis: incident.diagnosis };
 }
 
 function toDetail(record: SiteRecord): SiteDetail {
@@ -249,6 +381,12 @@ function toDetail(record: SiteRecord): SiteDetail {
     actionsEnabled: record.actionsEnabled,
     latest: record.latest,
     openIncidents: openIncidentCount(record.id),
+    collector: record.collector,
+    uptime24h: record.uptime24h,
+    sslExpiresAt: record.sslExpiresAt,
+    domainExpiresAt: record.domainExpiresAt,
+    incident: summaryFor(record.id),
+    allowedTargets: record.allowedTargets,
     services: record.services,
     errorLogs: record.errorLogs,
     verification: record.verification,
@@ -270,6 +408,12 @@ function toSite(record: SiteRecord): Site {
     actionsEnabled: detail.actionsEnabled,
     latest: detail.latest,
     openIncidents: detail.openIncidents,
+    collector: detail.collector,
+    uptime24h: detail.uptime24h,
+    sslExpiresAt: detail.sslExpiresAt,
+    domainExpiresAt: detail.domainExpiresAt,
+    incident: detail.incident,
+    allowedTargets: detail.allowedTargets,
   };
 }
 
@@ -314,6 +458,8 @@ export function normalizeHostname(raw: string): string {
   return value;
 }
 
+const PHONE_RE = /^\+[1-9][0-9]{7,14}$/;
+
 // ---- reads
 
 export async function listSites(): Promise<Site[]> {
@@ -352,7 +498,17 @@ export async function listCommands(): Promise<Command[]> {
 
 export async function listAudit(): Promise<AuditEntry[]> {
   await sleep();
-  return [...db().audit];
+  return [...db().audit].sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+}
+
+export async function getSettings(): Promise<AlertSettings> {
+  await sleep(200);
+  return structuredClone(db().settings);
+}
+
+export async function listPeople(): Promise<Person[]> {
+  await sleep(200);
+  return structuredClone(db().people);
 }
 
 // ---- writes
@@ -371,17 +527,21 @@ export async function decideCommand(commandId: string, decision: "approve" | "re
   }
 
   command.decidedAt = iso(Date.now());
-  command.decidedBy = "Owner (dashboard)";
-  log(command.decidedBy, decision === "approve" ? "Approved" : "Rejected", `${command.action} ${command.target} on ${command.siteName}.`);
+  command.decidedBy = "Owner";
+  command.decidedVia = "dashboard";
+  log("Owner (dashboard)", decision === "approve" ? "Approved" : "Rejected", `${command.action} ${command.target} on ${command.siteName}.`);
 
   if (decision === "reject") {
     command.status = "rejected";
     return command;
   }
 
-  // The dummy collector "runs" the action at once and the site comes back.
+  // The dummy collector "runs" the action at once and the target comes back.
   command.status = "succeeded";
-  log("Collector", "Command succeeded", `${command.action} ${command.target} finished in 3 seconds.`);
+  site.services = site.services.map((s) =>
+    s.name === command.target ? { ...s, state: "running", uptimeSeconds: 3, restarts: s.restarts + 1 } : s,
+  );
+  log("Agent", `Ran ${command.action} on ${command.target} (verified OK)`, `${command.siteName}: it is running again.`);
   if (command.incidentId) {
     const incident = db().incidents.find((i) => i.id === command.incidentId);
     if (incident && incident.status === "open") {
@@ -391,9 +551,49 @@ export async function decideCommand(commandId: string, decision: "approve" | "re
     }
     site.status = "up";
     site.latest = site.latest && { ...site.latest, responseMs: 210, httpStatus: 200 };
-    site.services = site.services.map((s) => ({ ...s, state: "running", uptimeSeconds: 3 }));
+    site.collector = { online: true, lastReportAt: iso(Date.now()) };
     if (site.profile) site.profile = { ...site.profile, downForMinutes: undefined };
   }
+  return command;
+}
+
+/**
+ * Ask for an action from the dashboard. This only creates an approval request: nothing runs
+ * until someone approves it, exactly like a request the agent makes.
+ */
+export async function requestAction(siteId: string, action: CommandAction, target: string): Promise<Command> {
+  await sleep(400);
+  expireCommands();
+  const site = find(siteId);
+  if (site.ownership !== "active") throw new Error("Verify the domain first.");
+  if (!site.actionsEnabled) throw new Error("Actions are turned off for this site. Turn them on in Settings first.");
+  if (!ALLOWED_ACTIONS.includes(action)) throw new Error("That action is not allowed.");
+  if (action === "restart_container" && site.runtime !== "docker") throw new Error("This site does not run in Docker.");
+  if (action === "restart_pm2_process" && site.runtime !== "pm2") throw new Error("This site does not run under PM2.");
+  if (!site.allowedTargets.includes(target)) throw new Error(`${target} is not on the allowed list for this site. Change it in Settings.`);
+  const duplicate = db().commands.some(
+    (c) => c.siteId === siteId && c.action === action && c.target === target && c.status === "pending_approval",
+  );
+  if (duplicate) throw new Error("The same request is already waiting for approval.");
+
+  const now = Date.now();
+  const command: Command = {
+    id: newId("cmd"),
+    siteId,
+    siteName: site.name,
+    incidentId: null,
+    action,
+    target,
+    status: "pending_approval",
+    reason: "Requested by the owner from the dashboard.",
+    requestedAt: iso(now),
+    expiresAt: iso(now + db().settings.approvalTimeoutMinutes * MINUTE),
+    decidedAt: null,
+    decidedBy: null,
+    decidedVia: null,
+  };
+  db().commands.push(command);
+  log("Owner (dashboard)", "Requested an action", `${action} ${target} on ${site.name}. Waiting for approval.`);
   return command;
 }
 
@@ -406,7 +606,18 @@ export async function setActionsEnabled(siteId: string, enabled: boolean): Promi
   return toSite(site);
 }
 
-export async function addSite(rawHostname: string): Promise<SiteDetail> {
+export async function setAllowedTargets(siteId: string, targets: string[]): Promise<Site> {
+  await sleep(250);
+  const site = find(siteId);
+  const known = new Set(site.services.map((s) => s.name));
+  const unknown = targets.filter((t) => !known.has(t));
+  if (unknown.length > 0) throw new Error(`Unknown container or process: ${unknown.join(", ")}`);
+  site.allowedTargets = targets;
+  log("Owner", "Allowed list changed", `${site.name}: actions may target ${targets.length === 0 ? "nothing" : targets.join(", ")}.`);
+  return toSite(site);
+}
+
+export async function addSite(rawHostname: string, runtime: Runtime = "docker", proxy: Proxy = "none"): Promise<SiteDetail> {
   await sleep(500);
   const hostname = normalizeHostname(rawHostname);
   const sites = db().sites;
@@ -420,13 +631,19 @@ export async function addSite(rawHostname: string): Promise<SiteDetail> {
     hostname,
     url: `https://${hostname}`,
     ownership: "pending",
-    status: "pending",
+    status: "unverified",
     lastSeenAt: null,
-    runtime: "docker",
-    proxy: "none",
+    runtime,
+    proxy,
     actionsEnabled: false,
     latest: null,
     openIncidents: 0,
+    collector: { online: false, lastReportAt: null },
+    uptime24h: null,
+    sslExpiresAt: null,
+    domainExpiresAt: null,
+    incident: null,
+    allowedTargets: [],
     services: [],
     errorLogs: [],
     verification: { recordName: `_watchdog.${hostname}`, recordValue: `watchdog-verify=${randomToken().slice(3, 35)}` },
@@ -434,7 +651,7 @@ export async function addSite(rawHostname: string): Promise<SiteDetail> {
     verifyAttempts: 0,
   };
   sites.push(record);
-  log("Owner", "Site added", `${hostname} is waiting for its DNS TXT record.`);
+  log("Owner", "Site added", `${hostname} (${runtime === "docker" ? "Docker" : "PM2"}) is waiting for its DNS TXT record.`);
   return toDetail(record);
 }
 
@@ -451,7 +668,8 @@ export async function verifySite(siteId: string): Promise<CollectorToken> {
     throw new Error(`No TXT record found at ${site.verification?.recordName}. DNS can take a few minutes; try again shortly.`);
   }
   site.ownership = "active";
-  site.status = "down";
+  // No collector has reported yet, so we cannot say up or down.
+  site.status = "unknown";
   site.verification = null;
   log("Owner", "Domain verified", `${site.hostname} ownership was confirmed with a DNS TXT record.`);
   return { token: randomToken() };
@@ -471,19 +689,25 @@ export async function scanSite(siteId: string): Promise<ScanResult> {
   const site = find(siteId);
   if (site.ownership !== "active") throw new Error("Verify the domain before scanning it.");
 
-  site.lastSeenAt = iso(Date.now());
   const latest = site.latest;
-  if (latest && site.status === "up") {
-    const wobble = (value: number, spread: number) => Math.min(100, Math.max(0, Math.round(value + (Math.random() - 0.5) * spread)));
-    site.latest = {
-      ...latest,
-      cpu: wobble(latest.cpu, 10),
-      ram: wobble(latest.ram, 4),
-      responseMs: Math.round(120 + Math.random() * 140),
-      httpStatus: 200,
-    };
+  // A quiet collector cannot be scanned from here, so the answer stays "unknown", never "down".
+  if (site.collector.online) {
+    site.lastSeenAt = iso(Date.now());
+    site.collector = { online: true, lastReportAt: iso(Date.now()) };
+    if (latest && site.status !== "down") {
+      const wobble = (value: number, spread: number) => Math.min(100, Math.max(0, Math.round(value + (Math.random() - 0.5) * spread)));
+      const slow = site.status === "degraded";
+      site.latest = {
+        ...latest,
+        cpu: wobble(latest.cpu, 10),
+        ram: wobble(latest.ram, 4),
+        responseMs: slow ? Math.round(2000 + Math.random() * 600) : Math.round(120 + Math.random() * 140),
+        httpStatus: 200,
+      };
+    }
   }
-  return { siteId, siteName: site.name, status: site.status === "up" ? "up" : "down", responseMs: site.latest?.responseMs ?? null };
+  const status = site.status === "unverified" ? "unknown" : site.status;
+  return { siteId, siteName: site.name, status, responseMs: status === "unknown" ? null : site.latest?.responseMs ?? null };
 }
 
 export async function scanAll(): Promise<ScanResult[]> {
@@ -498,44 +722,136 @@ export async function removeSite(siteId: string): Promise<void> {
   log("Owner", "Site removed", `${site.hostname} and its data were deleted.`);
 }
 
-export async function askAgent(question: string): Promise<ChatAnswer> {
+export async function saveSettings(next: AlertSettings): Promise<AlertSettings> {
+  await sleep(350);
+  const inRange = (value: number, min: number, max: number) => Number.isFinite(value) && value >= min && value <= max;
+  if (!inRange(next.approvalTimeoutMinutes, 1, 120)) throw new Error("Approval timeout must be between 1 and 120 minutes.");
+  for (const [label, value] of [["CPU", next.cpuPercent], ["Memory", next.ramPercent], ["Disk", next.diskPercent]] as const) {
+    if (!inRange(value, 1, 100)) throw new Error(`${label} limit must be between 1 and 100 percent.`);
+  }
+  if (!inRange(next.slowResponseMs, 100, 60_000)) throw new Error("Slow response limit must be between 100 and 60000 ms.");
+  const time = /^([01]\d|2[0-3]):[0-5]\d$/;
+  if (next.quietHours.enabled && (!time.test(next.quietHours.from) || !time.test(next.quietHours.to))) {
+    throw new Error("Quiet hours need a start and end time.");
+  }
+  if (next.quietHours.enabled && next.quietHours.from === next.quietHours.to) {
+    throw new Error("Quiet hours start and end cannot be the same time.");
+  }
+  db().settings = structuredClone(next);
+  log("Owner", "Alert settings changed", "Limits, approval timeout or quiet hours were updated.");
+  return structuredClone(db().settings);
+}
+
+export async function addPerson(input: { name: string; phone: string; role: Person["role"] }): Promise<Person> {
+  await sleep(350);
+  const name = input.name.trim().replace(/\s+/g, " ");
+  const phone = input.phone.replace(/[\s().-]/g, "");
+  if (!name || name.length > 80) throw new Error("Enter a name of up to 80 characters.");
+  if (!PHONE_RE.test(phone)) throw new Error("Enter the WhatsApp number with the country code, for example +923001234567.");
+  if (db().people.some((p) => p.phone === phone)) throw new Error("This number is already added.");
+  const person: Person = { id: newId("p"), name, phone, role: input.role };
+  db().people.push(person);
+  log("Owner", "Person added", `${name} can ${person.role === "owner" ? "approve actions and get alerts" : "get alerts"}.`);
+  return person;
+}
+
+export async function removePerson(personId: string): Promise<void> {
+  await sleep(300);
+  const person = db().people.find((p) => p.id === personId);
+  if (!person) throw new Error("Person not found");
+  if (person.role === "owner" && db().people.filter((p) => p.role === "owner").length === 1) {
+    throw new Error("There must be at least one owner.");
+  }
+  db().people = db().people.filter((p) => p.id !== personId);
+  log("Owner", "Person removed", `${person.name} no longer gets alerts.`);
+}
+
+export async function setPersonRole(personId: string, role: Person["role"]): Promise<Person> {
+  await sleep(300);
+  const person = db().people.find((p) => p.id === personId);
+  if (!person) throw new Error("Person not found");
+  if (person.role === "owner" && role !== "owner" && db().people.filter((p) => p.role === "owner").length === 1) {
+    throw new Error("There must be at least one owner.");
+  }
+  person.role = role;
+  log("Owner", "Role changed", `${person.name} is now ${role === "owner" ? "an owner (can approve)" : "a viewer (alerts only)"}.`);
+  return person;
+}
+
+export async function askAgent(question: string, siteId?: string): Promise<ChatAnswer> {
   await sleep(900);
   const text = question.toLowerCase();
   const now = Date.now();
   const step = (i: number, kind: TraceStep["kind"], title: string, detail: string): TraceStep => ({ id: `q${i}`, at: iso(now + i * 400), kind, title, detail });
+  const site = siteId ? db().sites.find((s) => s.id === siteId) ?? null : null;
 
-  if (/(down|not working|not answer|offline|crash)/.test(text)) {
-    const down = db().sites.filter((s) => s.status === "down");
-    if (down.length === 0) {
-      return { answer: "All your verified sites are answering right now.", trace: [step(1, "tool", "Read site status", "Checked the latest status of every verified site.")] };
+  if (/(down|not working|not answer|offline|crash|why)/.test(text) && !/(slow)/.test(text)) {
+    if (site) {
+      const incident = summaryFor(site.id);
+      if (site.status === "unknown") {
+        return {
+          answer: `${site.name} is not down as far as I know. Its collector stopped reporting ${Math.round((now - Date.parse(site.collector.lastReportAt ?? iso(now))) / 60_000)} minutes ago, so I cannot see the site at all. Check that the collector is running on the server.`,
+          trace: [step(1, "tool", "Read collector status", "No report from the collector since the last check.")],
+        };
+      }
+      if (!incident) {
+        return { answer: `${site.name} looks fine. I see no open problem.`, trace: [step(1, "tool", "Read site status", `${site.name} is ${site.status}, no open incident.`)] };
+      }
+      if (incident.diagnosis.confidence === "unsure") {
+        return {
+          answer: `I am not sure why ${site.name} is slow. I checked CPU, the containers, the proxy log and last week's load. Several causes fit (a busy neighbour on the host, the search service, disk waits), so I did not propose an action. Open the diagnosis to see what I looked at.`,
+          trace: [
+            step(1, "tool", "Read CPU details", "Steal 6.5%, I/O wait 9.8%."),
+            step(2, "tool", "Read the proxy log", "Slow requests mostly go to /search."),
+            step(3, "decision", "Not sure", "No single cause stands out, so no action is proposed."),
+          ],
+        };
+      }
+      return {
+        answer: `${site.name} is down. Likely cause: ${incident.diagnosis.likelyCause} (confidence: ${incident.diagnosis.confidence}, based on ${incident.diagnosis.evidenceCount} tool results). I asked for approval to restart only that process; you can approve it on the dashboard.`,
+        trace: [
+          step(1, "tool", "Read site status", `${site.name} has not answered for several checks.`),
+          step(2, "tool", "Read process list", "The process is stopped; the last exit was an out of memory error."),
+          step(3, "tool", "Read the proxy log", "Connection refused to the upstream."),
+          step(4, "decision", "Proposed a restart", "A single-process restart is the smallest safe action."),
+        ],
+      };
     }
-    const names = down.map((s) => s.name).join(", ");
+    const down = db().sites.filter((s) => s.status === "down");
+    const unknown = db().sites.filter((s) => s.status === "unknown");
+    const parts: string[] = [];
+    if (down.length > 0) parts.push(`${down.map((s) => s.name).join(", ")} ${down.length === 1 ? "is" : "are"} down`);
+    if (unknown.length > 0) parts.push(`${unknown.map((s) => s.name).join(", ")} stopped reporting, so I cannot tell if ${unknown.length === 1 ? "it is" : "they are"} up`);
     return {
-      answer: `${names} ${down.length === 1 ? "is" : "are"} down. The process stopped after an out of memory error. I asked for approval to restart only that process; you can approve it under Approvals.`,
-      trace: [
-        step(1, "tool", "Read site status", `${down.length} site(s) are not answering: ${names}.`),
-        step(2, "tool", "Read process list", "pm2 shows the process as stopped; the last exit was out of memory."),
-        step(3, "decision", "Proposed restart_pm2_process", "A single-process restart is the smallest safe action."),
-      ],
+      answer: parts.length > 0 ? `${parts.join(". ")}.` : "All your verified sites are answering right now.",
+      trace: [step(1, "tool", "Read site status", "Checked the latest status and collector of every verified site.")],
+    };
+  }
+  if (/(error|log)/.test(text)) {
+    const sites = site ? [site] : db().sites.filter((s) => s.ownership === "active");
+    const recent = sites.flatMap((s) => s.errorLogs.filter((l) => now - Date.parse(l.at) <= HOUR).map((l) => `${s.name}: ${l.message}`));
+    return {
+      answer: recent.length === 0 ? "No errors in the last hour." : `${recent.length} error${recent.length === 1 ? "" : "s"} or warning${recent.length === 1 ? "" : "s"} in the last hour. Newest: ${recent[0]}`,
+      trace: [step(1, "tool", "Read error log", "Looked at the last hour. Passwords and tokens are hidden before I read them.")],
     };
   }
   if (/(slow|speed|response|latency)/.test(text)) {
+    const target = site ?? db().sites.find((s) => s.status === "degraded") ?? db().sites[0];
+    const ms = target.latest?.responseMs;
     return {
-      answer: "Acme Shop answers in about 180 ms on average, which is normal. There was one slow query 47 minutes ago (1.8 s on the orders table).",
-      trace: [
-        step(1, "tool", "Read response times", "Last hour: median 182 ms, highest 640 ms."),
-        step(2, "tool", "Read error log", "Found one slow query warning from acme-web."),
-      ],
+      answer: ms == null ? `${target.name} is not answering, so there is no response time.` : `${target.name} answers in about ${ms} ms. ${target.status === "degraded" ? "That is slow for this site." : "That is normal."}`,
+      trace: [step(1, "tool", "Read response times", `Last hour for ${target.name}.`)],
     };
   }
   if (/(cpu|memory|ram|disk|load)/.test(text)) {
+    const list = site ? [site] : db().sites.filter((s) => s.latest);
     return {
-      answer: "Acme Shop: CPU 34%, memory 61%, disk 58%. Acme API: CPU 7%, memory 48%, disk 71%. Nothing is above the alert limits.",
-      trace: [step(1, "tool", "Read latest metrics", "Took the newest sample for every verified site.")],
+      answer: list.map((s) => `${s.name}: CPU ${s.latest?.cpu}%, memory ${s.latest?.ram}%, disk ${s.latest?.disk}%`).join(". ") + ".",
+      trace: [step(1, "tool", "Read latest metrics", "Took the newest sample.")],
     };
   }
   return {
-    answer: "I can check if a site is down, why it is slow, and its CPU, memory and disk. I can only ask for restart, redeploy or rollback, and only you can approve it.",
+    answer: "I can check if a site is down, why it is slow, recent errors, and its CPU, memory and disk. I can only ask for restart, redeploy or rollback, and only you can approve it.",
     trace: [step(1, "decision", "No tool needed", "The question was general, so no data was read.")],
   };
 }

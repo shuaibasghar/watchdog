@@ -24,8 +24,17 @@ export function Badge({ tone, children }: { tone: Tone; children: React.ReactNod
   );
 }
 
-export function SiteStatusBadge({ status }: { status: "up" | "down" | "pending" }) {
-  if (status === "up") return <Badge tone="green">Up</Badge>;
-  if (status === "down") return <Badge tone="red">Down</Badge>;
-  return <Badge tone="gray">Not verified</Badge>;
+export function SiteStatusBadge({ status }: { status: "up" | "down" | "degraded" | "unknown" | "unverified" }) {
+  switch (status) {
+    case "up":
+      return <Badge tone="green">Up</Badge>;
+    case "down":
+      return <Badge tone="red">Down</Badge>;
+    case "degraded":
+      return <Badge tone="amber">Degraded</Badge>;
+    case "unknown":
+      return <Badge tone="gray">Unknown</Badge>;
+    case "unverified":
+      return <Badge tone="gray">Unverified</Badge>;
+  }
 }

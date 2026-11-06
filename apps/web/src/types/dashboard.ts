@@ -1,6 +1,10 @@
 /** Shapes the dashboard screens work with. The dummy data and the real API both return these. */
 
-export type SiteStatus = "up" | "down" | "pending";
+/**
+ * Five states. "unknown" means the collector went quiet, so we cannot tell if the site is fine;
+ * it is never shown as "down". "unverified" means the domain is not proven yet.
+ */
+export type SiteStatus = "up" | "down" | "degraded" | "unknown" | "unverified";
 export type Runtime = "docker" | "pm2";
 export type Proxy = "caddy" | "nginx" | "none";
 
@@ -30,6 +34,25 @@ export type ErrorLogEntry = {
   message: string;
 };
 
+export type Confidence = "high" | "medium" | "low" | "unsure";
+
+/** What the agent thinks went wrong. `likelyCause` is null when the agent is unsure. */
+export type Diagnosis = {
+  likelyCause: string | null;
+  confidence: Confidence;
+  /** How many tool results the conclusion rests on. */
+  evidenceCount: number;
+};
+
+/** The open incident shown on a Down or Degraded site. */
+export type IncidentSummary = {
+  id: string;
+  type: IncidentType;
+  severity: "critical" | "warning";
+  openedAt: string;
+  diagnosis: Diagnosis;
+};
+
 export type Site = {
   id: string;
   name: string;
@@ -45,6 +68,15 @@ export type Site = {
   actionsEnabled: boolean;
   latest: LatestMetrics | null;
   openIncidents: number;
+  /** The collector on the server. Offline means the site status is "unknown". */
+  collector: { online: boolean; lastReportAt: string | null };
+  /** Share of the last 24 hours the site answered, 0 to 100. */
+  uptime24h: number | null;
+  sslExpiresAt: string | null;
+  domainExpiresAt: string | null;
+  incident: IncidentSummary | null;
+  /** Containers or processes an action may target. Anything else is refused. */
+  allowedTargets: string[];
 };
 
 export type SiteDetail = Site & {
@@ -87,6 +119,7 @@ export type Incident = {
   openedAt: string;
   resolvedAt: string | null;
   summary: string;
+  diagnosis: Diagnosis;
   steps: TraceStep[];
 };
 
@@ -107,6 +140,7 @@ export type Command = {
   expiresAt: string;
   decidedAt: string | null;
   decidedBy: string | null;
+  decidedVia: "dashboard" | "whatsapp" | null;
 };
 
 export type AuditEntry = {
@@ -129,6 +163,26 @@ export type CollectorToken = { token: string };
 export type ScanResult = {
   siteId: string;
   siteName: string;
-  status: "up" | "down";
+  status: Exclude<SiteStatus, "unverified">;
   responseMs: number | null;
+};
+
+export type Person = {
+  id: string;
+  name: string;
+  /** WhatsApp number in international form. */
+  phone: string;
+  /** Owners can approve actions. Viewers only get alerts. */
+  role: "owner" | "viewer";
+};
+
+export type AlertSettings = {
+  /** How long an approval request waits before it expires. */
+  approvalTimeoutMinutes: number;
+  cpuPercent: number;
+  ramPercent: number;
+  diskPercent: number;
+  /** A site slower than this is "degraded". */
+  slowResponseMs: number;
+  quietHours: { enabled: boolean; from: string; to: string };
 };

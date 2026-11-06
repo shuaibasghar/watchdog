@@ -3,7 +3,8 @@
 import { useQueries } from "@tanstack/react-query";
 import { Bar, BarChart, CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import * as backend from "@/lib/mock/db";
-import type { Incident, Site } from "@/types/dashboard";
+import { LoadError, Loading } from "@/components/ui/query-state";
+import { useIncidents, useSites } from "./hooks";
 
 const COLORS = ["#2563eb", "#db2777", "#16a34a", "#d97706", "#9333ea"];
 const axisTick = { fontSize: 11, fill: "currentColor", opacity: 0.6 };
@@ -16,18 +17,35 @@ const tooltipStyle = {
 const DAY_MS = 86_400_000;
 const DAYS_SHOWN = 7;
 
-function ChartCard({ title, note, children }: { title: string; note?: string; children: React.ReactNode }) {
+type ChartState = { loading: boolean; error: boolean; empty: boolean; onRetry: () => void };
+
+/** A chart tile that shows its own loading, error and empty message instead of an empty box. */
+function ChartCard({ title, note, state, children }: { title: string; note?: string; state: ChartState; children: React.ReactNode }) {
   return (
     <section className="rounded-2xl border border-foreground/15 p-4">
       <h3 className="text-sm font-medium">{title}</h3>
       {note && <p className="mb-2 text-xs opacity-60">{note}</p>}
-      <div className="mt-2 h-56">{children}</div>
+      <div className="mt-2 h-56">
+        {state.loading ? (
+          <Loading label="Loading chart..." />
+        ) : state.error ? (
+          <LoadError message="Could not load this chart." onRetry={state.onRetry} />
+        ) : state.empty ? (
+          <p className="py-16 text-center text-sm opacity-60">No data yet.</p>
+        ) : (
+          children
+        )}
+      </div>
     </section>
   );
 }
 
 /** Charts that compare all verified sites: response time, current load, and incidents per day. */
-export function FleetCharts({ sites, incidents }: { sites: Site[]; incidents: Incident[] }) {
+export function FleetCharts() {
+  const sitesQuery = useSites();
+  const incidentsQuery = useIncidents();
+  const sites = sitesQuery.data ?? [];
+  const incidents = incidentsQuery.data ?? [];
   const verified = sites.filter((s) => s.ownership === "active");
 
   // TODO(real API): one request for all sites instead of one per site.
@@ -38,9 +56,11 @@ export function FleetCharts({ sites, incidents }: { sites: Site[]; incidents: In
     })),
   });
 
-  if (verified.length === 0) return null;
+  if (sitesQuery.isSuccess && verified.length === 0) return null;
 
   // One row per timestamp with one column per site, which is the shape the line chart wants.
+  const seriesPending = series.some((q) => q.isPending);
+  const seriesError = series.some((q) => q.isError);
   const rows = new Map<number, Record<string, number | null>>();
   verified.forEach((site, index) => {
     for (const point of series[index]?.data ?? []) {
@@ -74,7 +94,19 @@ export function FleetCharts({ sites, incidents }: { sites: Site[]; incidents: In
 
   return (
     <div className="mb-8 grid gap-4 xl:grid-cols-3">
-      <ChartCard title="Response time" note="Last 6 hours. A gap means the site did not answer.">
+      <ChartCard
+        title="Response time"
+        note="Last 6 hours. A gap means the site did not answer."
+        state={{
+          loading: sitesQuery.isPending || seriesPending,
+          error: sitesQuery.isError || seriesError,
+          empty: responseRows.length === 0,
+          onRetry: () => {
+            void sitesQuery.refetch();
+            series.forEach((q) => void q.refetch());
+          },
+        }}
+      >
         <ResponsiveContainer width="100%" height="100%">
           <LineChart data={responseRows} margin={{ top: 4, right: 8, bottom: 0, left: -16 }}>
             <CartesianGrid stroke="currentColor" strokeOpacity={0.1} vertical={false} />
@@ -112,7 +144,11 @@ export function FleetCharts({ sites, incidents }: { sites: Site[]; incidents: In
         </ResponsiveContainer>
       </ChartCard>
 
-      <ChartCard title="Current load" note="Newest CPU, memory and disk for each site.">
+      <ChartCard
+        title="Current load"
+        note="Newest CPU, memory and disk for each site."
+        state={{ loading: sitesQuery.isPending, error: sitesQuery.isError, empty: load.length === 0, onRetry: () => void sitesQuery.refetch() }}
+      >
         <ResponsiveContainer width="100%" height="100%">
           <BarChart data={load} margin={{ top: 4, right: 8, bottom: 0, left: -16 }}>
             <CartesianGrid stroke="currentColor" strokeOpacity={0.1} vertical={false} />
@@ -127,7 +163,11 @@ export function FleetCharts({ sites, incidents }: { sites: Site[]; incidents: In
         </ResponsiveContainer>
       </ChartCard>
 
-      <ChartCard title="Incidents" note="Opened per day, last 7 days.">
+      <ChartCard
+        title="Incidents"
+        note="Opened per day, last 7 days."
+        state={{ loading: incidentsQuery.isPending, error: incidentsQuery.isError, empty: false, onRetry: () => void incidentsQuery.refetch() }}
+      >
         <ResponsiveContainer width="100%" height="100%">
           <BarChart data={perDay} margin={{ top: 4, right: 8, bottom: 0, left: -16 }}>
             <CartesianGrid stroke="currentColor" strokeOpacity={0.1} vertical={false} />

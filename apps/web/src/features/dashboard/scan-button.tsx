@@ -13,15 +13,17 @@ export function ScanButton({ siteId }: { siteId?: string }) {
   const busy = scanOne.isPending || scanEvery.isPending;
 
   function report(results: ScanResult[]) {
-    const down = results.filter((r) => r.status === "down");
+    const bad = results.filter((r) => r.status !== "up");
     if (results.length === 1) {
       const [r] = results;
       if (r.status === "up") toast.success(`${r.siteName} is up${r.responseMs === null ? "" : `, replied in ${r.responseMs} ms`}.`);
+      else if (r.status === "degraded") toast.error(`${r.siteName} is slow (${r.responseMs} ms).`);
+      else if (r.status === "unknown") toast.error(`${r.siteName}: the collector is not reporting, so its status is unknown.`);
       else toast.error(`${r.siteName} is not answering.`);
-    } else if (down.length === 0) {
+    } else if (bad.length === 0) {
       toast.success(`Scanned ${results.length} sites. All are up.`);
     } else {
-      toast.error(`Scanned ${results.length} sites. Not answering: ${down.map((r) => r.siteName).join(", ")}.`);
+      toast.error(`Scanned ${results.length} sites. Need attention: ${bad.map((r) => `${r.siteName} (${r.status})`).join(", ")}.`);
     }
   }
 

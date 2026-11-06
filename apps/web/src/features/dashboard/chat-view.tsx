@@ -1,15 +1,22 @@
 "use client";
 
+import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { buttonClass } from "@/components/ui/card";
 import { useToast } from "@/components/ui/toast";
 import type { TraceStep } from "@/types/dashboard";
-import { useAskAgent } from "./hooks";
+import { useAskAgent, useSite } from "./hooks";
 import { TraceList } from "./trace-list";
 
 type Message = { id: number; role: "user" | "agent"; text: string; trace?: TraceStep[] };
 
-const SUGGESTIONS = ["Is any of my sites down?", "Why is my shop slow?", "How are CPU, memory and disk?"];
+const GENERAL_SUGGESTIONS = ["Is any of my sites down?", "Errors in the last hour", "How are CPU, memory and disk?"];
+
+/** The site id when the user is on a site page, so questions can be about that site. */
+function siteIdFromPath(pathname: string): string | null {
+  const match = /^\/sites\/([^/]+)$/.exec(pathname);
+  return match && match[1] !== "new" ? match[1] : null;
+}
 const MAX_QUESTION_LENGTH = 500;
 
 /**
@@ -19,6 +26,10 @@ const MAX_QUESTION_LENGTH = 500;
 export function ChatWidget() {
   const toast = useToast();
   const ask = useAskAgent();
+  const siteId = siteIdFromPath(usePathname());
+  const site = useSite(siteId ?? "", Boolean(siteId));
+  const siteName = siteId ? site.data?.name : undefined;
+  const suggestions = siteName ? [`Why is ${siteName} down?`, "Errors in the last hour", `How is ${siteName} doing on CPU and memory?`] : GENERAL_SUGGESTIONS;
   const [open, setOpen] = useState(false);
   const [messages, setMessages] = useState<Message[]>([]);
   const [text, setText] = useState("");
@@ -42,7 +53,7 @@ export function ChatWidget() {
     if (!clean || ask.isPending) return;
     setMessages((current) => [...current, { id: nextId.current++, role: "user", text: clean }]);
     setText("");
-    ask.mutate(clean, {
+    ask.mutate({ question: clean, siteId: siteName ? (siteId ?? undefined) : undefined }, {
       onSuccess: (reply) => {
         setMessages((current) => [...current, { id: nextId.current++, role: "agent", text: reply.answer, trace: reply.trace }]);
       },
@@ -66,7 +77,9 @@ export function ChatWidget() {
         <header className="flex items-center justify-between border-b border-foreground/15 px-4 py-3">
           <div>
             <h2 className="text-sm font-semibold">Ask WatchDog</h2>
-            <p className="text-xs opacity-60">It can read your sites. It cannot change anything.</p>
+            <p className="text-xs opacity-60">
+              {siteName ? `About ${siteName}. ` : ""}It can read your sites. It cannot change anything.
+            </p>
           </div>
           <button type="button" onClick={() => setOpen(false)} aria-label="Close chat" className="rounded p-1 text-lg leading-none opacity-70 hover:opacity-100">
             &times;
@@ -78,7 +91,7 @@ export function ChatWidget() {
             <div className="space-y-3 text-sm">
               <p className="opacity-70">Try one of these:</p>
               <div className="flex flex-wrap gap-2">
-                {SUGGESTIONS.map((s) => (
+                {suggestions.map((s) => (
                   <button
                     key={s}
                     type="button"
@@ -100,6 +113,12 @@ export function ChatWidget() {
             ) : (
               <div key={m.id} className="max-w-[92%] rounded-2xl border border-foreground/20 px-4 py-2 text-sm">
                 <p>{m.text}</p>
+                {m.trace && m.trace.some((t) => t.kind === "tool") && (
+                  <p className="mt-2 text-xs opacity-70">
+                    <span className="font-medium">Tools used:</span>{" "}
+                    {m.trace.filter((t) => t.kind === "tool").map((t) => t.title).join(", ")}
+                  </p>
+                )}
                 {m.trace && (
                   <>
                     <button
