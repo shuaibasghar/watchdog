@@ -97,6 +97,8 @@ export type MetricPoint = {
   ram: number;
   disk: number;
   responseMs: number | null;
+  /** Requests per second reaching the web server. */
+  rps: number;
 };
 
 export type TraceStep = {
@@ -107,7 +109,7 @@ export type TraceStep = {
   detail: string;
 };
 
-export type IncidentType = "site_down" | "high_cpu" | "high_memory" | "disk_full" | "slow_response";
+export type IncidentType = "site_down" | "high_cpu" | "high_memory" | "disk_full" | "slow_response" | "suspected_attack";
 
 export type Incident = {
   id: string;
@@ -120,6 +122,8 @@ export type Incident = {
   resolvedAt: string | null;
   summary: string;
   diagnosis: Diagnosis;
+  /** Things the owner can do. The agent only advises; it never blocks or changes anything itself. */
+  advice?: string[];
   steps: TraceStep[];
 };
 
@@ -174,6 +178,17 @@ export type Person = {
   phone: string;
   /** Owners can approve actions. Viewers only get alerts. */
   role: "owner" | "viewer";
+  /** The number was confirmed with a code. Only verified owners can approve on WhatsApp. */
+  verified: boolean;
+  /** This person is the logged-in user (their number comes from their profile). */
+  isSelf?: boolean;
+};
+
+/** The result of asking for a phone verification code. */
+export type PhoneCodeSent = {
+  /** Only the dummy backend returns this, so the demo works without WhatsApp. */
+  demoCode: string;
+  expiresInMinutes: number;
 };
 
 export type AlertSettings = {

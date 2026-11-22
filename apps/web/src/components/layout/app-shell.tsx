@@ -6,12 +6,15 @@ import { SignOutButton } from "@/features/auth/sign-out-button";
 import { useSession } from "@/features/auth/use-session";
 import { ChatWidget } from "@/features/dashboard/chat-view";
 import { usePendingApprovals } from "@/features/dashboard/hooks";
+import { RoleProvider, RoleSwitch, ViewerBanner } from "@/features/dashboard/role";
 import { useOnboarding } from "@/features/onboarding/use-onboarding";
 
 const NAV = [
   { href: "/", label: "Sites" },
   { href: "/incidents", label: "Incidents" },
   { href: "/approvals", label: "Approvals" },
+  { href: "/audit", label: "Audit log" },
+  { href: "/whatsapp", label: "WhatsApp" },
   { href: "/settings", label: "Settings" },
 ] as const;
 
@@ -22,6 +25,14 @@ function isActive(pathname: string, href: string): boolean {
 
 /** The frame around every logged-in screen: a side menu on wide screens, a top menu on phones. */
 export function AppShell({ children }: { children: React.ReactNode }) {
+  return (
+    <RoleProvider>
+      <Frame>{children}</Frame>
+    </RoleProvider>
+  );
+}
+
+function Frame({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const { session } = useSession();
   const { tenant, profile } = useOnboarding();
@@ -60,7 +71,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           })}
         </nav>
 
-        <div className="mt-auto hidden space-y-2 md:block">
+        <div className="mt-auto hidden space-y-3 md:block">
+          <RoleSwitch />
           <div className="text-xs">
             <p className="truncate font-medium">{profile?.fullName}</p>
             <p className="truncate opacity-60">{session?.user.email}</p>
@@ -69,7 +81,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </div>
       </aside>
 
-      <main className="min-w-0 flex-1 p-4 md:p-8">{children}</main>
+      <main className="min-w-0 flex-1 p-4 md:p-8">
+        <ViewerBanner />
+        {children}
+      </main>
       <ChatWidget />
     </div>
   );

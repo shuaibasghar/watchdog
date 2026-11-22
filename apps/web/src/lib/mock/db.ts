@@ -17,6 +17,7 @@ import type {
   MetricPoint,
   MetricRange,
   Person,
+  PhoneCodeSent,
   Proxy,
   Runtime,
   ScanResult,
@@ -40,6 +41,7 @@ type SiteRecord = SiteDetail & { profile: MetricProfile | null; verifyAttempts: 
 type State = {
   people: Person[];
   settings: AlertSettings;
+  codes: Record<string, { code: string; expiresAt: number; sentAt: number; attempts: number }>;
   sites: SiteRecord[];
   incidents: Incident[];
   commands: Command[];
@@ -85,7 +87,7 @@ function seedState(): State {
         { at: iso(now - 3 * HOUR), level: "warning", source: "acme-worker", message: "retrying job email:send (attempt 2 of 5)" },
       ],
       verification: null,
-      profile: { seed: 11, cpu: 34, ram: 61, disk: 58, responseMs: 180 },
+      profile: { seed: 11, cpu: 34, ram: 61, disk: 58, responseMs: 180, rps: 14, spikeForMinutes: 9 },
       verifyAttempts: 0,
     },
     {
@@ -113,7 +115,7 @@ function seedState(): State {
         { at: iso(now - 15 * MINUTE), level: "error", source: "pm2", message: "acme-api: process exited with code 1 (out of memory)" },
       ],
       verification: null,
-      profile: { seed: 22, cpu: 12, ram: 48, disk: 71, responseMs: 240, downForMinutes: 14 },
+      profile: { seed: 22, cpu: 12, ram: 48, disk: 71, responseMs: 240, rps: 6, downForMinutes: 14 },
       verifyAttempts: 0,
     },
     {
@@ -141,7 +143,7 @@ function seedState(): State {
       ],
       errorLogs: [{ at: iso(now - 22 * MINUTE), level: "warning", source: "docs-app", message: "upstream docs-search answered in 2100 ms" }],
       verification: null,
-      profile: { seed: 33, cpu: 52, ram: 74, disk: 49, responseMs: 2300 },
+      profile: { seed: 33, cpu: 52, ram: 74, disk: 49, responseMs: 2300, rps: 4 },
       verifyAttempts: 0,
     },
     {
@@ -166,7 +168,7 @@ function seedState(): State {
       services: [{ name: "staging-api", kind: "pm2", state: "running", uptimeSeconds: 86400, restarts: 3 }],
       errorLogs: [],
       verification: null,
-      profile: { seed: 44, cpu: 18, ram: 39, disk: 33, responseMs: 210 },
+      profile: { seed: 44, cpu: 18, ram: 39, disk: 33, responseMs: 210, rps: 1 },
       verifyAttempts: 0,
     },
     {
@@ -237,6 +239,32 @@ function seedState(): State {
         { id: "t4", at: iso(now - 24 * MINUTE), kind: "tool", title: "Read the proxy log", detail: "Slow requests mostly go to /search, but a few others are slow too." },
         { id: "t5", at: iso(now - 24 * MINUTE + 30_000), kind: "tool", title: "Compared with last week", detail: "Load looks the same as last week, when the site was fast." },
         { id: "t6", at: iso(now - 23 * MINUTE), kind: "decision", title: "Not sure about the cause", detail: "Several things could explain it (a noisy neighbour on the host, the search service, disk waits). No action is proposed, because a restart might not help." },
+      ],
+    },
+    {
+      id: "inc-5",
+      siteId: "site-shop",
+      siteName: "Acme Shop",
+      type: "suspected_attack",
+      severity: "warning",
+      status: "open",
+      openedAt: iso(now - 9 * MINUTE),
+      resolvedAt: null,
+      summary: "Traffic jumped to about 12 times normal. Most requests come from 3 addresses and hit /login. The site still answers, but slower.",
+      diagnosis: { likelyCause: "traffic spike: 80% of requests from 3 IPs on /login (brute force or abuse)", confidence: "medium", evidenceCount: 5 },
+      advice: [
+        "Put the site behind Cloudflare and turn on Under Attack mode.",
+        "Add a rate limit for /login in Caddy (for example 10 requests a minute per IP).",
+        "If traffic is also eating your bandwidth, tell your hosting provider.",
+        "WatchDog does not block addresses itself. If you want to block them, do it in your firewall.",
+      ],
+      steps: [
+        { id: "t1", at: iso(now - 9 * MINUTE), kind: "observation", title: "Requests per second jumped", detail: "From about 14 to about 170 within 2 minutes. Response time rose from 180 ms to 700 ms." },
+        { id: "t2", at: iso(now - 9 * MINUTE + 20_000), kind: "tool", title: "Read the access log summary", detail: "3 addresses sent 80% of the requests. Almost all went to POST /login." },
+        { id: "t3", at: iso(now - 8 * MINUTE), kind: "tool", title: "Read status codes", detail: "Many 401 answers (wrong passwords) and a few 429 from the app rate limiter." },
+        { id: "t4", at: iso(now - 8 * MINUTE + 30_000), kind: "tool", title: "Compared with last week", detail: "No campaign or deploy explains it. Traffic at this hour is normally flat." },
+        { id: "t5", at: iso(now - 7 * MINUTE), kind: "tool", title: "Checked CPU and network", detail: "CPU rose to 56%. Network is far from full, so this is not a flood that saturates the link." },
+        { id: "t6", at: iso(now - 7 * MINUTE + 30_000), kind: "decision", title: "Advice only", detail: "Medium confidence. This could also be a script run by a partner, so no action is proposed. The owner was told what to do." },
       ],
     },
     {
@@ -321,9 +349,26 @@ function seedState(): State {
       decidedBy: "Owner",
       decidedVia: "dashboard",
     },
+    {
+      id: "cmd-4",
+      siteId: "site-shop",
+      siteName: "Acme Shop",
+      incidentId: null,
+      action: "redeploy",
+      target: "acme-web",
+      status: "expired",
+      reason: "A new image was pushed and the site was still on the old version.",
+      requestedAt: iso(now - 3 * HOUR),
+      expiresAt: iso(now - 3 * HOUR + COMMAND_LIFETIME_MS),
+      decidedAt: null,
+      decidedBy: null,
+      decidedVia: null,
+    },
   ];
 
   const audit: AuditEntry[] = [
+    { id: "aud-a1", at: iso(now - 7 * MINUTE + 30_000), actor: "Agent", event: "Suspected attack on Acme Shop", detail: "Advice sent on WhatsApp. No action was taken or proposed." },
+    { id: "aud-a2", at: iso(now - 3 * HOUR + COMMAND_LIFETIME_MS), actor: "System", event: "Request expired", detail: "redeploy acme-web on Acme Shop. Nobody answered in time, so nothing ran." },
     { id: "aud-0", at: iso(now - 6 * MINUTE), actor: "Agent", event: "Asked for approval", detail: "Restart acme-api process on Acme API." },
     { id: "aud-1", at: iso(now - 9 * DAY), actor: "Owner", event: "Site added", detail: "shop.acme-traders.pk ownership verified with a DNS TXT record." },
     { id: "aud-2", at: iso(now - 9 * DAY + MINUTE), actor: "Owner", event: "Actions turned on", detail: "Acme Shop: restart, redeploy and rollback may be requested." },
@@ -333,8 +378,8 @@ function seedState(): State {
   ];
 
   const people: Person[] = [
-    { id: "p-1", name: "You", phone: "", role: "owner" },
-    { id: "p-2", name: "Hamza (ops)", phone: "+923331234567", role: "viewer" },
+    { id: "p-1", name: "You", phone: "", role: "owner", verified: false, isSelf: true },
+    { id: "p-2", name: "Hamza (ops)", phone: "+923331234567", role: "viewer", verified: true },
   ];
 
   const settings: AlertSettings = {
@@ -346,7 +391,7 @@ function seedState(): State {
     quietHours: { enabled: false, from: "23:00", to: "07:00" },
   };
 
-  return { sites, incidents, commands, audit, people, settings, nextId: 10 };
+  return { codes: {}, sites, incidents, commands, audit, people, settings, nextId: 10 };
 }
 
 function db(): State {
@@ -513,7 +558,11 @@ export async function listPeople(): Promise<Person[]> {
 
 // ---- writes
 
-export async function decideCommand(commandId: string, decision: "approve" | "reject"): Promise<Command> {
+export async function decideCommand(
+  commandId: string,
+  decision: "approve" | "reject",
+  via: "dashboard" | "whatsapp" = "dashboard",
+): Promise<Command> {
   await sleep(500);
   expireCommands();
   const command = db().commands.find((c) => c.id === commandId);
@@ -521,6 +570,9 @@ export async function decideCommand(commandId: string, decision: "approve" | "re
   if (command.status === "expired") throw new Error("This request expired. Ask again if it is still needed.");
   if (command.status !== "pending_approval") throw new Error("This request was already decided.");
 
+  if (via === "whatsapp" && !db().people.some((p) => p.isSelf && p.verified)) {
+    throw new Error("Your WhatsApp number is not verified yet. Verify it in Settings first.");
+  }
   const site = find(command.siteId);
   if (decision === "approve" && !site.actionsEnabled) {
     throw new Error("Actions are turned off for this site. Turn them on in Settings first.");
@@ -528,8 +580,9 @@ export async function decideCommand(commandId: string, decision: "approve" | "re
 
   command.decidedAt = iso(Date.now());
   command.decidedBy = "Owner";
-  command.decidedVia = "dashboard";
-  log("Owner (dashboard)", decision === "approve" ? "Approved" : "Rejected", `${command.action} ${command.target} on ${command.siteName}.`);
+  command.decidedVia = via;
+  const where = via === "whatsapp" ? "WhatsApp" : "dashboard";
+  log(`Owner (${where})`, decision === "approve" ? (via === "whatsapp" ? "Approved via WhatsApp" : "Approved") : "Rejected", `${command.action} ${command.target} on ${command.siteName}.`);
 
   if (decision === "reject") {
     command.status = "rejected";
@@ -749,7 +802,7 @@ export async function addPerson(input: { name: string; phone: string; role: Pers
   if (!name || name.length > 80) throw new Error("Enter a name of up to 80 characters.");
   if (!PHONE_RE.test(phone)) throw new Error("Enter the WhatsApp number with the country code, for example +923001234567.");
   if (db().people.some((p) => p.phone === phone)) throw new Error("This number is already added.");
-  const person: Person = { id: newId("p"), name, phone, role: input.role };
+  const person: Person = { id: newId("p"), name, phone, role: input.role, verified: false };
   db().people.push(person);
   log("Owner", "Person added", `${name} can ${person.role === "owner" ? "approve actions and get alerts" : "get alerts"}.`);
   return person;
@@ -785,6 +838,20 @@ export async function askAgent(question: string, siteId?: string): Promise<ChatA
   const step = (i: number, kind: TraceStep["kind"], title: string, detail: string): TraceStep => ({ id: `q${i}`, at: iso(now + i * 400), kind, title, detail });
   const site = siteId ? db().sites.find((s) => s.id === siteId) ?? null : null;
 
+  if (/(attack|ddos|flood|brute|traffic)/.test(text)) {
+    const incident = db().incidents.find((i) => i.type === "suspected_attack" && i.status === "open" && (!site || i.siteId === site.id));
+    if (!incident) {
+      return { answer: "I see no unusual traffic right now.", trace: [step(1, "tool", "Read request rate", "Requests per second look normal for every site.")] };
+    }
+    return {
+      answer: `${incident.siteName}: ${incident.summary} Confidence: ${incident.diagnosis.confidence}. ${incident.advice?.[0] ?? ""} I cannot block anything myself.`,
+      trace: [
+        step(1, "tool", "Read request rate", "Requests per second are about 12 times normal."),
+        step(2, "tool", "Read the access log summary", "Three addresses sent most requests, almost all to /login."),
+        step(3, "decision", "Advice only", "No action is proposed. Blocking is left to the owner."),
+      ],
+    };
+  }
   if (/(down|not working|not answer|offline|crash|why)/.test(text) && !/(slow)/.test(text)) {
     if (site) {
       const incident = summaryFor(site.id);
@@ -854,4 +921,47 @@ export async function askAgent(question: string, siteId?: string): Promise<ChatA
     answer: "I can check if a site is down, why it is slow, recent errors, and its CPU, memory and disk. I can only ask for restart, redeploy or rollback, and only you can approve it.",
     trace: [step(1, "decision", "No tool needed", "The question was general, so no data was read.")],
   };
+}
+
+const CODE_RESEND_MS = 30_000;
+const CODE_LIFETIME_MS = 10 * MINUTE;
+const CODE_MAX_TRIES = 5;
+const DEMO_CODE = "123456";
+
+/** Send a verification code to a person's WhatsApp number. The dummy backend returns the code so the demo works offline. */
+export async function sendPhoneCode(personId: string): Promise<PhoneCodeSent> {
+  await sleep(500);
+  const person = db().people.find((p) => p.id === personId);
+  if (!person) throw new Error("Person not found");
+  if (person.verified) throw new Error("This number is already verified.");
+  const now = Date.now();
+  const previous = db().codes[personId];
+  if (previous && now - previous.sentAt < CODE_RESEND_MS) {
+    throw new Error(`Wait ${Math.ceil((CODE_RESEND_MS - (now - previous.sentAt)) / 1000)} seconds before asking for another code.`);
+  }
+  db().codes[personId] = { code: DEMO_CODE, expiresAt: now + CODE_LIFETIME_MS, sentAt: now, attempts: 0 };
+  log("System", "Verification code sent", `A code was sent to ${person.isSelf ? "your WhatsApp number" : person.name}.`);
+  return { demoCode: DEMO_CODE, expiresInMinutes: CODE_LIFETIME_MS / MINUTE };
+}
+
+export async function confirmPhoneCode(personId: string, code: string): Promise<Person> {
+  await sleep(400);
+  const person = db().people.find((p) => p.id === personId);
+  if (!person) throw new Error("Person not found");
+  const entry = db().codes[personId];
+  if (!entry) throw new Error("Ask for a code first.");
+  if (Date.now() > entry.expiresAt) {
+    delete db().codes[personId];
+    throw new Error("That code expired. Ask for a new one.");
+  }
+  if (entry.attempts >= CODE_MAX_TRIES) throw new Error("Too many wrong tries. Ask for a new code.");
+  if (code.trim() !== entry.code) {
+    entry.attempts += 1;
+    const left = CODE_MAX_TRIES - entry.attempts;
+    throw new Error(left > 0 ? `That code is not right. ${left} ${left === 1 ? "try" : "tries"} left.` : "Too many wrong tries. Ask for a new code.");
+  }
+  person.verified = true;
+  delete db().codes[personId];
+  log("Owner", "WhatsApp number verified", `${person.isSelf ? "Your number" : person.name} can now ${person.role === "owner" ? "approve actions on WhatsApp" : "get alerts"}.`);
+  return person;
 }

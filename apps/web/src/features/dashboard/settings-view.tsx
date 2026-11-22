@@ -9,17 +9,25 @@ import { useToast } from "@/components/ui/toast";
 import { useSession } from "@/features/auth/use-session";
 import { useOnboarding } from "@/features/onboarding/use-onboarding";
 import type { Site } from "@/types/dashboard";
-import { useRemoveSite, useRotateToken, useSetActions, useSites } from "./hooks";
+import { usePeople, useRemoveSite, useRotateToken, useSetActions, useSites } from "./hooks";
+import { useRole } from "./role";
+import { VerifyPhone } from "./verify-phone";
 import { AlertSettingsCard, AllowlistEditor, PeopleCard } from "./settings-extra";
 
 export function SettingsView() {
   const { session } = useSession();
   const { tenant, profile } = useOnboarding();
   const sites = useSites();
+  const people = usePeople();
+  const { isOwner } = useRole();
+  const self = people.data?.find((p) => p.isSelf);
+  const phoneVerified = Boolean(self?.verified || profile?.phoneVerified);
 
   return (
+    // A disabled fieldset switches off every button and field inside it, which is how viewers get a read-only page.
+    <fieldset disabled={!isOwner} className="contents">
     <div className="max-w-3xl space-y-8">
-      <PageHeader title="Settings" />
+      <PageHeader title="Settings" subtitle={isOwner ? undefined : "Read only: only owners can change settings."} />
 
       <Card>
         <h2 className="mb-3 font-semibold">Your account</h2>
@@ -33,13 +41,16 @@ export function SettingsView() {
           <dt className="opacity-60">WhatsApp</dt>
           <dd className="flex flex-wrap items-center gap-2">
             {profile?.phone}
-            <Badge tone={profile?.phoneVerified ? "green" : "amber"}>{profile?.phoneVerified ? "Verified" : "Not verified"}</Badge>
+            <Badge tone={phoneVerified ? "green" : "amber"}>{phoneVerified ? "Verified" : "Not verified"}</Badge>
           </dd>
         </dl>
-        {!profile?.phoneVerified && (
-          <p className="mt-3 text-xs opacity-60">
-            Confirming your number with a code comes with the WhatsApp step. Until then no alerts are sent there.
-          </p>
+        {!phoneVerified && self && (
+          <div className="mt-4 space-y-2 border-t border-foreground/10 pt-4">
+            <p className="text-sm">
+              Confirm your number with a code. Until then you cannot approve actions on WhatsApp.
+            </p>
+            <VerifyPhone personId={self.id} label="Send me a code" />
+          </div>
         )}
       </Card>
 
@@ -66,6 +77,7 @@ export function SettingsView() {
         )}
       </section>
     </div>
+    </fieldset>
   );
 }
 

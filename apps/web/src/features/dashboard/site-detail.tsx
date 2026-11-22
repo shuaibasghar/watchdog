@@ -11,6 +11,7 @@ import { useNow } from "@/lib/use-now";
 import type { MetricRange, SiteDetail } from "@/types/dashboard";
 import { ActionsCard } from "./actions-card";
 import { useIncidents, useMetrics, useSite } from "./hooks";
+import { LiveIndicator } from "./live-indicator";
 import { MetricCharts } from "./metric-charts";
 import { ScanButton } from "./scan-button";
 import { CollectorLine, IncidentCallout, SiteFacts } from "./site-facts";
@@ -101,7 +102,12 @@ function VerifiedSite({ site }: { site: SiteDetail }) {
       </div>
 
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-lg font-semibold">Metrics</h2>
+        <h2 className="flex flex-wrap items-center gap-3 text-lg font-semibold">
+          Metrics
+          <span className="text-sm font-normal">
+            <LiveIndicator updatedAt={metrics.dataUpdatedAt} failed={metrics.isError} paused={metrics.fetchStatus === "paused"} />
+          </span>
+        </h2>
         <div role="group" aria-label="Time range" className="flex rounded-lg border border-foreground/25 p-0.5">
           {RANGES.map((r) => (
             <button

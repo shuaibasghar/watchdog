@@ -63,6 +63,18 @@ export function IncidentDetail({ id }: { id: string }) {
         </p>
       </Card>
 
+      {data.advice && data.advice.length > 0 && (
+        <Card className="mb-6">
+          <h2 className="mb-2 font-semibold">What you can do</h2>
+          <ul className="list-disc space-y-1 pl-5 text-sm">
+            {data.advice.map((tip) => (
+              <li key={tip}>{tip}</li>
+            ))}
+          </ul>
+          <p className="mt-2 text-xs opacity-60">WatchDog only advises here. It never blocks addresses or changes your firewall.</p>
+        </Card>
+      )}
+
       <h2 className="mb-1 text-lg font-semibold">What the agent did</h2>
       <p className="mb-3 text-xs opacity-60">Each step shows which tool ran and what it found.</p>
       <TraceList steps={data.steps} />

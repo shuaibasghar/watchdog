@@ -18,7 +18,7 @@ export function ActivityFeed() {
     <Card>
       <div className="mb-3 flex items-center justify-between">
         <h2 className="font-semibold">Recent activity</h2>
-        <Link href="/approvals" className="text-xs underline opacity-70 hover:opacity-100">
+        <Link href="/audit" className="text-xs underline opacity-70 hover:opacity-100">
           Full audit log
         </Link>
       </div>

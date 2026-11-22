@@ -7,6 +7,7 @@ import { useToast } from "@/components/ui/toast";
 import { describeAction } from "@/lib/format";
 import type { CommandAction, SiteDetail } from "@/types/dashboard";
 import { useRequestAction } from "./hooks";
+import { useRole } from "./role";
 
 /**
  * Restart, redeploy and rollback. These buttons never run anything: each one creates an approval
@@ -15,6 +16,7 @@ import { useRequestAction } from "./hooks";
 export function ActionsCard({ site }: { site: SiteDetail }) {
   const toast = useToast();
   const request = useRequestAction();
+  const { isOwner } = useRole();
   const targets = site.allowedTargets;
   const [chosen, setChosen] = useState<string>("");
   // The select falls back to the first allowed target until the user picks one.
@@ -37,7 +39,9 @@ export function ActionsCard({ site }: { site: SiteDetail }) {
     );
   }
 
-  const disabledReason = !site.actionsEnabled
+  const disabledReason = !isOwner
+    ? "Only owners can ask for actions."
+    : !site.actionsEnabled
     ? "Actions are off for this site."
     : targets.length === 0
       ? "No container or process is on the allowed list."

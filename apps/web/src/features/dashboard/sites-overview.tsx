@@ -12,6 +12,7 @@ import { PendingCard } from "./approvals-view";
 import { FleetCharts } from "./fleet-charts";
 import { useCommands, useSites } from "./hooks";
 import { LiveIndicator } from "./live-indicator";
+import { useRole } from "./role";
 import { ScanButton } from "./scan-button";
 import { CollectorLine, IncidentCallout, SiteFacts } from "./site-facts";
 
@@ -19,6 +20,7 @@ export function SitesOverview() {
   const sites = useSites();
   const list = sites.data ?? [];
   const now = useNow(1000);
+  const { isOwner } = useRole();
 
   const count = (status: Site["status"]) => list.filter((s) => s.status === status).length;
   // While loading, a dash is shown instead of a misleading 0.
@@ -38,9 +40,11 @@ export function SitesOverview() {
               paused={sites.fetchStatus === "paused"}
             />
             {list.some((s) => s.ownership === "active") && <ScanButton />}
-            <Link href="/sites/new" className={buttonClass}>
-              Add site
-            </Link>
+            {isOwner && (
+              <Link href="/sites/new" className={buttonClass}>
+                Add site
+              </Link>
+            )}
           </div>
         }
       />

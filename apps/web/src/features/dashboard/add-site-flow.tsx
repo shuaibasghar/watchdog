@@ -9,6 +9,7 @@ import { LoadError, Loading } from "@/components/ui/query-state";
 import { useToast } from "@/components/ui/toast";
 import type { Proxy, Runtime } from "@/types/dashboard";
 import { useAddSite, useSite, useVerifySite } from "./hooks";
+import { useRole } from "./role";
 
 const RUNTIMES: { value: Runtime; label: string; hint: string }[] = [
   { value: "docker", label: "Docker", hint: "Your site runs in containers." },
@@ -32,6 +33,18 @@ export function AddSiteFlow({ resumeSiteId }: { resumeSiteId?: string }) {
   const [siteId, setSiteId] = useState<string | null>(resumeSiteId ?? null);
   // Lives only in this component: it is never stored or fetched again once the page is left.
   const [token, setToken] = useState<string | null>(null);
+  const { isOwner } = useRole();
+
+  if (!isOwner) {
+    return (
+      <div className="mx-auto max-w-2xl">
+        <PageHeader title="Add a site" />
+        <Card>
+          <p className="text-sm">Only owners can add sites. Ask an owner of your organization.</p>
+        </Card>
+      </div>
+    );
+  }
 
   return (
     <div className="mx-auto max-w-2xl">

@@ -16,6 +16,7 @@ import {
   usePeople,
   useSite,
 } from "./hooks";
+import { VerifyPhone } from "./verify-phone";
 
 const inputClass =
   "w-full rounded-lg border border-foreground/25 bg-transparent px-3 py-2 text-sm outline-none focus:border-foreground";
@@ -63,7 +64,15 @@ export function PeopleCard() {
             <li key={person.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
               <div className="min-w-0">
                 <p className="font-medium">{person.name}</p>
-                <p className="text-xs opacity-60">{person.phone || "Your number from your profile"}</p>
+                <p className="flex flex-wrap items-center gap-2 text-xs opacity-60">
+                  {person.phone || "Your number from your profile"}
+                  <Badge tone={person.verified ? "green" : "amber"}>{person.verified ? "Verified" : "Not verified"}</Badge>
+                </p>
+                {!person.verified && !person.isSelf && (
+                  <div className="mt-2">
+                    <VerifyPhone personId={person.id} label="Verify" />
+                  </div>
+                )}
               </div>
               <div className="flex items-center gap-2">
                 <label className="sr-only" htmlFor={`role-${person.id}`}>

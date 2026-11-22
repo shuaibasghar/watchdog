@@ -19,6 +19,7 @@ const CHARTS: { title: string; unit: string; max?: number; series: Series[] }[] 
   { title: "Memory", unit: "%", max: 100, series: [{ key: "ram", label: "RAM", color: "#16a34a" }] },
   { title: "Disk", unit: "%", max: 100, series: [{ key: "disk", label: "Disk", color: "#0891b2" }] },
   { title: "Response time", unit: " ms", series: [{ key: "responseMs", label: "Reply", color: "#db2777" }] },
+  { title: "Requests per second", unit: " /s", series: [{ key: "rps", label: "Requests", color: "#0ea5e9" }] },
 ];
 
 function tickLabel(range: MetricRange) {

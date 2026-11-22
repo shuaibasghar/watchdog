@@ -53,6 +53,7 @@ export function FleetCharts() {
     queries: verified.map((site) => ({
       queryKey: ["dash", "metrics", site.id, "6h"],
       queryFn: () => backend.getMetrics(site.id, "6h"),
+      refetchInterval: 10_000,
     })),
   });
 

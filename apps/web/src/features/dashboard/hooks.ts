@@ -38,6 +38,8 @@ export const useMetrics = (id: string, range: MetricRange, enabled = true) =>
     queryKey: keys.metrics(id, range),
     queryFn: () => backend.getMetrics(id, range),
     enabled,
+    // New points appear on the right while the page is open.
+    refetchInterval: LIVE_REFRESH_MS,
     // Keep the old chart on screen while another range loads.
     placeholderData: keepPreviousData,
   });
@@ -73,8 +75,8 @@ function useRefreshAll() {
 export function useDecideCommand() {
   const refresh = useRefreshAll();
   return useMutation({
-    mutationFn: (input: { id: string; decision: "approve" | "reject" }) =>
-      backend.decideCommand(input.id, input.decision),
+    mutationFn: (input: { id: string; decision: "approve" | "reject"; via?: "dashboard" | "whatsapp" }) =>
+      backend.decideCommand(input.id, input.decision, input.via),
     onSettled: refresh,
   });
 }
@@ -151,6 +153,18 @@ export function useAddPerson() {
   const refresh = useRefreshAll();
   return useMutation({
     mutationFn: (input: { name: string; phone: string; role: Person["role"] }) => backend.addPerson(input),
+    onSettled: refresh,
+  });
+}
+
+export function useSendPhoneCode() {
+  return useMutation({ mutationFn: (personId: string) => backend.sendPhoneCode(personId) });
+}
+
+export function useConfirmPhoneCode() {
+  const refresh = useRefreshAll();
+  return useMutation({
+    mutationFn: (input: { personId: string; code: string }) => backend.confirmPhoneCode(input.personId, input.code),
     onSettled: refresh,
   });
 }

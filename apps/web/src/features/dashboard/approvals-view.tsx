@@ -6,11 +6,12 @@ import { Card, PageHeader, buttonClass, outlineButtonClass } from "@/components/
 import { Empty, LoadError, Loading } from "@/components/ui/query-state";
 import { Badge } from "@/components/ui/status-badge";
 import { useToast } from "@/components/ui/toast";
-import { describeAction, formatDateTime, humanize, shortAgo, timeLeft } from "@/lib/format";
+import { describeAction, humanize, shortAgo, timeLeft } from "@/lib/format";
 import { useNow } from "@/lib/use-now";
 import { ALLOWED_ACTIONS } from "@/lib/allowed-actions";
 import type { Command, CommandStatus } from "@/types/dashboard";
-import { useAudit, useCommands, useDecideCommand } from "./hooks";
+import { useCommands, useDecideCommand } from "./hooks";
+import { useRole } from "./role";
 
 const STATUS: Record<CommandStatus, { label: string; tone: "green" | "red" | "amber" | "gray" }> = {
   pending_approval: { label: "Waiting", tone: "amber" },
@@ -30,7 +31,6 @@ export function decisionText(command: Command): string {
 
 export function ApprovalsView() {
   const commands = useCommands();
-  const audit = useAudit();
   const now = useNow(5000);
 
   const waiting = (commands.data ?? []).filter((c) => c.status === "pending_approval");
@@ -82,22 +82,11 @@ export function ApprovalsView() {
         </>
       )}
 
-      <h2 className="mt-10 mb-3 text-lg font-semibold">Audit log</h2>
-      {audit.isPending && <Loading />}
-      {audit.isError && <LoadError onRetry={() => audit.refetch()} />}
-      {audit.isSuccess && (
-        <ul className="divide-y divide-foreground/10 rounded-2xl border border-foreground/15">
-          {audit.data.map((entry) => (
-            <li key={entry.id} className="p-4 text-sm">
-              <p>
-                <span className="font-medium">{entry.event}</span> <span className="opacity-60">· {entry.actor}</span>
-              </p>
-              <p className="opacity-80">{entry.detail}</p>
-              <p className="mt-0.5 text-xs opacity-50">{formatDateTime(entry.at)}</p>
-            </li>
-          ))}
-        </ul>
-      )}
+      <p className="mt-8 text-sm">
+        <Link href="/audit" className="underline">
+          See the full audit log
+        </Link>
+      </p>
 
       <p className="mt-8 text-xs opacity-60">
         WatchDog can only ask for these actions: {ALLOWED_ACTIONS.map(humanize).join(", ")}. Each one needs your approval
@@ -109,10 +98,13 @@ export function ApprovalsView() {
 
 export function PendingCard({ command }: { command: Command }) {
   const now = useNow(1000);
+  const { isOwner } = useRole();
   const toast = useToast();
   const decide = useDecideCommand();
   // Approving asks once more, so a mis-click cannot run an action on the server.
   const [confirming, setConfirming] = useState(false);
+  // The list refreshes every few seconds, so a request can run out of time while it is on screen.
+  const expired = Date.parse(command.expiresAt) <= now;
 
   function run(decision: "approve" | "reject") {
     decide.mutate(
@@ -153,7 +145,11 @@ export function PendingCard({ command }: { command: Command }) {
       )}
 
       <div className="mt-4 flex flex-wrap items-center gap-2">
-        {confirming ? (
+        {expired ? (
+          <p className="text-sm opacity-70">This request expired. Nothing was run. Ask again if it is still needed.</p>
+        ) : !isOwner ? (
+          <p className="text-sm opacity-70">Only owners can approve or reject. An owner was asked.</p>
+        ) : confirming ? (
           <>
             <span className="text-sm">
               Run <strong>{humanize(command.action).toLowerCase()}</strong> on <strong>{command.target}</strong> now?
