@@ -12,6 +12,7 @@ import {
   mapSite,
   mapSiteDetail,
   pickIncident,
+  tokenFromVerify,
   uptimePercent,
 } from "../src/lib/live/mappers.ts";
 
@@ -157,6 +158,20 @@ check("incident: severity defaults to warning; one rule step with the evidence",
   assert.equal(mapped.steps[0].detail, "limit percent: 90");
   assert.equal(mapped.siteName, "Shop");
   assert.equal(mapped.diagnosis, null);
+});
+
+// ---- verify answers
+check("verify: success gives the collector token", () => assert.equal(tokenFromVerify({ verified: true, collector_token: "wd_abc" }), "wd_abc"));
+check("verify: missing record says where to add it", () =>
+  assert.throws(() => tokenFromVerify({ verified: false, reason: "txt_record_not_found", txt_record_name: "_watchdog.shop.example.com" }), /_watchdog\.shop\.example\.com/));
+check("verify: a failed lookup is not blamed on the record", () => {
+  assert.throws(() => tokenFromVerify({ verified: false, reason: "dns_lookup_failed", txt_record_name: "x" }), /lookup failed/);
+});
+check("verify: an unknown reason falls back to the missing-record message", () =>
+  assert.throws(() => tokenFromVerify({ verified: false, reason: "something_new", txt_record_name: "n" }), /No TXT record found at n/));
+check("verify: already verified has no token and says so", () => {
+  assert.throws(() => tokenFromVerify({ verified: true }), /already verified/);
+  assert.throws(() => tokenFromVerify({ verified: true, collector_token: "" }), /already verified/);
 });
 
 console.log(failures === 0 ? "\nall passed" : `\n${failures} FAILED`);

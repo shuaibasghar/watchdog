@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta, timezone
+from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -26,6 +27,10 @@ VERIFIABLE_STATUSES = ["pending_verification", "suspended"]
 
 class AddSiteIn(BaseModel):
     hostname: str = Field(max_length=253)
+    # How the site runs, so the collector and the agent know where to look. Stored in
+    # sites.settings next to the allowed containers or processes.
+    runtime: Literal["docker", "pm2"] = "docker"
+    proxy: Literal["caddy", "nginx", "none"] = "none"
 
 
 def _now() -> datetime:
@@ -117,6 +122,7 @@ def add_site(body: AddSiteIn, user: CurrentUser = Depends(get_current_user)) -> 
                 "url": f"https://{hostname}",
                 "hostname": hostname,
                 "status": "pending_verification",
+                "settings": {"runtime": body.runtime, "proxy": body.proxy},
             })
             .execute()
             .data[0]

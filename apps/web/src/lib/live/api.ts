@@ -6,20 +6,35 @@
  * Anything without a real backend yet is either empty (approvals, audit log) or refuses with a
  * clear message (actions, scans). Each of those is replaced when its backend step is built.
  */
+import { ApiError, apiFetch } from "@/lib/api-client";
 import { RANGE_SETTINGS } from "@/lib/ranges";
 import { getSupabase } from "@/lib/supabase/client";
-import type { ChatAnswer, Command, AuditEntry, Incident, MetricPoint, MetricRange, Site, SiteDetail } from "@/types/dashboard";
+import type {
+  AuditEntry,
+  ChatAnswer,
+  CollectorToken,
+  Command,
+  Incident,
+  MetricPoint,
+  MetricRange,
+  Proxy,
+  Runtime,
+  Site,
+  SiteDetail,
+} from "@/types/dashboard";
 import {
   mapIncident,
   mapSeries,
   mapSite,
   mapSiteDetail,
+  tokenFromVerify,
   uptimePercent,
   type ErrorLogRow,
   type IncidentRow,
   type SeriesRow,
   type SiteRow,
   type StatusRow,
+  type VerifyAnswer,
 } from "./mappers";
 
 const SITE_COLUMNS = "id,name,url,hostname,status,settings";
@@ -115,6 +130,36 @@ export async function getIncident(incidentId: string): Promise<Incident> {
   return mapIncident(row, names.get(row.site_id) ?? "Unknown site");
 }
 
+// ---- adding a site (the real API: DNS TXT proof of ownership)
+
+/** Add a hostname. The site stays pending until its TXT record is verified. */
+export async function addSite(hostname: string, runtime: Runtime = "docker", proxy: Proxy = "none"): Promise<SiteDetail> {
+  try {
+    const created = await apiFetch<{ site_id: string }>("/sites", { method: "POST", body: { hostname, runtime, proxy } });
+    return await getSite(created.site_id);
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 403) {
+      throw new Error("You have reached the limit of sites for your account.");
+    }
+    throw error;
+  }
+}
+
+/** Check the DNS record. Returns the collector token, which is shown only this once. */
+export async function verifySite(siteId: string): Promise<CollectorToken> {
+  try {
+    const answer = await apiFetch<VerifyAnswer>(`/sites/${siteId}/verify`, { method: "POST" });
+    return { token: tokenFromVerify(answer) };
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 409 && /challenge/i.test(error.message)) {
+      // The record expired. Ask for a fresh one so the screen shows the new value.
+      await apiFetch(`/sites/${siteId}/challenge`, { method: "POST" });
+      throw new Error("The old record expired. Add the new TXT record shown on this page, then check again.");
+    }
+    throw error;
+  }
+}
+
 // ---- not connected yet
 
 /** No approvals exist until the agent can ask for actions. */
@@ -142,8 +187,6 @@ export const decideCommand = notConnected("Approving");
 export const requestAction = notConnected("Asking for an action");
 export const setActionsEnabled = notConnected("Turning actions on or off");
 export const setAllowedTargets = notConnected("Changing the allowed list");
-export const addSite = notConnected("Adding a site from here");
-export const verifySite = notConnected("Verifying a site from here");
 export const rotateToken = notConnected("Rotating the token");
 export const scanSite = notConnected("Scanning");
 export const scanAll = notConnected("Scanning");

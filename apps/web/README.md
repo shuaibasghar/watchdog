@@ -34,9 +34,12 @@ To see real data instead, add this to `apps/web/.env` and restart `npm run dev`:
 NEXT_PUBLIC_DATA_SOURCE=live
 ```
 
-Live mode reads sites, status, charts and incidents from Supabase (the database must have migrations up to `0021`).
-Screens whose backend is not built yet say "Not connected yet" or are empty. To get a site with real data for your
-account, run from `apps/api`:
+Live mode reads sites, status, charts and incidents from Supabase (the database must have migrations up to `0021`),
+and "Add site" uses the real API (`NEXT_PUBLIC_API_URL` must point to it, and the API must be running). Screens whose
+backend is not built yet say "Not connected yet" or are empty.
+
+Adding a site needs a real domain you control (you publish a DNS TXT record). To try the dashboard without one, run from
+`apps/api`:
 
 ```
 python -m scripts.create_demo_site --email you@example.com

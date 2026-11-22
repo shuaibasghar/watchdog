@@ -55,7 +55,7 @@ export function SettingsView() {
         )}
       </Card>
 
-      <LiveNotice>People, alert settings, phone verification and the switches below still use demo data and cannot be saved yet.</LiveNotice>
+      <LiveNotice>People, alert settings, phone verification, the switches and token rotation below are not connected yet and cannot be saved.</LiveNotice>
 
       <PeopleCard />
 

@@ -25,10 +25,11 @@ class FakeQuery:
         self.order_by: tuple[str, bool] | None = None
         self.max_rows: int | None = None
         self.on_conflict: list[str] = []
+        self.want_count = False
         self.ignore_duplicates = False
 
     # ---- builders
-    def select(self, *_a, **_k): self.op = "select"; return self
+    def select(self, *_a, count=None, **_k): self.op = "select"; self.want_count = count is not None; return self
     def insert(self, row): self.op, self.payload = "insert", dict(row); return self
     def update(self, row): self.op, self.payload = "update", dict(row); return self
     def delete(self): self.op = "delete"; return self
@@ -42,6 +43,7 @@ class FakeQuery:
     def eq(self, column, value): self.filters.append(lambda r: r.get(column) == value); return self
     def neq(self, column, value): self.filters.append(lambda r: r.get(column) != value); return self
     def lt(self, column, value): self.filters.append(lambda r: r.get(column) is not None and _ts(r[column]) < _ts(value)); return self
+    def is_(self, column, value): self.filters.append(lambda r: (r.get(column) is None) == (value == "null")); return self
     def in_(self, column, values): self.filters.append(lambda r: r.get(column) in values); return self
     def order(self, column, desc=False): self.order_by = (column, desc); return self
     def limit(self, count): self.max_rows = count; return self
@@ -56,6 +58,7 @@ class FakeQuery:
 
         matched = [r for r in rows if all(f(r) for f in self.filters)]
         if self.op == "update":
+            self._check_update(rows, matched)
             for row in matched:
                 row.update(self.payload)
             return SimpleNamespace(data=[dict(r) for r in matched])
@@ -69,12 +72,21 @@ class FakeQuery:
             matched.sort(key=lambda r: _ts(r.get(column)), reverse=desc)
         if self.max_rows is not None:
             matched = matched[: self.max_rows]
-        return SimpleNamespace(data=[dict(r) for r in matched])
+        return SimpleNamespace(data=[dict(r) for r in matched], count=len(matched) if self.want_count else None)
+
+    def _check_update(self, rows, matched):
+        # The partial unique index: only one site can hold a hostname as active.
+        if self.table == "sites" and self.payload.get("status") == "active":
+            for row in matched:
+                if any(o is not row and o.get("hostname") == row.get("hostname") and o.get("status") == "active" for o in rows):
+                    raise APIError({"code": "23505", "message": "sites_active_hostname_key"})
 
     def _insert(self, rows, payload):
         if self.table in self.db.fail_inserts:
             raise self.db.fail_inserts[self.table]
         row = {"id": str(uuid.uuid4()), "status": "open" if self.table == "incidents" else None, **payload}
+        if self.table == "sites" and any(r["tenant_id"] == row["tenant_id"] and r["hostname"] == row["hostname"] for r in rows):
+            raise APIError({"code": "23505", "message": "sites_tenant_id_hostname_key"})
         if self.table == "incidents" and row["status"] != "resolved":
             # The partial unique index: one unresolved incident per type per site.
             if any(r["site_id"] == row["site_id"] and r["type"] == row["type"] and r["status"] != "resolved" for r in rows):

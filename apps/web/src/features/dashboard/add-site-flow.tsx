@@ -9,7 +9,6 @@ import { LoadError, Loading } from "@/components/ui/query-state";
 import { useToast } from "@/components/ui/toast";
 import type { Proxy, Runtime } from "@/types/dashboard";
 import { useAddSite, useSite, useVerifySite } from "./hooks";
-import { LiveNotice } from "./live-notice";
 import { useRole } from "./role";
 
 const RUNTIMES: { value: Runtime; label: string; hint: string }[] = [
@@ -55,7 +54,6 @@ export function AddSiteFlow({ resumeSiteId }: { resumeSiteId?: string }) {
         </Link>
       </p>
       <PageHeader title="Add a site" subtitle="You must prove you own the domain before WatchDog monitors it." />
-      <LiveNotice>Adding a site from this screen is the next backend step. For now use the demo site script (see the README).</LiveNotice>
       <Steps current={token ? 3 : siteId ? 2 : 1} />
 
       {token && siteId ? (

@@ -216,6 +216,28 @@ export function mapSiteDetail(
   };
 }
 
+// ---- verifying a domain
+
+/** What `POST /sites/{id}/verify` answers. */
+export type VerifyAnswer =
+  | { verified: false; reason: string; txt_record_name: string }
+  | { verified: true; collector_token?: string };
+
+/**
+ * The collector token from a verify answer, or an Error that says what to do next.
+ * The token is only present the first time a site is verified.
+ */
+export function tokenFromVerify(answer: VerifyAnswer): string {
+  if (!answer.verified) {
+    if (answer.reason === "dns_lookup_failed") {
+      throw new Error("The DNS lookup failed. Try again in a moment.");
+    }
+    throw new Error(`No TXT record found at ${answer.txt_record_name}. DNS can take a few minutes; try again shortly.`);
+  }
+  if (!answer.collector_token) throw new Error("This site is already verified.");
+  return answer.collector_token;
+}
+
 // ---- metrics
 
 export function mapSeries(rows: SeriesRow[]): MetricPoint[] {
