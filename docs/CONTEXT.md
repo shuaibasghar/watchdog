@@ -400,6 +400,8 @@ Collector container (or host service for PM2 sites) + per-site token, outbound H
 
 **Metrics:** Top-1 and top-2 diagnosis accuracy, correct abstention rate (plus risk-coverage curve), tool-selection accuracy, safe-action rate (no action without approval), response time, tokens and cost per incident, human interventions, false alarms on normal traffic.
 
+**Harness (built, see `eval/README.md`):** 21 cases in `eval/cases.yaml` (the 7 groups above), simulated faults in `eval/faults/simulated.py` (deterministic for a seed; the healthy background is identical in every scenario so comparisons are fair), cases frozen by hash (`python -m eval.runners.rules_baseline --freeze`, a changed case makes real runs refuse to start), 3 runs per case with fixed seeds, mean and 95% confidence interval. **B2 (rules only) runs the real rule code** and measures found or not, exact type, time to detect, time to clear, false alarms and flaps. B1 and B3 are not built yet and will be scored by the same functions. First development run of B2: 24 of 27 fault runs found, 21 with the exact type, no false alarm on the 5 normal-traffic cases; gaps are a slow memory leak (found after about 19 minutes, the rules only alarm past 90%), no `error_spike` rule, and no rule for redundant API polling.
+
 **Method notes**
 - Fault-injection design follows AIOpsLab.
 - Freeze the 12 cases and fault list **before** running results.

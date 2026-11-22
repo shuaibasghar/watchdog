@@ -21,6 +21,9 @@ dnspython
 supabase
 psycopg[binary,pool]
 
+# Evaluation harness (eval/)
+pyyaml
+
 # Dev / test
 pytest
 pytest-asyncio
