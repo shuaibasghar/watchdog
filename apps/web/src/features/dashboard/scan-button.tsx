@@ -1,6 +1,7 @@
 "use client";
 
 import { outlineButtonClass } from "@/components/ui/card";
+import { isLive } from "@/lib/data-source";
 import { useToast } from "@/components/ui/toast";
 import type { ScanResult } from "@/types/dashboard";
 import { useScanAll, useScanSite } from "./hooks";
@@ -11,6 +12,9 @@ export function ScanButton({ siteId }: { siteId?: string }) {
   const scanOne = useScanSite();
   const scanEvery = useScanAll();
   const busy = scanOne.isPending || scanEvery.isPending;
+
+  // A real scan needs the collector to run it, which is not built yet.
+  if (isLive) return null;
 
   function report(results: ScanResult[]) {
     const bad = results.filter((r) => r.status !== "up");

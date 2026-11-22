@@ -408,7 +408,7 @@ function summaryFor(siteId: string): IncidentSummary | null {
   const open = db().incidents.filter((i) => i.siteId === siteId && i.status === "open");
   const incident = open.find((i) => i.severity === "critical") ?? open[0];
   if (!incident) return null;
-  return { id: incident.id, type: incident.type, severity: incident.severity, openedAt: incident.openedAt, diagnosis: incident.diagnosis };
+  return { id: incident.id, type: incident.type, severity: incident.severity, title: incident.summary, openedAt: incident.openedAt, diagnosis: incident.diagnosis };
 }
 
 function toDetail(record: SiteRecord): SiteDetail {
@@ -844,7 +844,7 @@ export async function askAgent(question: string, siteId?: string): Promise<ChatA
       return { answer: "I see no unusual traffic right now.", trace: [step(1, "tool", "Read request rate", "Requests per second look normal for every site.")] };
     }
     return {
-      answer: `${incident.siteName}: ${incident.summary} Confidence: ${incident.diagnosis.confidence}. ${incident.advice?.[0] ?? ""} I cannot block anything myself.`,
+      answer: `${incident.siteName}: ${incident.summary} Confidence: ${incident.diagnosis?.confidence ?? "unknown"}. ${incident.advice?.[0] ?? ""} I cannot block anything myself.`,
       trace: [
         step(1, "tool", "Read request rate", "Requests per second are about 12 times normal."),
         step(2, "tool", "Read the access log summary", "Three addresses sent most requests, almost all to /login."),
@@ -864,7 +864,7 @@ export async function askAgent(question: string, siteId?: string): Promise<ChatA
       if (!incident) {
         return { answer: `${site.name} looks fine. I see no open problem.`, trace: [step(1, "tool", "Read site status", `${site.name} is ${site.status}, no open incident.`)] };
       }
-      if (incident.diagnosis.confidence === "unsure") {
+      if (incident.diagnosis?.confidence === "unsure") {
         return {
           answer: `I am not sure why ${site.name} is slow. I checked CPU, the containers, the proxy log and last week's load. Several causes fit (a busy neighbour on the host, the search service, disk waits), so I did not propose an action. Open the diagnosis to see what I looked at.`,
           trace: [
@@ -875,7 +875,7 @@ export async function askAgent(question: string, siteId?: string): Promise<ChatA
         };
       }
       return {
-        answer: `${site.name} is down. Likely cause: ${incident.diagnosis.likelyCause} (confidence: ${incident.diagnosis.confidence}, based on ${incident.diagnosis.evidenceCount} tool results). I asked for approval to restart only that process; you can approve it on the dashboard.`,
+        answer: `${site.name} is down. Likely cause: ${incident.diagnosis?.likelyCause} (confidence: ${incident.diagnosis?.confidence}, based on ${incident.diagnosis?.evidenceCount} tool results). I asked for approval to restart only that process; you can approve it on the dashboard.`,
         trace: [
           step(1, "tool", "Read site status", `${site.name} has not answered for several checks.`),
           step(2, "tool", "Read process list", "The process is stopped; the last exit was an out of memory error."),

@@ -24,3 +24,26 @@ The API must be running for anything that talks to it (`apps/api`, port 8000).
 - `types/`: shared TypeScript types.
 
 Reads use Supabase directly (protected by row level security). Writes go through the FastAPI backend.
+
+## Demo data and live data
+
+By default every screen shows demo data from `src/lib/mock`, so the whole product can be shown without a backend.
+To see real data instead, add this to `apps/web/.env` and restart `npm run dev`:
+
+```
+NEXT_PUBLIC_DATA_SOURCE=live
+```
+
+Live mode reads sites, status, charts and incidents from Supabase (the database must have migrations up to `0021`).
+Screens whose backend is not built yet say "Not connected yet" or are empty. To get a site with real data for your
+account, run from `apps/api`:
+
+```
+python -m scripts.create_demo_site --email you@example.com
+```
+
+Put the printed `COLLECTOR_TOKEN` in the repo `.env`, start the demo site (`docker compose` in `infra/`) and the
+collector (`python -m collector` in `collector/`), and the site appears on the dashboard.
+
+`npm run check:live` runs the checks for the code that turns database rows into dashboard data.
+

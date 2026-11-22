@@ -49,8 +49,11 @@ export type IncidentSummary = {
   id: string;
   type: IncidentType;
   severity: "critical" | "warning";
+  /** One line from the rule that opened the incident. */
+  title: string;
   openedAt: string;
-  diagnosis: Diagnosis;
+  /** Null until the agent has looked at the incident. */
+  diagnosis: Diagnosis | null;
 };
 
 export type Site = {
@@ -91,14 +94,15 @@ export type MetricRange = "1h" | "6h" | "24h" | "7d";
 export type MetricPoint = {
   /** Epoch milliseconds. */
   at: number;
-  cpu: number;
-  cpuSteal: number;
-  cpuIowait: number;
-  ram: number;
-  disk: number;
+  /** A value is null when nothing was measured in that time slot. */
+  cpu: number | null;
+  cpuSteal: number | null;
+  cpuIowait: number | null;
+  ram: number | null;
+  disk: number | null;
   responseMs: number | null;
-  /** Requests per second reaching the web server. */
-  rps: number;
+  /** Requests per second reaching the web server. Null when it is not measured. */
+  rps: number | null;
 };
 
 export type TraceStep = {
@@ -109,7 +113,14 @@ export type TraceStep = {
   detail: string;
 };
 
-export type IncidentType = "site_down" | "high_cpu" | "high_memory" | "disk_pressure" | "slow_response" | "suspected_attack";
+export type IncidentType = "site_down" | "high_cpu" | "high_memory" | "disk_pressure"
+  | "slow_response"
+  | "suspected_attack"
+  | "error_spike"
+  | "container_crash"
+  | "collector_offline"
+  | "ssl_expiry"
+  | "domain_expiry";
 
 export type Incident = {
   id: string;
@@ -121,7 +132,8 @@ export type Incident = {
   openedAt: string;
   resolvedAt: string | null;
   summary: string;
-  diagnosis: Diagnosis;
+  /** Null until the agent has looked at the incident. */
+  diagnosis: Diagnosis | null;
   /** Things the owner can do. The agent only advises; it never blocks or changes anything itself. */
   advice?: string[];
   steps: TraceStep[];

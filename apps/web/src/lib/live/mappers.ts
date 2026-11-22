@@ -1,0 +1,281 @@
+/**
+ * Turns database rows into the shapes the dashboard screens use.
+ *
+ * Plain functions with no imports besides types, so they can be tested without a browser or a
+ * database (see `scripts/check-live-mappers.mts`, run with `npm run check:live`).
+ */
+import type {
+  Confidence,
+  Diagnosis,
+  ErrorLogEntry,
+  Incident,
+  IncidentSummary,
+  IncidentType,
+  MetricPoint,
+  Proxy,
+  Runtime,
+  Site,
+  SiteDetail,
+  SiteStatus,
+  TraceStep,
+} from "../../types/dashboard";
+
+/** No report for this long means the collector went quiet (the API uses the same 120 s). */
+export const COLLECTOR_SILENT_MS = 120_000;
+
+export type SiteRow = {
+  id: string;
+  name: string;
+  url: string;
+  hostname: string;
+  /** pending_verification, active or suspended. */
+  status: string;
+  settings: Record<string, unknown> | null;
+};
+
+export type StatusRow = {
+  site_id: string;
+  is_up: boolean | null;
+  cpu_percent: number | null;
+  ram_percent: number | null;
+  disk_percent: number | null;
+  response_time_ms: number | null;
+  http_status: number | null;
+  /** Set by the API's clock on every sample, so a collector with a wrong clock cannot hide. */
+  updated_at: string;
+};
+
+export type IncidentRow = {
+  id: string;
+  site_id: string;
+  type: string;
+  severity: string | null;
+  /** open, diagnosing, awaiting_approval or resolved. */
+  status: string;
+  title: string;
+  diagnosis: unknown;
+  evidence: unknown;
+  opened_at: string;
+  resolved_at: string | null;
+};
+
+export type ErrorLogRow = {
+  id: number;
+  occurred_at: string;
+  source: string;
+  container_name: string | null;
+  level: string | null;
+  http_status: number | null;
+  message: string;
+};
+
+export type SeriesRow = {
+  bucket: string;
+  cpu: number | null;
+  cpu_steal: number | null;
+  cpu_iowait: number | null;
+  ram: number | null;
+  disk: number | null;
+  response_ms: number | null;
+  up_ratio: number | null;
+  samples: number;
+};
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+const strings = (value: unknown): string[] =>
+  Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : [];
+
+// ---- sites
+
+export function readSettings(row: SiteRow): { runtime: Runtime; proxy: Proxy; actionsEnabled: boolean; allowedTargets: string[] } {
+  const settings = isRecord(row.settings) ? row.settings : {};
+  return {
+    runtime: settings.runtime === "pm2" ? "pm2" : "docker",
+    proxy: settings.proxy === "caddy" || settings.proxy === "nginx" ? settings.proxy : "none",
+    // Actions stay off unless the owner turned them on.
+    actionsEnabled: settings.actions_enabled === true,
+    allowedTargets: [...strings(settings.containers), ...strings(settings.processes)],
+  };
+}
+
+/**
+ * The state shown for a site. Order matters:
+ * not verified, then silent collector (Unknown, never Down), then the incidents the rule engine
+ * opened. A single failed check is not "down" yet: the rule needs three in a row.
+ */
+export function deriveSiteStatus(row: SiteRow, status: StatusRow | undefined, open: IncidentRow[], now: number): SiteStatus {
+  if (row.status !== "active") return "unverified";
+  if (!status) return "unknown";
+  if (now - Date.parse(status.updated_at) > COLLECTOR_SILENT_MS) return "unknown";
+  if (open.some((i) => i.type === "site_down")) return "down";
+  if (open.some((i) => i.type === "slow_response")) return "degraded";
+  if (status.is_up === null) return "unknown";
+  return "up";
+}
+
+/** The incident that explains the card: the critical one first, otherwise the oldest. */
+export function pickIncident(open: IncidentRow[]): IncidentRow | undefined {
+  const byAge = [...open].sort((a, b) => Date.parse(a.opened_at) - Date.parse(b.opened_at));
+  return byAge.find((i) => i.severity === "critical") ?? byAge[0];
+}
+
+export function mapDiagnosis(value: unknown): Diagnosis | null {
+  if (!isRecord(value)) return null;
+  const confidence = value.confidence;
+  const known: Confidence[] = ["high", "medium", "low", "unsure"];
+  if (typeof confidence !== "string" || !known.includes(confidence as Confidence)) return null;
+  return {
+    likelyCause: typeof value.likelyCause === "string" ? value.likelyCause : null,
+    confidence: confidence as Confidence,
+    evidenceCount: typeof value.evidenceCount === "number" ? value.evidenceCount : 0,
+  };
+}
+
+function summaryOf(row: IncidentRow): IncidentSummary {
+  return {
+    id: row.id,
+    type: row.type as IncidentType,
+    severity: row.severity === "critical" ? "critical" : "warning",
+    title: row.title,
+    openedAt: row.opened_at,
+    diagnosis: mapDiagnosis(row.diagnosis),
+  };
+}
+
+export function mapSite(row: SiteRow, status: StatusRow | undefined, open: IncidentRow[], now: number): Site {
+  const settings = readSettings(row);
+  const picked = pickIncident(open);
+  const quiet = !status || now - Date.parse(status.updated_at) > COLLECTOR_SILENT_MS;
+
+  return {
+    id: row.id,
+    name: row.name,
+    hostname: row.hostname,
+    url: row.url,
+    ownership: row.status === "active" ? "active" : "pending",
+    status: deriveSiteStatus(row, status, open, now),
+    lastSeenAt: status?.updated_at ?? null,
+    runtime: settings.runtime,
+    proxy: settings.proxy,
+    actionsEnabled: settings.actionsEnabled,
+    latest: status
+      ? {
+          cpu: status.cpu_percent ?? 0,
+          // The collector does not store these two in site_status; the charts have them.
+          cpuSteal: null,
+          cpuIowait: null,
+          ram: status.ram_percent ?? 0,
+          disk: status.disk_percent ?? 0,
+          responseMs: status.response_time_ms,
+          httpStatus: status.http_status,
+        }
+      : null,
+    openIncidents: open.length,
+    collector: { online: !quiet, lastReportAt: status?.updated_at ?? null },
+    // Filled in on the site page (needs a 24 hour query). Expiry checkers are not built yet.
+    uptime24h: null,
+    sslExpiresAt: null,
+    domainExpiresAt: null,
+    incident: picked ? summaryOf(picked) : null,
+    allowedTargets: settings.allowedTargets,
+  };
+}
+
+export function mapErrorLog(row: ErrorLogRow): ErrorLogEntry {
+  const level = (row.level ?? "").toLowerCase();
+  const isError = ["error", "critical", "fatal", "err"].includes(level) || (row.http_status ?? 0) >= 500;
+  return {
+    at: row.occurred_at,
+    level: isError ? "error" : "warning",
+    source: row.container_name ?? row.source,
+    // Already redacted by the collector. It is shown as text, never run or interpreted.
+    message: row.message,
+  };
+}
+
+export function mapSiteDetail(
+  row: SiteRow,
+  status: StatusRow | undefined,
+  open: IncidentRow[],
+  logs: ErrorLogRow[],
+  challenge: { token: string } | null,
+  uptime24h: number | null,
+  now: number,
+): SiteDetail {
+  return {
+    ...mapSite(row, status, open, now),
+    uptime24h,
+    // The collector does not report containers or PM2 processes yet.
+    services: [],
+    errorLogs: logs.map(mapErrorLog),
+    verification: challenge
+      ? { recordName: `_watchdog.${row.hostname}`, recordValue: `watchdog-verify=${challenge.token}` }
+      : null,
+  };
+}
+
+// ---- metrics
+
+export function mapSeries(rows: SeriesRow[]): MetricPoint[] {
+  return rows.map((r) => ({
+    at: Date.parse(r.bucket),
+    cpu: r.cpu,
+    cpuSteal: r.cpu_steal,
+    cpuIowait: r.cpu_iowait,
+    ram: r.ram,
+    disk: r.disk,
+    responseMs: r.response_ms,
+    // Request rates need access-log parsing, which the collector does not do yet.
+    rps: null,
+  }));
+}
+
+/** Uptime over the rows given, as a percentage, weighting each bucket by its number of checks. */
+export function uptimePercent(rows: SeriesRow[]): number | null {
+  let checked = 0;
+  let up = 0;
+  for (const r of rows) {
+    if (r.up_ratio === null) continue;
+    checked += r.samples;
+    up += r.up_ratio * r.samples;
+  }
+  return checked === 0 ? null : Math.round((up / checked) * 10_000) / 100;
+}
+
+// ---- incidents
+
+/** "limit_percent: 90, values_percent: 95, 96, 97" from the numbers the rule engine saved. */
+export function describeEvidence(evidence: unknown): string {
+  if (!isRecord(evidence) || Object.keys(evidence).length === 0) return "No details were saved.";
+  return Object.entries(evidence)
+    .map(([key, value]) => `${key.replace(/_/g, " ")}: ${Array.isArray(value) ? value.join(", ") : String(value)}`)
+    .join("; ")
+    .slice(0, 400);
+}
+
+export function mapIncident(row: IncidentRow, siteName: string): Incident {
+  const steps: TraceStep[] = [
+    {
+      id: "rule",
+      at: row.opened_at,
+      kind: "observation",
+      title: row.title,
+      detail: describeEvidence(row.evidence),
+    },
+  ];
+  return {
+    id: row.id,
+    siteId: row.site_id,
+    siteName,
+    type: row.type as IncidentType,
+    severity: row.severity === "critical" ? "critical" : "warning",
+    status: row.status === "resolved" ? "resolved" : "open",
+    openedAt: row.opened_at,
+    resolvedAt: row.resolved_at,
+    summary: row.title,
+    diagnosis: mapDiagnosis(row.diagnosis),
+    steps,
+  };
+}

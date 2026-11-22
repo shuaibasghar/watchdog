@@ -56,7 +56,7 @@ export function MetricCharts({
 
   return (
     <div className="grid gap-4 lg:grid-cols-2">
-      {CHARTS.map((chart) => (
+      {CHARTS.filter((chart) => chart.series.some((s) => points.some((p) => p[s.key] !== null && p[s.key] !== undefined && (s.key !== "rps" || Number(p[s.key]) > 0)))).map((chart) => (
         <section key={chart.title} className="rounded-2xl border border-foreground/15 p-4">
           <h3 className="mb-2 text-sm font-medium">{chart.title}</h3>
           <div className="h-52">

@@ -10,6 +10,7 @@ import { useSession } from "@/features/auth/use-session";
 import { useOnboarding } from "@/features/onboarding/use-onboarding";
 import type { Site } from "@/types/dashboard";
 import { usePeople, useRemoveSite, useRotateToken, useSetActions, useSites } from "./hooks";
+import { LiveNotice } from "./live-notice";
 import { useRole } from "./role";
 import { VerifyPhone } from "./verify-phone";
 import { AlertSettingsCard, AllowlistEditor, PeopleCard } from "./settings-extra";
@@ -53,6 +54,8 @@ export function SettingsView() {
           </div>
         )}
       </Card>
+
+      <LiveNotice>People, alert settings, phone verification and the switches below still use demo data and cannot be saved yet.</LiveNotice>
 
       <PeopleCard />
 

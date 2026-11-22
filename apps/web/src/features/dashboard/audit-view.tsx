@@ -6,6 +6,7 @@ import { Empty, LoadError, Loading } from "@/components/ui/query-state";
 import { Badge } from "@/components/ui/status-badge";
 import { formatDateTime } from "@/lib/format";
 import { useAudit } from "./hooks";
+import { LiveNotice } from "./live-notice";
 
 type Filter = "all" | "agent" | "owner" | "system";
 const FILTERS: { value: Filter; label: string }[] = [
@@ -40,6 +41,8 @@ export function AuditView() {
   return (
     <>
       <PageHeader title="Audit log" subtitle="A permanent record of what the agent, the owners and the system did." />
+
+      <LiveNotice>The audit log fills up once approvals and actions are built. Nothing is recorded yet.</LiveNotice>
 
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <div role="group" aria-label="Filter by who" className="inline-flex rounded-lg border border-foreground/25 p-0.5">

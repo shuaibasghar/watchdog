@@ -44,7 +44,12 @@ export function IncidentDetail({ id }: { id: string }) {
 
       <Card className="mb-6">
         <h2 className="mb-2 font-semibold">Diagnosis</h2>
-        {data.diagnosis.likelyCause === null ? (
+        {data.diagnosis === null ? (
+          <p className="text-sm">
+            Not diagnosed yet. The rule engine opened this incident; the agent has not looked at it. The numbers behind it are in
+            the steps below.
+          </p>
+        ) : data.diagnosis.likelyCause === null ? (
           <p className="text-sm">
             The agent is <strong>unsure</strong>. It looked at {data.diagnosis.evidenceCount} things and none of them
             pointed to one clear cause, so it did not guess and proposed no action.
@@ -55,12 +60,14 @@ export function IncidentDetail({ id }: { id: string }) {
             <span className="opacity-60">(evidence: {data.diagnosis.evidenceCount} tool results)</span>
           </p>
         )}
+        {data.diagnosis && (
         <p className="mt-2 flex items-center gap-2 text-sm">
           Confidence:{" "}
           <Badge tone={data.diagnosis.confidence === "high" ? "green" : data.diagnosis.confidence === "unsure" ? "gray" : "amber"}>
             {humanize(data.diagnosis.confidence)}
           </Badge>
         </p>
+        )}
       </Card>
 
       {data.advice && data.advice.length > 0 && (

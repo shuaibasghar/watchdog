@@ -8,7 +8,7 @@
  * tables with row level security). The screens do not change.
  */
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import * as backend from "@/lib/mock/db";
+import { backend } from "@/lib/backend";
 import type { AlertSettings, CommandAction, MetricRange, Person, Proxy, Runtime } from "@/types/dashboard";
 
 const dash = ["dash"] as const;

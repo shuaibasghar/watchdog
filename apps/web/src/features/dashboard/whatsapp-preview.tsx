@@ -9,6 +9,7 @@ import { useToast } from "@/components/ui/toast";
 import { describeAction } from "@/lib/format";
 import type { Command, Incident, Site } from "@/types/dashboard";
 import { useAskAgent, useCommands, useDecideCommand, useIncidents, usePeople, useSettings, useSites } from "./hooks";
+import { LiveNotice } from "./live-notice";
 import { useRole } from "./role";
 
 type Bubble = {
@@ -31,6 +32,9 @@ function rich(text: string): ReactNode[] {
 
 function alertText(incident: Incident, minutes: number): string {
   const d = incident.diagnosis;
+  if (d === null) {
+    return `⚠️ *${incident.siteName}*: ${incident.summary}\nThe agent has not looked at this yet.`;
+  }
   if (incident.type === "suspected_attack") {
     return [
       `⚠️ *${incident.siteName}*: traffic is about 12 times normal (${minutes} min).`,
@@ -170,6 +174,8 @@ export function WhatsAppPreview() {
         subtitle="A preview of what owners receive and can send. Messages are built from your live demo data."
         action={<Badge tone="amber">Preview: not connected yet</Badge>}
       />
+
+      <LiveNotice>This preview is built from the real sites and incidents, but WhatsApp itself is not connected.</LiveNotice>
 
       {self && !self.verified && (
         <p role="status" className="mb-4 rounded-xl border border-amber-500/40 bg-amber-500/5 p-3 text-sm">

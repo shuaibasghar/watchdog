@@ -7,6 +7,7 @@ import { useSession } from "@/features/auth/use-session";
 import { ChatWidget } from "@/features/dashboard/chat-view";
 import { usePendingApprovals } from "@/features/dashboard/hooks";
 import { RoleProvider, RoleSwitch, ViewerBanner } from "@/features/dashboard/role";
+import { useRealtimeSync } from "@/features/dashboard/use-realtime-sync";
 import { useOnboarding } from "@/features/onboarding/use-onboarding";
 
 const NAV = [
@@ -33,6 +34,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 }
 
 function Frame({ children }: { children: React.ReactNode }) {
+  useRealtimeSync();
   const pathname = usePathname();
   const { session } = useSession();
   const { tenant, profile } = useOnboarding();

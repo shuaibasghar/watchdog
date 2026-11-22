@@ -1,3 +1,4 @@
+import { RANGE_SETTINGS } from "@/lib/ranges";
 import type { MetricPoint, MetricRange } from "@/types/dashboard";
 
 /** A small seeded random generator, so the dummy charts look the same on every load. */
@@ -12,14 +13,6 @@ export function seededRandom(seed: number): () => number {
 }
 
 const MINUTE = 60_000;
-
-/** How far back each range goes and the gap between two points. */
-export const RANGE_SETTINGS: Record<MetricRange, { minutes: number; stepMinutes: number }> = {
-  "1h": { minutes: 60, stepMinutes: 1 },
-  "6h": { minutes: 360, stepMinutes: 5 },
-  "24h": { minutes: 1440, stepMinutes: 10 },
-  "7d": { minutes: 10080, stepMinutes: 60 },
-};
 
 export type MetricProfile = {
   seed: number;

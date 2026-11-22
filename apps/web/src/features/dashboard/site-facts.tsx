@@ -62,7 +62,7 @@ export function IncidentCallout({ site, now }: { site: Site; now: number }) {
 
   const { diagnosis } = incident;
   const lead = site.status === "down" ? "Down for" : site.status === "degraded" ? "Slow for" : "Open for";
-  const unsure = diagnosis.likelyCause === null;
+  const unsure = diagnosis !== null && diagnosis.likelyCause === null;
 
   return (
     <div
@@ -74,7 +74,12 @@ export function IncidentCallout({ site, now }: { site: Site; now: number }) {
         {lead} {formatSpan(now - Date.parse(incident.openedAt))}
         <Badge tone={incident.severity === "critical" ? "red" : "amber"}>{humanize(incident.severity)}</Badge>
       </p>
-      {unsure ? (
+      {diagnosis === null ? (
+        <>
+          <p className="mt-1">{incident.title}</p>
+          <p className="mt-1 text-xs opacity-70">Not diagnosed yet: the agent has not looked at this problem.</p>
+        </>
+      ) : unsure ? (
         <p className="mt-1">
           The agent is <strong>unsure</strong> about the cause. It checked {diagnosis.evidenceCount} things and found no single
           explanation.
@@ -86,10 +91,14 @@ export function IncidentCallout({ site, now }: { site: Site; now: number }) {
         </p>
       )}
       <p className="mt-2 flex flex-wrap items-center gap-2">
-        <span className="text-xs">Confidence:</span>
-        <Badge tone={CONFIDENCE_TONE[diagnosis.confidence]}>{humanize(diagnosis.confidence)}</Badge>
+        {diagnosis && (
+          <>
+            <span className="text-xs">Confidence:</span>
+            <Badge tone={CONFIDENCE_TONE[diagnosis.confidence]}>{humanize(diagnosis.confidence)}</Badge>
+          </>
+        )}
         <Link href={`/incidents/${incident.id}`} className="ml-auto text-xs font-medium underline">
-          View diagnosis
+          {diagnosis ? "View diagnosis" : "View details"}
         </Link>
       </p>
     </div>

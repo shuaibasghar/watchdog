@@ -1,0 +1,43 @@
+"use client";
+
+import { useQueryClient } from "@tanstack/react-query";
+import { useEffect } from "react";
+import { isLive } from "@/lib/data-source";
+import { getSupabase } from "@/lib/supabase/client";
+
+/** Wait a moment after a change so a burst of updates causes one refresh, not many. */
+const REFRESH_DELAY_MS = 500;
+
+/**
+ * In live mode, refresh the dashboard as soon as a site's status or an incident changes in the
+ * database (Supabase Realtime), instead of waiting for the next timed refresh. Realtime only
+ * sends rows the logged-in user may read, because row level security applies to it as well.
+ */
+export function useRealtimeSync() {
+  const queryClient = useQueryClient();
+
+  useEffect(() => {
+    if (!isLive) return;
+    const supabase = getSupabase();
+    let timer: ReturnType<typeof setTimeout> | null = null;
+
+    const refresh = () => {
+      if (timer) return;
+      timer = setTimeout(() => {
+        timer = null;
+        void queryClient.invalidateQueries({ queryKey: ["dash"] });
+      }, REFRESH_DELAY_MS);
+    };
+
+    const channel = supabase
+      .channel("dashboard-live")
+      .on("postgres_changes", { event: "*", schema: "public", table: "site_status" }, refresh)
+      .on("postgres_changes", { event: "*", schema: "public", table: "incidents" }, refresh)
+      .subscribe();
+
+    return () => {
+      if (timer) clearTimeout(timer);
+      void supabase.removeChannel(channel);
+    };
+  }, [queryClient]);
+}

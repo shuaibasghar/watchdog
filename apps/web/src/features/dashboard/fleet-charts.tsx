@@ -2,7 +2,7 @@
 
 import { useQueries } from "@tanstack/react-query";
 import { Bar, BarChart, CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import * as backend from "@/lib/mock/db";
+import { backend } from "@/lib/backend";
 import { LoadError, Loading } from "@/components/ui/query-state";
 import { useIncidents, useSites } from "./hooks";
 

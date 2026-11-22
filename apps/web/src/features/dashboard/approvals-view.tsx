@@ -11,6 +11,7 @@ import { useNow } from "@/lib/use-now";
 import { ALLOWED_ACTIONS } from "@/lib/allowed-actions";
 import type { Command, CommandStatus } from "@/types/dashboard";
 import { useCommands, useDecideCommand } from "./hooks";
+import { LiveNotice } from "./live-notice";
 import { useRole } from "./role";
 
 const STATUS: Record<CommandStatus, { label: string; tone: "green" | "red" | "amber" | "gray" }> = {
@@ -42,6 +43,8 @@ export function ApprovalsView() {
         title="Approvals"
         subtitle="Nothing runs on your server until you approve it here or on WhatsApp."
       />
+
+      <LiveNotice>Approval requests appear here once the agent can ask for an action. None exist yet.</LiveNotice>
 
       {commands.isPending && <Loading />}
       {commands.isError && <LoadError onRetry={() => commands.refetch()} />}
