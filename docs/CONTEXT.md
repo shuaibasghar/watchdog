@@ -91,6 +91,21 @@ Tags: **[Must]** needed for the course demo and evaluation. **[Should]** planned
 ### 5.2 Incident detection (rule-based, no LLM)
 - [Must] Rules: site down, 5xx spike, high CPU, disk pressure, container crash.
 - [Must] Dedupe and cooldown so one problem is one incident.
+- Implemented in `apps/api/app/rules/` (plain functions, no LLM, no database in the engine itself, so every rule is unit tested). It runs after each stored sample in `POST /ingest`, looking at the newest 12 samples of the site. A failure in the engine is logged and never fails the collector request.
+- Rules and default limits (`rules/thresholds.py`; per-tenant values come from the Settings screen later):
+
+| Incident type | Opens when | Closes when |
+|---|---|---|
+| `site_down` (critical) | 3 checks in a row failed | one check succeeds |
+| `slow_response` (warning) | median reply of the last 5 answered checks is over 1500 ms (at least 3 answers) | median is under 80% of the limit |
+| `high_cpu`, `high_memory` (warning) | above 90% for 5 samples in a row | the last 3 samples are below 85% |
+| `disk_pressure` (warning) | above 90% for 2 samples in a row | the last 3 samples are below 87% |
+| `collector_offline` (warning) | no sample for 120 s (a timer in the API, every 30 s, using our own clock) | the next sample arrives |
+
+- Open and close limits differ on purpose (a gap), so a value hovering around the limit does not open and close incidents all day. A reading that could not be taken is skipped, never counted as zero. "Not enough data" leaves an incident as it is.
+- A silent collector means the site status is **unknown**, never down. Sites that are not active, or that never reported, are not flagged.
+- Dedupe is enforced by the database (one unresolved incident per type per site); two requests racing for the same problem is not an error.
+- Not built yet: `error_spike`, `container_crash`, `suspected_attack` (need log parsing and request rates), `ssl_expiry`, `domain_expiry` (need the checkers).
 - [Should] Redundant API polling detection (see 5.6).
 
 ### 5.3 Agent (LangGraph)

@@ -1,0 +1,105 @@
+"""A tiny in-memory stand-in for the Supabase client, enough for the queries the API makes."""
+
+import uuid
+from datetime import datetime
+from types import SimpleNamespace
+from typing import Any
+
+from postgrest.exceptions import APIError
+
+
+def _ts(value: Any) -> Any:
+    """Compare timestamp strings as datetimes, anything else as it is."""
+    if isinstance(value, str):
+        try:
+            return datetime.fromisoformat(value)
+        except ValueError:
+            return value
+    return value
+
+
+class FakeQuery:
+    def __init__(self, db: "FakeDB", table: str):
+        self.db, self.table = db, table
+        self.op, self.payload, self.filters = "select", None, []
+        self.order_by: tuple[str, bool] | None = None
+        self.max_rows: int | None = None
+        self.on_conflict: list[str] = []
+        self.ignore_duplicates = False
+
+    # ---- builders
+    def select(self, *_a, **_k): self.op = "select"; return self
+    def insert(self, row): self.op, self.payload = "insert", dict(row); return self
+    def update(self, row): self.op, self.payload = "update", dict(row); return self
+    def delete(self): self.op = "delete"; return self
+
+    def upsert(self, row, on_conflict="", ignore_duplicates=False):
+        self.op, self.payload = "upsert", dict(row)
+        self.on_conflict = [c for c in on_conflict.split(",") if c]
+        self.ignore_duplicates = ignore_duplicates
+        return self
+
+    def eq(self, column, value): self.filters.append(lambda r: r.get(column) == value); return self
+    def neq(self, column, value): self.filters.append(lambda r: r.get(column) != value); return self
+    def lt(self, column, value): self.filters.append(lambda r: r.get(column) is not None and _ts(r[column]) < _ts(value)); return self
+    def in_(self, column, values): self.filters.append(lambda r: r.get(column) in values); return self
+    def order(self, column, desc=False): self.order_by = (column, desc); return self
+    def limit(self, count): self.max_rows = count; return self
+
+    # ---- run
+    def execute(self):
+        rows = self.db.tables.setdefault(self.table, [])
+        if self.op == "insert":
+            return SimpleNamespace(data=[self._insert(rows, self.payload)])
+        if self.op == "upsert":
+            return SimpleNamespace(data=self._upsert(rows))
+
+        matched = [r for r in rows if all(f(r) for f in self.filters)]
+        if self.op == "update":
+            for row in matched:
+                row.update(self.payload)
+            return SimpleNamespace(data=[dict(r) for r in matched])
+        if self.op == "delete":
+            for row in matched:
+                rows.remove(row)
+            return SimpleNamespace(data=[])
+
+        if self.order_by:
+            column, desc = self.order_by
+            matched.sort(key=lambda r: _ts(r.get(column)), reverse=desc)
+        if self.max_rows is not None:
+            matched = matched[: self.max_rows]
+        return SimpleNamespace(data=[dict(r) for r in matched])
+
+    def _insert(self, rows, payload):
+        if self.table in self.db.fail_inserts:
+            raise self.db.fail_inserts[self.table]
+        row = {"id": str(uuid.uuid4()), "status": "open" if self.table == "incidents" else None, **payload}
+        if self.table == "incidents" and row["status"] != "resolved":
+            # The partial unique index: one unresolved incident per type per site.
+            if any(r["site_id"] == row["site_id"] and r["type"] == row["type"] and r["status"] != "resolved" for r in rows):
+                raise APIError({"code": "23505", "message": "incidents_one_open_per_type_key"})
+        rows.append(row)
+        return dict(row)
+
+    def _upsert(self, rows):
+        existing = next((r for r in rows if all(r.get(c) == self.payload.get(c) for c in self.on_conflict)), None)
+        if existing is None:
+            rows.append(dict(self.payload))
+            return [dict(self.payload)]
+        if self.ignore_duplicates:
+            return []
+        existing.update(self.payload)
+        return [dict(existing)]
+
+
+class FakeDB:
+    def __init__(self):
+        self.tables: dict[str, list[dict]] = {}
+        self.fail_inserts: dict[str, Exception] = {}
+
+    def table(self, name: str) -> FakeQuery:
+        return FakeQuery(self, name)
+
+    def rows(self, name: str) -> list[dict]:
+        return self.tables.setdefault(name, [])

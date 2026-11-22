@@ -109,7 +109,7 @@ export type TraceStep = {
   detail: string;
 };
 
-export type IncidentType = "site_down" | "high_cpu" | "high_memory" | "disk_full" | "slow_response" | "suspected_attack";
+export type IncidentType = "site_down" | "high_cpu" | "high_memory" | "disk_pressure" | "slow_response" | "suspected_attack";
 
 export type Incident = {
   id: string;

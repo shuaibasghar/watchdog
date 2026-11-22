@@ -1,10 +1,14 @@
+import logging
+
 from fastapi import APIRouter, Depends
 
 from app.db.client import get_supabase
 from app.deps import CurrentSite, get_current_site
+from app.rules.store import run_rules
 from app.schemas import MetricsIn
 
 router = APIRouter()
+log = logging.getLogger("watchdog.ingest")
 
 
 @router.post("/ingest")
@@ -45,5 +49,13 @@ def ingest(
             "last_collected_at": sample["collected_at"],
         }
         db.table("site_status").upsert(status_row, on_conflict="site_id").execute()
+
+        # Open or close incidents from the newest samples. The sample is already saved, so a
+        # failure here is logged and must never turn into an error for the collector: it would
+        # retry a sample that was stored fine.
+        try:
+            run_rules(db, site.tenant_id, site.id)
+        except Exception:
+            log.exception("rule engine failed for site %s", site.id)
 
     return {"status": "ok"}

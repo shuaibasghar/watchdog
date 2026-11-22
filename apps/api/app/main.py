@@ -1,3 +1,6 @@
+import asyncio
+from contextlib import asynccontextmanager, suppress
+
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -5,9 +8,22 @@ from app.config import get_settings
 from app.db.client import get_supabase
 from app.ingest import router as ingest_router
 from app.onboarding import router as onboarding_router
+from app.rules.silence import silence_loop
 from app.sites import router as sites_router
 
-app = FastAPI(title="WatchDog API")
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    """Start the timer that looks for silent collectors, and stop it on shutdown."""
+    task = asyncio.create_task(silence_loop()) if get_settings().supabase_url else None
+    yield
+    if task:
+        task.cancel()
+        with suppress(asyncio.CancelledError):
+            await task
+
+
+app = FastAPI(title="WatchDog API", lifespan=lifespan)
 
 # The dashboard runs in the browser on another origin and calls this API directly.
 # Login is a bearer token in a header (no cookies), so credentials stay off.

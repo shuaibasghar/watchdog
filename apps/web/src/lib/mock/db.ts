@@ -289,7 +289,7 @@ function seedState(): State {
       id: "inc-3",
       siteId: "site-shop",
       siteName: "Acme Shop",
-      type: "disk_full",
+      type: "disk_pressure",
       severity: "warning",
       status: "resolved",
       openedAt: iso(now - 5 * DAY),
