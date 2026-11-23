@@ -6,7 +6,11 @@
  */
 import type {
   AgentOutcome,
+  AuditEntry,
   ChatAnswer,
+  Command,
+  CommandAction,
+  CommandStatus,
   Confidence,
   Diagnosis,
   ErrorLogEntry,
@@ -266,6 +270,132 @@ export function mapAgentAnswer(response: AskResponse, at: string): ChatAnswer {
     outcome,
     confidence: response.confidence === "high" || response.confidence === "medium" ? response.confidence : null,
   };
+}
+
+// ---- action requests and the audit log
+
+export type CommandRow = {
+  id: string;
+  site_id: string;
+  incident_id?: string | null;
+  action: string;
+  target: string;
+  /** pending, approved, running, done, failed, rejected or expired. */
+  status: string;
+  reason: string | null;
+  requested_at: string;
+  expires_at: string;
+  decided_at?: string | null;
+  decided_via?: string | null;
+  decided_by?: string | null;
+};
+
+const COMMAND_STATUS: Record<string, CommandStatus> = {
+  pending: "pending_approval",
+  approved: "approved",
+  running: "running",
+  done: "succeeded",
+  failed: "failed",
+  rejected: "rejected",
+  expired: "expired",
+};
+
+const ACTIONS: CommandAction[] = ["restart_container", "restart_pm2_process", "redeploy", "rollback"];
+
+/** An unknown status is shown as failed rather than as something waiting for an answer. */
+export function commandStatus(status: string): CommandStatus {
+  return COMMAND_STATUS[status] ?? "failed";
+}
+
+export function mapCommand(row: CommandRow, siteName: string): Command {
+  return {
+    id: row.id,
+    siteId: row.site_id,
+    siteName,
+    incidentId: row.incident_id ?? null,
+    // An action outside the four can never be approved (the database refuses it), so it cannot appear; this keeps the type honest.
+    action: (ACTIONS.includes(row.action as CommandAction) ? row.action : "restart_container") as CommandAction,
+    target: row.target,
+    status: commandStatus(row.status),
+    reason: row.reason ?? "",
+    requestedAt: row.requested_at,
+    expiresAt: row.expires_at,
+    decidedAt: row.decided_at ?? null,
+    decidedBy: row.decided_by ? "Owner" : null,
+    decidedVia: row.decided_via === "whatsapp" ? "whatsapp" : row.decided_via === "dashboard" ? "dashboard" : null,
+  };
+}
+
+export type AuditRow = {
+  id: number | string;
+  site_id: string;
+  created_at: string;
+  event: string;
+  /** agent, owner:<user id>, collector or system. */
+  actor: string;
+  details: unknown;
+};
+
+export function actorLabel(actor: string): string {
+  if (actor.startsWith("owner:")) return "Owner";
+  return { agent: "Agent", collector: "Collector", system: "System" }[actor] ?? "System";
+}
+
+const text = (value: unknown): string => (typeof value === "string" ? value : "");
+
+/** One sentence for the audit log, from the event and the details the API saved. */
+export function mapAudit(row: AuditRow, siteName: string): AuditEntry {
+  const d = isRecord(row.details) ? row.details : {};
+  const what = d.action ? `${text(d.action).replace(/_/g, " ")} ${text(d.target)}`.trim() : "";
+  const where = what ? `${what} on ${siteName}.` : `${siteName}.`;
+  let event: string;
+  let detail: string;
+  switch (row.event) {
+    case "proposed":
+      event = "Asked for approval";
+      detail = `${where} ${text(d.reason)}`;
+      break;
+    case "requested":
+      event = "Requested an action";
+      detail = where;
+      break;
+    case "approved":
+      event = d.via === "whatsapp" ? "Approved via WhatsApp" : "Approved";
+      detail = where;
+      break;
+    case "rejected":
+      event = "Rejected";
+      detail = where;
+      break;
+    case "refused":
+      event = "Refused by the rules";
+      detail = `${where} ${text(d.message) || text(d.code).replace(/_/g, " ")}`;
+      break;
+    case "started":
+      event = "Action started";
+      detail = where;
+      break;
+    case "succeeded":
+      event = "Action finished";
+      detail = `${where} ${text(d.output)}`;
+      break;
+    case "failed":
+      event = "Action failed";
+      detail = `${where} ${text(d.error) || text(d.reason)}`;
+      break;
+    case "expired":
+      event = "Request expired";
+      detail = `${where} Nobody answered in time, so nothing ran.`;
+      break;
+    case "settings_changed":
+      event = "Settings changed";
+      detail = `${siteName}: actions ${d.actions_enabled === true ? "on" : "off"}, allowed: ${Array.isArray(d.allowed_targets) && d.allowed_targets.length ? d.allowed_targets.join(", ") : "nothing"}.`;
+      break;
+    default:
+      event = row.event.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
+      detail = where;
+  }
+  return { id: String(row.id), at: row.created_at, actor: actorLabel(row.actor), event, detail: detail.replace(/\s+/g, " ").trim() };
 }
 
 // ---- verifying a domain

@@ -6,6 +6,8 @@ import {
   deriveSiteStatus,
   describeEvidence,
   mapAgentAnswer,
+  mapAudit,
+  mapCommand,
   mapDiagnosis,
   mapErrorLog,
   mapIncident,
@@ -213,6 +215,63 @@ check("agent answer: every outcome the API can send is understood", () => {
     assert.equal(mapAgentAnswer(ask({ outcome }), AT).outcome, outcome);
 });
 check("agent answer: no steps is fine", () => assert.deepEqual(mapAgentAnswer(ask({ steps: [] }), AT).trace, []));
+
+// ---- action requests
+const cmd = (over = {}) => ({
+  id: "c1", site_id: "s1", incident_id: "i1", action: "restart_container", target: "web", status: "pending", reason: "The app crashed.",
+  requested_at: ago(60), expires_at: ago(-840), decided_at: null, decided_via: null, decided_by: null, ...over,
+});
+check("command: a pending request waits for the owner", () => {
+  const c = mapCommand(cmd(), "Acme");
+  assert.deepEqual([c.status, c.siteName, c.incidentId, c.decidedVia, c.decidedBy], ["pending_approval", "Acme", "i1", null, null]);
+});
+check("command: every database status has a dashboard status", () => {
+  const expected: Record<string, string> = { pending: "pending_approval", approved: "approved", running: "running", done: "succeeded", failed: "failed", rejected: "rejected", expired: "expired" };
+  for (const [db, ui] of Object.entries(expected)) assert.equal(mapCommand(cmd({ status: db }), "A").status, ui);
+});
+check("command: a status nobody knows is never shown as waiting for an answer", () => assert.equal(mapCommand(cmd({ status: "weird" }), "A").status, "failed"));
+check("command: who decided and where", () => {
+  const c = mapCommand(cmd({ status: "approved", decided_via: "whatsapp", decided_by: "u1", decided_at: ago(30) }), "A");
+  assert.deepEqual([c.decidedVia, c.decidedBy, c.decidedAt], ["whatsapp", "Owner", ago(30)]);
+  assert.equal(mapCommand(cmd({ decided_via: "carrier pigeon" }), "A").decidedVia, null);
+});
+check("command: a missing reason is an empty text, and the optional fields may be absent (the API's view)", () => {
+  const c = mapCommand({ id: "c", site_id: "s", action: "rollback", target: "x", status: "done", reason: null, requested_at: ago(1), expires_at: ago(0) }, "A");
+  assert.deepEqual([c.reason, c.incidentId, c.action, c.status], ["", null, "rollback", "succeeded"]);
+});
+
+// ---- the audit log
+const row = (event: string, details: unknown = {}, actor = "agent") => ({ id: 7, site_id: "s", created_at: ago(5), event, actor, details });
+check("audit: who did it is a plain word", () => {
+  assert.equal(mapAudit(row("proposed", {}, "agent"), "A").actor, "Agent");
+  assert.equal(mapAudit(row("approved", {}, "owner:1f2e-uuid"), "A").actor, "Owner");
+  assert.equal(mapAudit(row("started", {}, "collector"), "A").actor, "Collector");
+  assert.equal(mapAudit(row("expired", {}, "system"), "A").actor, "System");
+  assert.equal(mapAudit(row("expired", {}, "somebody"), "A").actor, "System");
+});
+check("audit: a proposal says what was asked, where and why", () => {
+  const e = mapAudit(row("proposed", { action: "restart_container", target: "web", reason: "It crashed." }), "Acme");
+  assert.deepEqual([e.event, e.detail, e.id, e.at], ["Asked for approval", "restart container web on Acme. It crashed.", "7", ago(5)]);
+});
+check("audit: approval via WhatsApp is named as such", () => {
+  assert.equal(mapAudit(row("approved", { via: "whatsapp", action: "redeploy", target: "web" }), "A").event, "Approved via WhatsApp");
+  assert.equal(mapAudit(row("approved", { via: "dashboard", action: "redeploy", target: "web" }), "A").event, "Approved");
+});
+check("audit: a refusal gives the reason in words", () => {
+  assert.match(mapAudit(row("refused", { action: "restart_container", target: "db", message: "db is not on this site's allowed list." }), "A").detail, /allowed list/);
+  assert.match(mapAudit(row("refused", { code: "actions_off" }), "A").detail, /actions off/);
+});
+check("audit: results, failures, expiry and settings", () => {
+  assert.equal(mapAudit(row("succeeded", { action: "restart_container", target: "web", output: "web restarted" }, "collector"), "A").detail, "restart container web on A. web restarted");
+  assert.match(mapAudit(row("failed", { action: "rollback", target: "web", error: "no such container" }, "collector"), "A").detail, /no such container/);
+  assert.match(mapAudit(row("expired", { action: "rollback", target: "web" }, "system"), "A").detail, /Nobody answered/);
+  assert.equal(mapAudit(row("settings_changed", { actions_enabled: true, allowed_targets: ["web", "w2"] }, "owner:u"), "Acme").detail, "Acme: actions on, allowed: web, w2.");
+  assert.equal(mapAudit(row("settings_changed", { actions_enabled: false, allowed_targets: [] }, "owner:u"), "Acme").detail, "Acme: actions off, allowed: nothing.");
+});
+check("audit: odd details and unknown events do not crash", () => {
+  for (const details of [null, undefined, "text", 5, [], { action: 5 }]) assert.ok(mapAudit(row("proposed", details), "A").event);
+  assert.equal(mapAudit(row("new_kind_of_event"), "A").event, "New kind of event");
+});
 
 console.log(failures === 0 ? "\nall passed" : `\n${failures} FAILED`);
 process.exit(failures === 0 ? 0 : 1);

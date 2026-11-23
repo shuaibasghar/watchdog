@@ -1,0 +1,104 @@
+"""How the agent asks for an action. It only ever asks: an owner has to approve, and the policy check decides first.
+
+What the agent may ask for is decided here, in code, not by the model:
+- after a diagnosis it is sure enough about, only a restart, and only for causes a restart can fix;
+- when the owner asks for an action in chat, only one of the four allowed actions, and only on a target
+  that is on the site's allowed list (the policy check refuses anything else).
+The model can still be wrong about a cause. The worst that can follow is a pending request that the owner
+can reject, and that never runs without approval.
+"""
+
+import logging
+from dataclasses import dataclass
+from typing import Any
+
+from app import audit
+from app.commands_core import APPROVAL_WINDOW, CommandError, Denied, create_command
+from app.policy.check import ActionRequest
+from app.tools.base import ToolContext
+
+log = logging.getLogger("watchdog.agent")
+
+# Causes a restart can plausibly fix. Everything else (a database that is down, a full disk, a slow
+# endpoint, a silent collector, a traffic spike) is not helped by restarting the app, so nothing is asked for.
+RESTART_CAUSES = {"container_crash", "runaway_process", "memory_leak"}
+
+
+@dataclass(frozen=True)
+class Proposal:
+    command_id: str
+    action: str
+    target: str
+    expires_in_minutes: int
+
+
+@dataclass(frozen=True)
+class Refusal:
+    code: str
+    message: str
+
+
+def restart_action_for(cause: str, runtime: str) -> str | None:
+    if cause not in RESTART_CAUSES:
+        return None
+    return "restart_pm2_process" if runtime == "pm2" else "restart_container"
+
+
+def pick_target(allowed: tuple[str, ...], named: str | None) -> tuple[str | None, str]:
+    """The target to ask about: the one the owner named, or the only one allowed. Returns (target, problem)."""
+    if named:
+        # Whatever was named goes to the policy check, which refuses a target that is not allowed.
+        return named.strip(), ""
+    if len(allowed) == 1:
+        return allowed[0], ""
+    if not allowed:
+        return None, "No container or process is on this site's allowed list, so I cannot ask for an action. The owner can add one in Settings."
+    return None, f"Several are allowed ({', '.join(allowed)}) and I cannot tell which one to act on. Tell me which one."
+
+
+def incident_for(evidence: dict[str, dict[str, Any]]) -> str | None:
+    """The open incident a proposal belongs to, from what the status check saw (the critical one first)."""
+    for item in evidence.values():
+        if item.get("tool") == "get_status" and item.get("ok"):
+            incidents = (item.get("data") or {}).get("open_incidents") or []
+            incidents = sorted(incidents, key=lambda i: i.get("severity") != "critical")
+            if incidents:
+                return incidents[0].get("id")
+    return None
+
+
+def ask_for_action(
+    ctx: ToolContext,
+    action: str,
+    target: str,
+    *,
+    reason: str,
+    run_id: str | None,
+    incident_id: str | None,
+) -> Proposal | Refusal:
+    """Create the pending request, or say why not. Never raises."""
+    try:
+        command = create_command(
+            ctx.db, ctx.tenant_id, ctx.site_id, ActionRequest(action, target),
+            requested_by="agent", actor=audit.AGENT, reason=reason, run_id=run_id, incident_id=incident_id, now=ctx.now,
+        )
+    except Denied as exc:
+        return Refusal(exc.decision.code, exc.message)
+    except CommandError as exc:
+        return Refusal("error", exc.message)
+    except Exception:
+        log.exception("could not create an action request")
+        return Refusal("error", "I could not create the request just now.")
+    return Proposal(command["id"], action, target, int(APPROVAL_WINDOW.total_seconds() // 60))
+
+
+def note_for(proposal: Proposal | None, refusal: Refusal | None) -> str:
+    """What the reply writer is told about the request, in plain words."""
+    if proposal:
+        return (
+            f"I asked the owner to approve: {proposal.action} on {proposal.target}. Nothing has been done. "
+            f"It only runs if the owner approves, and the request expires in {proposal.expires_in_minutes} minutes."
+        )
+    if refusal:
+        return f"I could not ask for an action: {refusal.message}"
+    return ""

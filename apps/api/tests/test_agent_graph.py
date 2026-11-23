@@ -3,14 +3,14 @@ import uuid
 from datetime import datetime, timedelta, timezone
 
 import pytest
+from langchain_core.messages import ToolMessage
+
 from app.agent import graph as graph_module
 from app.agent.graph import run_agent
 from app.agent.llm import LLMError
 from app.agent.recorder import RunRecorder
 from app.agent.schemas import Intent
 from app.tools.base import ToolContext
-from langchain_core.messages import ToolMessage
-
 from tests.fake_llm import ScriptedLLM, diagnosis, final, tool_call, tool_calls
 from tests.fakes import FakeDB
 
@@ -72,7 +72,8 @@ def test_a_down_site_is_diagnosed_with_evidence_and_high_confidence(db, ctx):
     assert result.outcome == "answered" and result.decision.confidence == "high"
     assert result.decision.causes[0].cause == "container_crash" and result.decision.causes[0].evidence_ids == ("E1", "E2")
     assert "[E1, E2]" in result.reply and result.tool_calls == 2
-    assert [s.type for s in result.steps] == ["intent", "tool", "tool", "rank", "gate", "reply"]
+    # Actions are off on this site, so after the gate the agent asks the policy and is told no.
+    assert [s.type for s in result.steps] == ["intent", "tool", "tool", "rank", "gate", "policy", "reply"]
     assert [s.tool for s in result.steps if s.type == "tool"] == ["get_status", "get_incidents"]
     assert result.evidence["E1"]["data"]["state"] == "down"
 
@@ -224,11 +225,11 @@ def test_an_empty_message_is_answered_with_a_question_and_costs_nothing(db, ctx)
     assert llm.count("classify") == 0
 
 
-def test_an_action_request_is_explained_and_nothing_is_started(db, ctx):
-    llm = ScriptedLLM(intent=Intent(kind="action", reason="asks for a restart"), reply="That needs your approval and is not available from chat yet.")
+def test_an_action_request_with_no_clear_action_gets_a_question_back_and_nothing_is_created(db, ctx):
+    llm = ScriptedLLM(intent=Intent(kind="action", reason="asks for something to be restarted"))
     result = ask("Restart the api container", ctx, llm)
-    assert result.outcome == "answered" and result.tool_calls == 0 and llm.count("plan") == 0
-    assert "cannot be started from chat" in llm.last("write")[1]
+    assert result.outcome == "clarify" and result.tool_calls == 0 and llm.count("plan") == 0 and "restart, redeploy or rollback" in result.reply
+    assert db.rows("commands") == []
 
 
 # ---- limits
@@ -399,7 +400,7 @@ def test_a_run_and_every_step_are_saved_with_tokens_and_cost(db, ctx):
     assert run["prompt_tokens"] == 500 and run["completion_tokens"] == 100 and run["cost_usd"] > 0
     steps = db.rows("agent_steps")
     assert [s["step_index"] for s in steps] == list(range(1, len(steps) + 1))
-    assert [s["step_type"] for s in steps] == ["intent", "tool", "rank", "gate", "reply"]
+    assert [s["step_type"] for s in steps] == ["intent", "tool", "rank", "gate", "policy", "reply"]
     assert steps[1]["tool_name"] == "get_status" and steps[1]["tool_args"] == {} and steps[0]["tenant_id"] == str(TENANT)
 
 

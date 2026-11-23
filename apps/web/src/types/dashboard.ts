@@ -141,7 +141,8 @@ export type Incident = {
 
 export type CommandAction = "restart_container" | "restart_pm2_process" | "redeploy" | "rollback";
 
-export type CommandStatus = "pending_approval" | "succeeded" | "failed" | "rejected" | "expired";
+/** approved: waiting for the collector. running: the collector is doing it. */
+export type CommandStatus = "pending_approval" | "approved" | "running" | "succeeded" | "failed" | "rejected" | "expired";
 
 export type Command = {
   id: string;

@@ -4,7 +4,6 @@ import Link from "next/link";
 import { useState } from "react";
 import { Card, outlineButtonClass } from "@/components/ui/card";
 import { useToast } from "@/components/ui/toast";
-import { isLive } from "@/lib/data-source";
 import { describeAction } from "@/lib/format";
 import type { CommandAction, SiteDetail } from "@/types/dashboard";
 import { useRequestAction } from "./hooks";
@@ -40,9 +39,7 @@ export function ActionsCard({ site }: { site: SiteDetail }) {
     );
   }
 
-  const disabledReason = isLive
-    ? "Actions are not connected to the real backend yet."
-    : !isOwner
+  const disabledReason = !isOwner
     ? "Only owners can ask for actions."
     : !site.actionsEnabled
     ? "Actions are off for this site."

@@ -12,6 +12,10 @@ Outcome = Literal["answered", "unsure", "refused", "clarify", "report_limit", "a
 Confidence = Literal["high", "medium", "low"]
 
 
+ActionName = Literal["restart_container", "restart_pm2_process", "redeploy", "rollback"]
+_ACTIONS = {"restart_container", "restart_pm2_process", "redeploy", "rollback"}
+
+
 class Intent(BaseModel):
     """What the owner is asking for. The model fills this in; code decides what happens next."""
 
@@ -19,6 +23,15 @@ class Intent(BaseModel):
     kind: IntentKind
     clarifying_question: str | None = Field(None, max_length=300)
     reason: str = Field("", max_length=300)
+    # Only for kind "action": what the owner wants and, if they said, on which container or process.
+    action: ActionName | None = None
+    target: str | None = Field(None, max_length=100)
+
+    @field_validator("action", mode="before")
+    @classmethod
+    def known_action(cls, value: Any) -> Any:
+        # A name outside the four allowed ones is dropped, not trusted and not an error: the code asks what is meant.
+        return value if value in _ACTIONS else None
 
 
 class Hypothesis(BaseModel):

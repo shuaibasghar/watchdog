@@ -5,9 +5,10 @@ It also records what it was asked, so tests can check what the model was shown (
 
 from typing import Any
 
+from langchain_core.messages import AIMessage
+
 from app.agent.llm import LLMError, Reply
 from app.agent.schemas import Diagnosis, Hypothesis, Intent, Usage
-from langchain_core.messages import AIMessage
 
 
 def tool_call(name: str, args: dict[str, Any] | None = None, id_: str | None = None) -> AIMessage:

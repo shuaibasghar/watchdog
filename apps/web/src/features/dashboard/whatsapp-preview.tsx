@@ -79,7 +79,7 @@ function buildConversation(sites: Site[], incidents: Incident[], commands: Comma
     if (c.status === "expired") {
       bubbles.push({ id: `exp-${c.id}`, at: Date.parse(c.expiresAt), from: "bot", text: `⏱ The request to ${describeAction(c.action, c.target).toLowerCase()} expired because nobody answered. Nothing was run.` });
     } else if (decided) {
-      const approved = c.status === "succeeded" || c.status === "failed";
+      const approved = ["approved", "running", "succeeded", "failed"].includes(c.status);
       if (c.decidedVia === "whatsapp") {
         bubbles.push({ id: `ans-${c.id}`, at: decided, from: "user", text: approved ? "APPROVE" : "REJECT" });
       } else {
@@ -89,7 +89,14 @@ function buildConversation(sites: Site[], incidents: Incident[], commands: Comma
         id: `res-${c.id}`,
         at: decided + 2_000,
         from: "bot",
-        text: approved ? `✅ *${describeAction(c.action, c.target)}* is done and checked. ${c.siteName} is answering again.` : "Okay, nothing was run.",
+        text:
+          c.status === "succeeded"
+            ? `✅ *${describeAction(c.action, c.target)}* is done and checked. ${c.siteName} is answering again.`
+            : c.status === "failed"
+              ? `❌ *${describeAction(c.action, c.target)}* did not work. Please look at ${c.siteName}.`
+              : approved
+                ? `⏳ Approved. *${describeAction(c.action, c.target)}* is waiting for the collector or running now.`
+                : "Okay, nothing was run.",
       });
     }
   }

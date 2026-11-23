@@ -4,12 +4,14 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from postgrest.exceptions import APIError
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator
 
+from app import audit
 from app.db.client import get_supabase
 from app.deps import CurrentUser, get_current_user
 from app.dns_verify import DnsResult, check_txt, txt_record_name, txt_record_value
 from app.hostnames import normalize_hostname
+from app.policy.check import TARGET_PATTERN
 from app.security import generate_token, generate_verification_token, hash_token
 
 router = APIRouter(prefix="/sites", tags=["sites"])
@@ -23,6 +25,29 @@ UNIQUE_VIOLATION = "23505"
 
 # Sites a user may verify: new ones, and ones suspended because the record disappeared.
 VERIFIABLE_STATUSES = ["pending_verification", "suspended"]
+
+
+MAX_ALLOWED_TARGETS = 20
+
+
+class SiteSettingsIn(BaseModel):
+    """What the owner may change about what actions are allowed. Nothing else in `settings` can be set from here."""
+
+    model_config = ConfigDict(extra="forbid")
+    # A real true or false only: the text "yes" or the number 1 must not switch actions on.
+    actions_enabled: StrictBool | None = None
+    allowed_targets: list[str] | None = Field(None, max_length=MAX_ALLOWED_TARGETS)
+
+    @field_validator("allowed_targets")
+    @classmethod
+    def plain_names(cls, names: list[str] | None) -> list[str] | None:
+        if names is None:
+            return None
+        for name in names:
+            # The same rule the policy check uses, so a name that is saved here can never be refused as malformed later.
+            if not isinstance(name, str) or not TARGET_PATTERN.fullmatch(name):
+                raise ValueError(f"{name!r} is not a plain container or process name (letters, digits, _ . -)")
+        return list(dict.fromkeys(names))
 
 
 class AddSiteIn(BaseModel):
@@ -224,3 +249,44 @@ def verify_site(site_id: UUID, user: CurrentUser = Depends(get_current_user)) ->
         # Shown once. Put it in the collector's .env as COLLECTOR_TOKEN.
         "collector_token": collector_token,
     }
+
+
+@router.post("/{site_id}/settings")
+def change_settings(site_id: UUID, body: SiteSettingsIn, user: CurrentUser = Depends(get_current_user)) -> dict:
+    """Turn actions on or off for a site, and set which containers or processes an action may touch.
+
+    Actions are off until the owner turns them on here. Every change goes to the audit log.
+    """
+    if body.actions_enabled is None and body.allowed_targets is None:
+        raise HTTPException(status_code=422, detail="nothing to change")
+
+    db = get_supabase()
+    rows = (
+        db.table("sites")
+        .select("id,tenant_id,name,status,settings")
+        .eq("id", str(site_id))
+        .eq("tenant_id", str(user.tenant_id))
+        .limit(1)
+        .execute()
+        .data
+    )
+    if not rows:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="site not found")
+    site = rows[0]
+    if site["status"] != "active":
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Verify the domain first.")
+
+    settings = dict(site["settings"]) if isinstance(site.get("settings"), dict) else {}
+    # A Docker site lists containers and a PM2 site lists processes.
+    key = "processes" if settings.get("runtime") == "pm2" else "containers"
+    if body.actions_enabled is not None:
+        settings["actions_enabled"] = body.actions_enabled
+    if body.allowed_targets is not None:
+        settings[key] = body.allowed_targets
+
+    db.table("sites").update({"settings": settings}).eq("id", site["id"]).eq("tenant_id", site["tenant_id"]).execute()
+    audit.write(
+        db, user.tenant_id, site["id"], "settings_changed", audit.owner(user.id),
+        details={"site": site.get("name"), "actions_enabled": settings.get("actions_enabled") is True, "allowed_targets": settings.get(key, [])},
+    )
+    return {"actions_enabled": settings.get("actions_enabled") is True, "allowed_targets": settings.get(key, [])}

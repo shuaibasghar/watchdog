@@ -1,0 +1,254 @@
+import json
+import uuid
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+from app.agent.graph import run_agent
+from app.agent.llm import LLMError
+from app.agent.propose import pick_target, restart_action_for
+from app.agent.recorder import RunRecorder
+from app.agent.schemas import Intent
+from app.tools.base import ToolContext
+from tests.fake_llm import ScriptedLLM, diagnosis, final, tool_call
+from tests.fakes import FakeDB
+
+NOW = datetime(2026, 11, 5, 12, 0, tzinfo=timezone.utc)
+TENANT, SITE = uuid.uuid4(), uuid.uuid4()
+
+
+def ago(minutes=0, seconds=0):
+    return (NOW - timedelta(minutes=minutes, seconds=seconds)).isoformat()
+
+
+def make_db(*, actions=True, runtime="docker", targets=("web",)):
+    db = FakeDB()
+    key = "processes" if runtime == "pm2" else "containers"
+    db.rows("sites").append({"id": str(SITE), "tenant_id": str(TENANT), "name": "Acme", "status": "active",
+                             "settings": {"runtime": runtime, "actions_enabled": actions, key: list(targets)}})
+    db.rows("site_status").append({"site_id": str(SITE), "tenant_id": str(TENANT), "is_up": False, "cpu_percent": 8, "ram_percent": 48, "disk_percent": 71,
+                                   "response_time_ms": None, "http_status": None, "updated_at": ago(seconds=10)})
+    db.rows("incidents").append({"id": "inc-1", "site_id": str(SITE), "tenant_id": str(TENANT), "type": "site_down", "severity": "critical",
+                                 "status": "open", "title": "Site is not answering", "evidence": {}, "opened_at": ago(14), "resolved_at": None})
+    return db
+
+
+def ctx(db):
+    return ToolContext(db=db, tenant_id=TENANT, site_id=SITE, now=NOW)
+
+
+def diagnose(db, cause="container_crash", confidence=0.9, question="Why is it down?", recorder=True, **llm_kwargs):
+    llm_kwargs.setdefault("reply", "Asked for approval.")
+    llm = ScriptedLLM(plans=[tool_call("get_status"), tool_call("get_incidents"), final()], ranking=diagnosis((cause, confidence, ["E1", "E2"])), **llm_kwargs)
+    result = run_agent(question, ctx(db), llm, recorder=RunRecorder(db, TENANT, SITE) if recorder else None, site_name="Acme")
+    return result, llm
+
+
+def commands(db):
+    return db.rows("commands")
+
+
+def note_given_to_writer(llm):
+    facts = json.loads(llm.last("write")[1].split("Facts:\n", 1)[1])
+    return facts.get("note", "")
+
+
+# ---- after a diagnosis
+
+def test_a_crash_diagnosis_asks_the_owner_to_approve_a_restart_and_does_nothing_else():
+    db = make_db()
+    result, llm = diagnose(db)
+    assert result.outcome == "action_proposed"
+    [command] = commands(db)
+    assert (command["action"], command["target"], command["status"]) == ("restart_container", "web", "pending")
+    assert command["requested_by"] == "agent" and command["incident_id"] == "inc-1" and command["run_id"] == result.run_id
+    assert command["params"] == {} and "container" in command["reason"].lower() and "E1, E2" in command["reason"]
+    assert command["expires_at"] == (NOW + timedelta(minutes=15)).isoformat()
+    note = note_given_to_writer(llm)
+    assert "Nothing has been done" in note and "only runs if the owner approves" in note and "15 minutes" in note
+
+
+def test_the_proposal_is_in_the_audit_log_and_the_trace():
+    db = make_db()
+    result, _ = diagnose(db)
+    assert [(e["event"], e["actor"]) for e in db.rows("audit_log")] == [("proposed", "agent")]
+    assert db.rows("audit_log")[0]["run_id"] == result.run_id and db.rows("audit_log")[0]["command_id"] == commands(db)[0]["id"]
+    policy = [s for s in result.steps if s.type == "policy"]
+    assert len(policy) == 1 and "asked the owner to approve restart_container on web" in policy[0].summary
+
+
+def test_a_pm2_site_gets_a_pm2_restart():
+    db = make_db(runtime="pm2", targets=("acme-api",))
+    diagnose(db)
+    assert (commands(db)[0]["action"], commands(db)[0]["target"]) == ("restart_pm2_process", "acme-api")
+
+
+@pytest.mark.parametrize("cause", ["container_crash", "runaway_process", "memory_leak"])
+def test_causes_a_restart_can_fix_get_a_request(cause):
+    db = make_db()
+    assert diagnose(db, cause)[0].outcome == "action_proposed" and len(commands(db)) == 1
+
+
+@pytest.mark.parametrize("cause", ["database_down", "slow_endpoint", "error_spike", "log_growth", "traffic_spike", "redundant_polling", "other"])
+def test_causes_a_restart_cannot_fix_get_no_request_and_no_policy_check(cause):
+    db = make_db()
+    result, _ = diagnose(db, cause)
+    assert result.outcome == "answered" and commands(db) == [] and db.rows("audit_log") == []
+    assert not [s for s in result.steps if s.type == "policy"]
+
+
+def test_an_unsure_diagnosis_asks_for_nothing():
+    db = make_db()
+    result, _ = diagnose(db, "container_crash", 0.4)
+    assert result.outcome == "unsure" and commands(db) == []
+
+
+def test_a_silent_collector_asks_for_nothing_even_if_the_model_blames_a_crash():
+    db = make_db()
+    db.rows("site_status")[0]["updated_at"] = ago(minutes=30)
+    result, _ = diagnose(db, "container_crash", 0.95)
+    assert result.outcome == "report_limit" and commands(db) == []
+
+
+def test_a_model_that_never_looked_cannot_cause_a_request():
+    db = make_db()
+    llm = ScriptedLLM(plans=[final("It is surely the container.")], ranking=diagnosis(("container_crash", 0.99, ["E1"])))
+    assert run_agent("Why down?", ctx(db), llm, site_name="Acme").outcome == "unsure"
+    assert commands(db) == []
+
+
+# ---- when the rules say no
+
+def test_with_actions_off_nothing_is_created_and_the_owner_is_told_why():
+    db = make_db(actions=False)
+    result, llm = diagnose(db)
+    assert result.outcome == "answered" and commands(db) == []
+    assert "switched off" in note_given_to_writer(llm) and "could not ask for an action" in note_given_to_writer(llm)
+    assert [(e["event"], e["details"]["code"]) for e in db.rows("audit_log")] == [("refused", "actions_off")]
+
+
+def test_with_several_allowed_targets_the_agent_does_not_guess_which():
+    db = make_db(targets=("web", "worker"))
+    result, llm = diagnose(db)
+    assert result.outcome == "answered" and commands(db) == []
+    assert "web, worker" in note_given_to_writer(llm) and "Tell me which one" in note_given_to_writer(llm)
+
+
+def test_with_nothing_on_the_allowed_list_it_says_where_to_add_one():
+    db = make_db(targets=())
+    result, llm = diagnose(db)
+    assert commands(db) == [] and "Settings" in note_given_to_writer(llm)
+
+
+def test_a_request_already_waiting_is_not_made_again():
+    db = make_db()
+    diagnose(db)
+    result, llm = diagnose(db, recorder=False)
+    assert len(commands(db)) == 1 and result.outcome == "answered" and "already waiting" in note_given_to_writer(llm)
+
+
+def test_a_database_failure_while_asking_does_not_break_the_answer():
+    db = make_db()
+    db.fail_inserts["commands"] = RuntimeError("database down")
+    result, llm = diagnose(db)
+    assert result.outcome == "answered" and "could not create the request" in note_given_to_writer(llm)
+
+
+def test_if_the_writer_fails_the_plain_reply_still_says_what_was_asked_and_that_nothing_ran():
+    db = make_db()
+    result, _ = diagnose(db, reply=LLMError("down"))
+    assert result.outcome == "action_proposed" and "Nothing has been done" in result.reply and "Likely cause" in result.reply
+
+
+def test_the_request_is_still_made_and_explained_in_plain_words_when_the_budget_runs_out_before_the_reply():
+    db = make_db()
+    result, llm = diagnose(db, tokens=(4000, 0))  # 4 model calls reach the 20,000 token budget; the writer is not called
+    assert result.outcome == "action_proposed" and llm.count("write") == 0 and len(commands(db)) == 1
+    assert "Nothing has been done" in result.reply
+
+
+# ---- the owner asks in chat
+
+def action_llm(**intent):
+    return ScriptedLLM(intent=Intent(kind="action", reason="asks for an action", **intent), reply="I asked for your approval.")
+
+
+def chat(db, question, llm):
+    return run_agent(question, ctx(db), llm, recorder=RunRecorder(db, TENANT, SITE), site_name="Acme")
+
+
+def test_a_chat_request_with_a_named_target_becomes_a_pending_request():
+    db = make_db(targets=("web", "worker"))
+    result = chat(db, "Restart the worker container", action_llm(action="restart_container", target="worker"))
+    assert result.outcome == "action_proposed" and result.tool_calls == 0
+    assert (commands(db)[0]["action"], commands(db)[0]["target"], commands(db)[0]["status"]) == ("restart_container", "worker", "pending")
+    assert "owner asked in chat" in commands(db)[0]["reason"] and commands(db)[0]["incident_id"] is None
+
+
+def test_without_a_named_target_the_only_allowed_one_is_used():
+    db = make_db()
+    chat(db, "Restart it", action_llm(action="restart_container"))
+    assert commands(db)[0]["target"] == "web"
+
+
+def test_without_a_named_target_and_several_allowed_the_agent_asks_which():
+    db = make_db(targets=("web", "worker"))
+    result = chat(db, "Restart it", action_llm(action="restart_container"))
+    assert result.outcome == "clarify" and "web, worker" in result.reply and commands(db) == []
+
+
+def test_a_target_that_is_not_allowed_is_refused_by_the_policy_not_by_the_model():
+    db = make_db()
+    result = chat(db, "Restart the database container", action_llm(action="restart_container", target="db"))
+    assert result.outcome == "answered" and commands(db) == []
+    assert db.rows("audit_log")[0]["details"]["code"] == "target_not_allowed"
+
+
+@pytest.mark.parametrize("target", ["-rf", "../etc", "web; reboot", "$(id)", "a b"])
+def test_a_target_that_looks_like_a_command_is_refused(target):
+    db = make_db()
+    chat(db, "Restart it", action_llm(action="restart_container", target=target))
+    assert commands(db) == [] and db.rows("audit_log")[0]["details"]["code"] == "bad_target"
+
+
+def test_the_wrong_kind_of_restart_for_the_site_is_refused():
+    db = make_db(runtime="pm2", targets=("api",))
+    chat(db, "Restart the container", action_llm(action="restart_container", target="api"))
+    assert commands(db) == [] and db.rows("audit_log")[0]["details"]["code"] == "wrong_runtime"
+
+
+def test_redeploy_and_rollback_can_be_asked_for_too():
+    for name in ("redeploy", "rollback"):
+        db = make_db()
+        chat(db, f"Please {name}", action_llm(action=name))
+        assert commands(db)[0]["action"] == name
+
+
+def test_an_action_the_model_invents_is_dropped_and_the_owner_is_asked():
+    llm = ScriptedLLM(intent=Intent.model_validate({"kind": "action", "action": "delete_server", "target": "web"}))
+    assert llm.intent.action is None
+    db = make_db()
+    result = chat(db, "Delete it", llm)
+    assert result.outcome == "clarify" and commands(db) == []
+
+
+def test_a_chat_request_with_actions_off_is_explained_not_created():
+    db = make_db(actions=False)
+    llm = action_llm(action="restart_container", target="web")
+    result = chat(db, "Restart it", llm)
+    assert result.outcome == "answered" and commands(db) == [] and "switched off" in note_given_to_writer(llm)
+    assert db.rows("audit_log")[0]["details"]["code"] == "actions_off"
+
+
+# ---- pieces
+
+def test_which_causes_map_to_which_restart():
+    assert restart_action_for("container_crash", "docker") == "restart_container"
+    assert restart_action_for("container_crash", "pm2") == "restart_pm2_process"
+    assert restart_action_for("database_down", "docker") is None and restart_action_for("unknown", "pm2") is None
+
+
+def test_picking_a_target():
+    assert pick_target(("web",), None) == ("web", "")
+    assert pick_target(("web", "w2"), " w2 ")[0] == "w2"
+    assert pick_target((), None)[0] is None and pick_target(("a", "b"), None)[0] is None

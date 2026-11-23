@@ -1,11 +1,11 @@
 import uuid
 from datetime import datetime, timedelta, timezone
 
+from postgrest.exceptions import APIError
+
 from app.rules.engine import Evaluation, Finding
 from app.rules.silence import check_silent_collectors
 from app.rules.store import apply_evaluation, open_incident, run_rules
-from postgrest.exceptions import APIError
-
 from tests.fakes import FakeDB
 
 TENANT, SITE = uuid.uuid4(), uuid.uuid4()

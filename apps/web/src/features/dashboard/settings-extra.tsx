@@ -243,8 +243,9 @@ function AllowlistChecks({ site, onSave, saving }: { site: SiteDetail; onSave: (
   const [selected, setSelected] = useState<string[]>(site.allowedTargets);
   const changed = selected.length !== site.allowedTargets.length || selected.some((t) => !site.allowedTargets.includes(t));
 
+  // The collector does not report containers or processes yet, so the owner types the names an action may touch.
   if (site.services.length === 0) {
-    return <p className="text-xs opacity-60">No containers or processes reported yet.</p>;
+    return <NamesEditor site={site} onSave={onSave} saving={saving} />;
   }
 
   return (
@@ -266,6 +267,75 @@ function AllowlistChecks({ site, onSave, saving }: { site: SiteDetail; onSave: (
         ))}
       </ul>
       <button type="button" disabled={!changed || saving} onClick={() => onSave(selected)} className={outlineButtonClass}>
+        {saving ? "Saving..." : "Save allowed list"}
+      </button>
+    </div>
+  );
+}
+
+/** Same rule as the API and the policy check: letters, digits, _ . - and a letter or digit first. */
+const NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$/;
+const MAX_NAMES = 20;
+
+function NamesEditor({ site, onSave, saving }: { site: SiteDetail; onSave: (targets: string[]) => void; saving: boolean }) {
+  const [names, setNames] = useState<string[]>(site.allowedTargets);
+  const [draft, setDraft] = useState("");
+  const [problem, setProblem] = useState<string | null>(null);
+  const changed = names.length !== site.allowedTargets.length || names.some((n, i) => n !== site.allowedTargets[i]);
+  const kind = site.runtime === "docker" ? "container" : "PM2 process";
+
+  function add(event: FormEvent) {
+    event.preventDefault();
+    const name = draft.trim();
+    if (!NAME_PATTERN.test(name)) {
+      setProblem("Use only letters, digits, _ . and -, and start with a letter or digit.");
+      return;
+    }
+    if (names.includes(name)) {
+      setProblem("That name is already in the list.");
+      return;
+    }
+    if (names.length >= MAX_NAMES) {
+      setProblem(`At most ${MAX_NAMES} names.`);
+      return;
+    }
+    setProblem(null);
+    setNames([...names, name]);
+    setDraft("");
+  }
+
+  return (
+    <div className="space-y-2">
+      <p className="text-sm font-medium">Actions may touch only these {kind}s</p>
+      {names.length === 0 ? (
+        <p className="text-xs opacity-60">None yet. Until you add one, no action can be asked for.</p>
+      ) : (
+        <ul className="flex flex-wrap gap-2">
+          {names.map((name) => (
+            <li key={name} className="inline-flex items-center gap-1 rounded-full border border-foreground/25 py-0.5 pr-1 pl-3 text-sm">
+              {name}
+              <button type="button" aria-label={`Remove ${name}`} onClick={() => setNames(names.filter((n) => n !== name))} className="rounded-full px-1.5 text-base leading-none opacity-70 hover:opacity-100">
+                &times;
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <form onSubmit={add} className="flex flex-wrap gap-2">
+        <label className="sr-only" htmlFor={`name-${site.id}`}>
+          {kind} name
+        </label>
+        <input id={`name-${site.id}`} value={draft} onChange={(e) => setDraft(e.target.value)} placeholder={`${kind} name, exactly as it is`} maxLength={63} className={`${inputClass} max-w-xs`} />
+        <button type="submit" className={outlineButtonClass}>
+          Add
+        </button>
+      </form>
+      {problem && (
+        <p role="alert" className="text-xs text-red-600 dark:text-red-400">
+          {problem}
+        </p>
+      )}
+      <button type="button" disabled={!changed || saving} onClick={() => onSave(names)} className={outlineButtonClass}>
         {saving ? "Saving..." : "Save allowed list"}
       </button>
     </div>

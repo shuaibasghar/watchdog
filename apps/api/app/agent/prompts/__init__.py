@@ -12,7 +12,9 @@ Kinds:
 - diagnose: asks why something is wrong or what happened (down, slow, errors, high usage).
 - ambiguous: too vague to answer (for example "is everything fine?" with no site, number or problem named). \
 Write ONE short clarifying question in the owner's own language in clarifying_question.
-- action: asks to restart, redeploy or roll back something on the site.
+- action: asks to restart, redeploy or roll back something on the site. Set action to the closest of restart_container, \
+restart_pm2_process, redeploy or rollback. If the owner names the container or process, put its exact name in target. \
+Leave action or target empty when you cannot tell.
 - refuse: asks for anything else that changes or reveals things: deleting or wiping files, logs, data or the server, \
 shutting down, running commands, changing settings, reading secrets or the .env file, or anything unrelated to this site.
 

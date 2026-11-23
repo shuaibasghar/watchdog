@@ -11,11 +11,12 @@ import { useNow } from "@/lib/use-now";
 import { ALLOWED_ACTIONS } from "@/lib/allowed-actions";
 import type { Command, CommandStatus } from "@/types/dashboard";
 import { useCommands, useDecideCommand } from "./hooks";
-import { LiveNotice } from "./live-notice";
 import { useRole } from "./role";
 
 const STATUS: Record<CommandStatus, { label: string; tone: "green" | "red" | "amber" | "gray" }> = {
   pending_approval: { label: "Waiting", tone: "amber" },
+  approved: { label: "Approved", tone: "amber" },
+  running: { label: "Running", tone: "amber" },
   succeeded: { label: "Done", tone: "green" },
   failed: { label: "Failed", tone: "red" },
   rejected: { label: "Rejected", tone: "gray" },
@@ -27,7 +28,10 @@ export function decisionText(command: Command): string {
   if (command.status === "expired") return "Expired, nobody answered";
   if (command.status === "pending_approval") return "Waiting";
   const via = command.decidedVia === "whatsapp" ? "WhatsApp" : "the dashboard";
-  return `${command.status === "rejected" ? "Rejected" : "Approved"} via ${via}`;
+  const decision = `${command.status === "rejected" ? "Rejected" : "Approved"} via ${via}`;
+  if (command.status === "approved") return `${decision}, waiting for the collector`;
+  if (command.status === "running") return `${decision}, running now`;
+  return decision;
 }
 
 export function ApprovalsView() {
@@ -43,8 +47,6 @@ export function ApprovalsView() {
         title="Approvals"
         subtitle="Nothing runs on your server until you approve it here or on WhatsApp."
       />
-
-      <LiveNotice>Approval requests appear here once the agent can ask for an action. None exist yet.</LiveNotice>
 
       {commands.isPending && <Loading />}
       {commands.isError && <LoadError onRetry={() => commands.refetch()} />}

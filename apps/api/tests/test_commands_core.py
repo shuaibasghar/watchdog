@@ -2,11 +2,11 @@ import uuid
 from datetime import datetime, timedelta, timezone
 
 import pytest
+from postgrest.exceptions import APIError
+
 from app import commands_core as core
 from app.deps import CurrentSite
 from app.policy.check import ActionRequest
-from postgrest.exceptions import APIError
-
 from tests.fakes import FakeDB
 
 NOW = datetime(2026, 11, 5, 12, 0, tzinfo=timezone.utc)

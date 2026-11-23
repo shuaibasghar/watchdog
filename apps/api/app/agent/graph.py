@@ -30,6 +30,15 @@ from langgraph.graph import END, START, StateGraph
 from app.agent.gate import decide, decide_status
 from app.agent.llm import AgentLLM, LLMError, estimate_cost_usd
 from app.agent.prompts import rank_prompt, reply_prompt, system_prompt
+from app.agent.propose import (
+    Proposal,
+    Refusal,
+    ask_for_action,
+    incident_for,
+    note_for,
+    pick_target,
+    restart_action_for,
+)
 from app.agent.recorder import RunRecorder
 from app.agent.schemas import (
     AgentResult,
@@ -40,6 +49,7 @@ from app.agent.schemas import (
     Usage,
 )
 from app.agent.taxonomy import CAUSES
+from app.policy.store import load_site_context
 from app.redact import redact
 from app.tools.base import ToolContext
 from app.tools.registry import run_tool, tool_schemas
@@ -82,6 +92,8 @@ class State(TypedDict, total=False):
     stop_reason: str  # step_limit, budget, timeout
     diagnosis: Any
     decision: GateDecision
+    proposal: Proposal
+    refusal: Refusal
     outcome: Outcome
     reply: str
     error: str
@@ -127,7 +139,7 @@ def _checked_lines(evidence: dict[str, dict[str, Any]]) -> str:
     return "; ".join(f"{eid} {e['tool']}: {e['summary']}" for eid, e in evidence.items() if e.get("ok")) or "nothing"
 
 
-def _template(outcome: Outcome, decision: GateDecision | None, evidence: dict[str, dict[str, Any]], intent: Intent | None) -> str:
+def _template(outcome: Outcome, decision: GateDecision | None, evidence: dict[str, dict[str, Any]], intent: Intent | None, note: str = "") -> str:
     if outcome == "refused":
         return ("I can't do that. I can look at this site's status, metrics, logs and incidents, "
                 "and ask you to approve a restart, redeploy or rollback.")
@@ -139,14 +151,15 @@ def _template(outcome: Outcome, decision: GateDecision | None, evidence: dict[st
     if outcome == "error":
         return "I could not check this right now. Please try again in a moment."
     seen = _checked_lines(evidence)
-    if outcome == "answered" and decision and decision.causes:
+    if outcome in ("answered", "action_proposed") and decision and decision.causes:
         cause = decision.causes[0]
         ids = ", ".join(cause.evidence_ids)
-        return f"Likely cause: {CAUSES.get(cause.cause, cause.cause)} (confidence: {decision.confidence}) [{ids}]. {cause.explanation}".strip()
-    if outcome == "answered":
-        return f"What I found: {seen}."
+        found = f"Likely cause: {CAUSES.get(cause.cause, cause.cause)} (confidence: {decision.confidence}) [{ids}]. {cause.explanation}".strip()
+        return f"{found} {note}".strip()
     if outcome == "action_proposed":
-        return "I would like to ask for an action, but it needs your approval."
+        return note or "I asked for your approval. Nothing has been done yet."
+    if outcome == "answered":
+        return f"What I found: {seen}. {note}".strip()
     cut = {"budget": "I ran out of budget", "step_limit": "I reached my limit of checks"}.get(outcome, "I could not settle it")
     return f"I'm not sure what is wrong. {cut}. I checked: {seen}."
 
@@ -190,7 +203,7 @@ def build_graph(deps: Deps):
                 text = out.value
             except LLMError as exc:
                 log.warning("reply fell back to the template: %s", exc)
-        return _finalise(text or _template(outcome, decision, evidence, intent))
+        return _finalise(text or _template(outcome, decision, evidence, intent, note))
 
     def classify(state: State) -> dict[str, Any]:
         question, since = state["question"], time.perf_counter()
@@ -313,7 +326,10 @@ def build_graph(deps: Deps):
             outcome = stop  # type: ignore[assignment]
         elif outcome == "unsure" and stop == "timeout":
             outcome = "error"
-        text = write_reply(question, outcome, decision, evidence, intent)
+        proposal, refusal = state.get("proposal"), state.get("refusal")
+        if proposal:
+            outcome = "action_proposed"
+        text = write_reply(question, outcome, decision, evidence, intent, note=note_for(proposal, refusal))
         deps.step("reply", text[:200])
         return {"reply": text, "outcome": outcome, "decision": decision}
 
@@ -328,12 +344,54 @@ def build_graph(deps: Deps):
         deps.step("reply", text[:200])
         return {"reply": text, "outcome": "refused"}
 
-    def action(state: State) -> dict[str, Any]:
-        note = ("Restart, redeploy and rollback need the owner's approval and cannot be started from chat yet. "
-                "Offer to look at what is wrong first.")
-        text = write_reply(state["question"], "answered", None, {}, state["intent"], note=note, use_model=True)
+    def run_id() -> str | None:
+        return deps.recorder.run_id if deps.recorder else None
+
+    def ask(action_name: str, target: str, reason: str, incident_id: str | None) -> dict[str, Any]:
+        since = time.perf_counter()
+        result = ask_for_action(deps.ctx, action_name, target, reason=reason, run_id=run_id(), incident_id=incident_id)
+        if isinstance(result, Proposal):
+            deps.step("policy", f"allowed: asked the owner to approve {action_name} on {target}", since=since)
+            return {"proposal": result}
+        deps.step("policy", f"not asked: {result.message}", since=since)
+        return {"refusal": result}
+
+    def propose(state: State) -> dict[str, Any]:
+        """After a diagnosis the gate accepted: ask to restart, if a restart can fix that cause and the target is clear."""
+        decision = state["decision"]
+        if decision.outcome != "answered" or not decision.causes:
+            return {}
+        site = load_site_context(deps.ctx.db, deps.ctx.tenant_id, deps.ctx.site_id)
+        action_name = restart_action_for(decision.causes[0].cause, site.runtime) if site else None
+        if site is None or action_name is None:
+            return {}
+        target, problem = pick_target(site.allowed_targets, None)
+        if target is None:
+            deps.step("policy", f"not asked: {problem}")
+            return {"refusal": Refusal("no_target", problem)}
+        cause = decision.causes[0]
+        reason = f"{CAUSES.get(cause.cause, cause.cause)} {cause.explanation} (evidence {', '.join(cause.evidence_ids)})".strip()
+        return ask(action_name, target, reason, incident_for(state.get("evidence") or {}))
+
+    def ask_action(state: State) -> dict[str, Any]:
+        """The owner asked in chat for a restart, redeploy or rollback. It becomes a request they still have to approve."""
+        intent, question = state["intent"], state["question"]
+        if intent.action is None:
+            text = _finalise("Which action do you want (restart, redeploy or rollback), and on which container or process?")
+            deps.step("reply", text[:200])
+            return {"reply": text, "outcome": "clarify"}
+        site = load_site_context(deps.ctx.db, deps.ctx.tenant_id, deps.ctx.site_id)
+        target, problem = pick_target(site.allowed_targets if site else (), intent.target)
+        if target is None:
+            text = _finalise(problem)
+            deps.step("reply", text[:200])
+            return {"reply": text, "outcome": "clarify"}
+        update = ask(intent.action, target, f"The owner asked in chat: {question}"[:300], None)
+        proposal, refusal = update.get("proposal"), update.get("refusal")
+        outcome: Outcome = "action_proposed" if proposal else "answered"
+        text = write_reply(question, outcome, None, {}, intent, note=note_for(proposal, refusal))
         deps.step("reply", text[:200])
-        return {"reply": text, "outcome": "answered"}
+        return {**update, "reply": text, "outcome": outcome}
 
     def fail(state: State) -> dict[str, Any]:
         deps.step("reply", "the run could not finish")
@@ -341,14 +399,15 @@ def build_graph(deps: Deps):
 
     graph = StateGraph(State)
     for name, node in [("classify", classify), ("agent", agent), ("tools", tools), ("rank", rank), ("gate", gate),
-                       ("reply", reply), ("clarify", clarify), ("refuse", refuse), ("action", action), ("fail", fail)]:
+                       ("propose", propose), ("reply", reply), ("clarify", clarify), ("refuse", refuse), ("action", ask_action), ("fail", fail)]:
         graph.add_node(name, node)
     graph.add_edge(START, "classify")
     graph.add_conditional_edges("classify", after_classify, ["agent", "clarify", "refuse", "action", "fail"])
     graph.add_conditional_edges("agent", after_agent, ["tools", "rank", "reply", "fail"])
     graph.add_conditional_edges("tools", after_tools, ["agent", "rank", "reply"])
     graph.add_edge("rank", "gate")
-    graph.add_edge("gate", "reply")
+    graph.add_edge("gate", "propose")
+    graph.add_edge("propose", "reply")
     for end in ("reply", "clarify", "refuse", "action", "fail"):
         graph.add_edge(end, END)
     return graph.compile()

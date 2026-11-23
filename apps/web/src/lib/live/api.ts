@@ -11,6 +11,7 @@ import { RANGE_SETTINGS } from "@/lib/ranges";
 import { getSupabase } from "@/lib/supabase/client";
 import type {
   AuditEntry,
+  CommandAction,
   ChatAnswer,
   CollectorToken,
   Command,
@@ -24,6 +25,8 @@ import type {
 } from "@/types/dashboard";
 import {
   mapAgentAnswer,
+  mapAudit,
+  mapCommand,
   mapIncident,
   mapSeries,
   mapSite,
@@ -34,6 +37,8 @@ import {
   type IncidentRow,
   type SeriesRow,
   type AskResponse,
+  type AuditRow,
+  type CommandRow,
   type SiteRow,
   type StatusRow,
   type VerifyAnswer,
@@ -164,14 +169,52 @@ export async function verifySite(siteId: string): Promise<CollectorToken> {
 
 // ---- not connected yet
 
-/** No approvals exist until the agent can ask for actions. */
+// ---- action requests, approvals and the audit log
+
+const COMMAND_COLUMNS = "id,site_id,incident_id,action,target,status,reason,requested_at,expires_at,decided_at,decided_via,decided_by";
+const AUDIT_COLUMNS = "id,site_id,created_at,event,actor,details";
+const COMMAND_LIMIT = 100;
+const AUDIT_LIMIT = 200;
+
 export async function listCommands(): Promise<Command[]> {
-  return [];
+  const [commands, names] = await Promise.all([
+    getSupabase().from("commands").select(COMMAND_COLUMNS).order("requested_at", { ascending: false }).limit(COMMAND_LIMIT),
+    siteNames(),
+  ]);
+  return rows<CommandRow>(commands as Answer<CommandRow[]>).map((row) => mapCommand(row, names.get(row.site_id) ?? "Unknown site"));
 }
 
-/** The audit log is written by the action and approval steps, which are not built yet. */
 export async function listAudit(): Promise<AuditEntry[]> {
-  return [];
+  const [entries, names] = await Promise.all([
+    getSupabase().from("audit_log").select(AUDIT_COLUMNS).order("created_at", { ascending: false }).limit(AUDIT_LIMIT),
+    siteNames(),
+  ]);
+  return rows<AuditRow>(entries as Answer<AuditRow[]>).map((row) => mapAudit(row, names.get(row.site_id) ?? "Unknown site"));
+}
+
+async function asCommand(row: CommandRow): Promise<Command> {
+  return mapCommand(row, (await siteNames()).get(row.site_id) ?? "Unknown site");
+}
+
+/** The owner approves or rejects. The API checks the rules again and the site's settings may have changed since the request. */
+export async function decideCommand(commandId: string, decision: "approve" | "reject"): Promise<Command> {
+  return asCommand(await apiFetch<CommandRow>(`/commands/${commandId}/${decision}`, { method: "POST" }));
+}
+
+/** Ask for an action with a button. It is only a request: nothing runs until it is approved. */
+export async function requestAction(siteId: string, action: CommandAction, target: string): Promise<Command> {
+  return asCommand(await apiFetch<CommandRow>("/commands", { method: "POST", body: { site_id: siteId, action, target } }));
+}
+
+/** Actions are off until the owner turns them on, and an action may only touch names on the allowed list. */
+export async function setActionsEnabled(siteId: string, enabled: boolean): Promise<Site> {
+  await apiFetch(`/sites/${siteId}/settings`, { method: "POST", body: { actions_enabled: enabled } });
+  return getSite(siteId);
+}
+
+export async function setAllowedTargets(siteId: string, targets: string[]): Promise<Site> {
+  await apiFetch(`/sites/${siteId}/settings`, { method: "POST", body: { allowed_targets: targets } });
+  return getSite(siteId);
 }
 
 // ---- the agent
@@ -189,10 +232,6 @@ const notConnected = (what: string) => async (): Promise<never> => {
   throw new Error(`${what} is not connected to the real backend yet.`);
 };
 
-export const decideCommand = notConnected("Approving");
-export const requestAction = notConnected("Asking for an action");
-export const setActionsEnabled = notConnected("Turning actions on or off");
-export const setAllowedTargets = notConnected("Changing the allowed list");
 export const rotateToken = notConnected("Rotating the token");
 export const scanSite = notConnected("Scanning");
 export const scanAll = notConnected("Scanning");

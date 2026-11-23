@@ -1,11 +1,11 @@
 import uuid
 from datetime import datetime, timedelta, timezone
 
+from fastapi.testclient import TestClient
+
 from app import ingest as ingest_module
 from app.deps import CurrentSite, get_current_site
 from app.main import app
-from fastapi.testclient import TestClient
-
 from tests.fakes import FakeDB
 
 TENANT, SITE = uuid.uuid4(), uuid.uuid4()
