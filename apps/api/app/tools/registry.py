@@ -35,6 +35,13 @@ TOOLS: dict[str, ToolSpec] = {
             read.get_status,
         ),
         ToolSpec(
+            "get_container_status",
+            "The containers and PM2 processes the owner marked for monitoring: whether each is running, restarting or stopped, "
+            "for how long, its health check, uptime and restart count. Use it to find which one is down.",
+            read.NoArgs,
+            read.get_container_status,
+        ),
+        ToolSpec(
             "get_metrics",
             "Averages, lowest and highest values of CPU, memory, disk and reply time over a time window, how each changed "
             "from the start to the end of it, and the share of checks in which the site answered.",

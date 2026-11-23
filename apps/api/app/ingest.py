@@ -6,6 +6,7 @@ from app.db.client import get_supabase
 from app.deps import CurrentSite, get_current_site
 from app.rules.store import run_rules
 from app.schemas import MetricsIn
+from app.services_store import sync_services
 
 router = APIRouter()
 log = logging.getLogger("watchdog.ingest")
@@ -22,7 +23,8 @@ def ingest(
     checks the token (see get_current_site) and writes with the service role key.
     """
     db = get_supabase()
-    sample = payload.model_dump(mode="json")
+    # The containers go to their own table, not into the metrics row.
+    sample = payload.model_dump(mode="json", exclude={"services"})
 
     # site_id and tenant_id come from the token lookup, not from the request body.
     row = {"site_id": str(site.id), "tenant_id": str(site.tenant_id), **sample}
@@ -49,6 +51,14 @@ def ingest(
             "last_collected_at": sample["collected_at"],
         }
         db.table("site_status").upsert(status_row, on_conflict="site_id").execute()
+
+        # None means the collector could not read Docker this time: keep what is known. A failure here must not
+        # fail the request either, for the same reason as the rules below.
+        if payload.services is not None:
+            try:
+                sync_services(db, site.tenant_id, site.id, payload.services)
+            except Exception:
+                log.exception("could not store the services of site %s", site.id)
 
         # Open or close incidents from the newest samples. The sample is already saved, so a
         # failure here is logged and must never turn into an error for the collector: it would

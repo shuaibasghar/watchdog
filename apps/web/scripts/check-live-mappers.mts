@@ -9,6 +9,7 @@ import {
   mapAudit,
   mapCommand,
   mapDiagnosis,
+  mapService,
   mapErrorLog,
   mapIncident,
   mapSeries,
@@ -271,6 +272,25 @@ check("audit: results, failures, expiry and settings", () => {
 check("audit: odd details and unknown events do not crash", () => {
   for (const details of [null, undefined, "text", 5, [], { action: 5 }]) assert.ok(mapAudit(row("proposed", details), "A").event);
   assert.equal(mapAudit(row("new_kind_of_event"), "A").event, "New kind of event");
+});
+
+// ---- containers and processes
+const svcRow = (over = {}) => ({ name: "web", kind: "container", state: "running", health: "healthy", uptime_seconds: 120, restarts: 2, ...over });
+check("service: a running container keeps its uptime, restarts and health", () =>
+  assert.deepEqual(mapService(svcRow()), { name: "web", kind: "container", state: "running", uptimeSeconds: 120, restarts: 2, health: "healthy" }));
+check("service: a stopped one has no uptime and a pm2 process is told apart", () => {
+  const s = mapService(svcRow({ kind: "pm2", state: "stopped", uptime_seconds: null, restarts: null, health: null }));
+  assert.deepEqual([s.kind, s.state, s.uptimeSeconds, s.restarts, s.health], ["pm2", "stopped", 0, 0, null]);
+});
+check("service: an unknown state or health word is never shown as running or healthy", () => {
+  const s = mapService(svcRow({ state: "on fire", health: "great", kind: "vm" }));
+  assert.deepEqual([s.state, s.health, s.kind], ["stopped", null, "container"]);
+  assert.equal(mapService(svcRow({ state: "restarting" })).state, "restarting");
+});
+check("service: the site detail carries them in order and defaults to none", () => {
+  const withServices = mapSiteDetail(site, status(), [], [], null, null, NOW, [svcRow({ name: "a" }), svcRow({ name: "b", state: "stopped" })]);
+  assert.deepEqual(withServices.services.map((s) => [s.name, s.state]), [["a", "running"], ["b", "stopped"]]);
+  assert.deepEqual(mapSiteDetail(site, status(), [], [], null, null, NOW).services, []);
 });
 
 console.log(failures === 0 ? "\nall passed" : `\n${failures} FAILED`);

@@ -11,3 +11,5 @@ services:
     labels:
       # The collector may only act on containers with this label.
       watchdog.allow: "true"
+      # Reported to the dashboard, so its state is visible.
+      watchdog.monitor: "true"

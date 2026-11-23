@@ -59,6 +59,9 @@ class Thresholds:
     disk_trend_eta_s: float = 6 * 3600
     disk_trend_min_rise: float = 0.5
 
+    # A monitored container or process that is not running for this long is a crash (a restart that takes a few seconds is not).
+    service_down_after_sec: int = 60
+
     # No sample for this long means the collector (or the server) went quiet.
     silent_after_sec: int = 120
 

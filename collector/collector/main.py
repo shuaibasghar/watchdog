@@ -13,18 +13,20 @@ from collector.commands import CommandApi, run_poller
 from collector.config import Settings, get_settings
 from collector.metrics import collect_system_metrics, prime
 from collector.sender import Sender, build_payload
+from collector.services import ServiceReader
 from collector.site_check import check_site
 
 log = logging.getLogger("collector")
 
 
-def collect_and_send(settings: Settings, sender: Sender) -> None:
+def collect_and_send(settings: Settings, sender: Sender, reader: ServiceReader | None = None) -> None:
     """One cycle: measure the server, check the site, send the result."""
     # Taken before the measurements so a slow site check does not shift the sample time.
     collected_at = datetime.now(timezone.utc)
     metrics = collect_system_metrics(settings.disk_path)
     check = check_site(settings.site_url)
-    sender.send(build_payload(collected_at, metrics, check))
+    services = reader.read(collected_at) if reader else None
+    sender.send(build_payload(collected_at, metrics, check, services))
     # No response (site down) means no response time; show a dash instead of "Nonems".
     response = f"{check.response_time_ms}ms" if check.response_time_ms is not None else "-"
     log.info(
@@ -34,14 +36,16 @@ def collect_and_send(settings: Settings, sender: Sender) -> None:
     )
 
 
-def build_executor(settings: Settings) -> Executor:
+def build_docker(settings: Settings):
     """The Docker connection is the HTTP address if one is set, else the local socket, else the docker program."""
     if settings.docker_url or os.path.exists(settings.docker_socket):
-        containers = DockerApi(settings.docker_url, settings.docker_socket)
-    else:
-        containers = DockerCli()
+        return DockerApi(settings.docker_url, settings.docker_socket)
+    return DockerCli()
+
+
+def build_executor(settings: Settings, containers=None, pm2: Pm2 | None = None) -> Executor:
     return Executor(
-        containers=containers, pm2=Pm2(), pm2_allowlist=settings.pm2_names,
+        containers=containers or build_docker(settings), pm2=pm2 or Pm2(), pm2_allowlist=settings.pm2_names,
         site_url=settings.site_url, verify_sec=settings.action_verify_sec,
     )
 
@@ -70,9 +74,11 @@ def run() -> int:
 
     # Approved actions are handled in their own thread: a restart can take a minute, and the samples must keep
     # coming, because they are what shows whether it worked.
+    containers, pm2 = build_docker(settings), Pm2()
+    reader = ServiceReader(containers, pm2, settings.pm2_monitored, docker=settings.services_docker)
     commands = CommandApi(settings.api_url, settings.collector_token)
     poller = threading.Thread(
-        target=run_poller, args=(commands, build_executor(settings)), name="commands", daemon=True,
+        target=run_poller, args=(commands, build_executor(settings, containers, pm2)), name="commands", daemon=True,
         kwargs={"allow_actions": settings.allow_actions, "interval_sec": settings.command_poll_sec, "stop": stop},
     )
     poller.start()
@@ -83,7 +89,7 @@ def run() -> int:
     next_run = time.monotonic()
     while not stop.is_set():
         try:
-            collect_and_send(settings, sender)
+            collect_and_send(settings, sender, reader)
         except Exception:
             # One bad cycle (a psutil error, a bug) must never stop the collector.
             log.exception("cycle failed, continuing")

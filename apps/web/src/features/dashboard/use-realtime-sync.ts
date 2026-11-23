@@ -34,6 +34,7 @@ export function useRealtimeSync() {
       .on("postgres_changes", { event: "*", schema: "public", table: "site_status" }, refresh)
       .on("postgres_changes", { event: "*", schema: "public", table: "incidents" }, refresh)
       .on("postgres_changes", { event: "*", schema: "public", table: "commands" }, refresh)
+      .on("postgres_changes", { event: "*", schema: "public", table: "site_services" }, refresh)
       .subscribe();
 
     return () => {

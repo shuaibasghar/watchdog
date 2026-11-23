@@ -145,6 +145,56 @@ def get_status(ctx: ToolContext, _args: NoArgs) -> tuple[dict[str, Any], str]:
     return data, summary
 
 
+# ---- get_container_status
+
+STALE_AFTER_SECONDS = 120
+
+
+def get_container_status(ctx: ToolContext, _args: NoArgs) -> tuple[dict[str, Any], str]:
+    _site_row(ctx)
+    rows = (
+        ctx.db.table("site_services")
+        .select("name,kind,state,health,uptime_seconds,restarts,state_since,updated_at")
+        .eq("site_id", str(ctx.site_id))
+        .eq("tenant_id", str(ctx.tenant_id))
+        .order("name")
+        .limit(50)
+        .execute()
+        .data
+    )
+    if not rows:
+        return (
+            {
+                "count": 0,
+                "services": [],
+                "note": "No containers or processes are reported for this site. The owner marks a container with the label "
+                "watchdog.monitor=true (or lists a PM2 process in PM2_MONITOR) to have it reported.",
+            },
+            "no containers or processes are reported",
+        )
+
+    services = [
+        {
+            "name": sanitize_log_line(str(r["name"]), MAX_NAME_LENGTH),
+            "kind": r["kind"],
+            "state": r["state"],
+            "in_this_state_for_minutes": _minutes_ago(ctx, r["state_since"]),
+            "health": r.get("health"),
+            "uptime_minutes": None if r.get("uptime_seconds") is None else round(r["uptime_seconds"] / 60),
+            "restarts": r.get("restarts") or 0,
+        }
+        for r in rows
+    ]
+    not_running = [s["name"] for s in services if s["state"] != "running"]
+    newest = max(parse_timestamp(r["updated_at"]) for r in rows)
+    stale = (ctx.now - newest).total_seconds() > STALE_AFTER_SECONDS
+    data: dict[str, Any] = {"count": len(services), "services": services, "not_running": not_running}
+    if stale:
+        data["note"] = "This list is old: the collector has not reported for a while, so the real state may be different."
+    summary = f"{len(services)} service(s), {len(not_running)} not running" + (f": {', '.join(not_running[:3])}" if not_running else "")
+    return data, summary
+
+
 # ---- get_metrics
 
 def _stats(rows: list[dict[str, Any]], key: str) -> dict[str, Any] | None:

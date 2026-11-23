@@ -34,6 +34,7 @@ import {
   tokenFromVerify,
   uptimePercent,
   type ErrorLogRow,
+  type ServiceRow,
   type IncidentRow,
   type SeriesRow,
   type AskResponse,
@@ -80,7 +81,7 @@ export async function listSites(): Promise<Site[]> {
 export async function getSite(siteId: string): Promise<SiteDetail> {
   const db = getSupabase();
   const since = new Date(Date.now() - 24 * 60 * 60_000).toISOString();
-  const [site, status, open, logs, challenge, series] = await Promise.all([
+  const [site, status, open, logs, challenge, series, services] = await Promise.all([
     db.from("sites").select(SITE_COLUMNS).eq("id", siteId).maybeSingle(),
     db.from("site_status").select(STATUS_COLUMNS).eq("site_id", siteId).maybeSingle(),
     db.from("incidents").select(INCIDENT_COLUMNS).eq("site_id", siteId).neq("status", "resolved"),
@@ -88,6 +89,7 @@ export async function getSite(siteId: string): Promise<SiteDetail> {
     db.from("domain_verifications").select("token").eq("site_id", siteId).is("verified_at", null).maybeSingle(),
     // One big bucket per day is enough for the uptime figure.
     db.rpc("site_metric_series", { p_site_id: siteId, p_since: since, p_bucket_minutes: 1440 }),
+    db.from("site_services").select("name,kind,state,health,uptime_seconds,restarts").eq("site_id", siteId).order("name"),
   ]);
 
   if (site.error) throw new Error(site.error.message);
@@ -103,6 +105,7 @@ export async function getSite(siteId: string): Promise<SiteDetail> {
     (challenge.data as { token: string } | null) ?? null,
     uptimePercent(rows<SeriesRow>(series as Answer<SeriesRow[]>)),
     Date.now(),
+    rows<ServiceRow>(services as Answer<ServiceRow[]>),
   );
 }
 

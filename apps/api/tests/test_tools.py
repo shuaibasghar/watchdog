@@ -61,8 +61,8 @@ def add_log(db, message="boom", *, site=SITE, tenant=TENANT, minutes_ago=5, **ov
 
 # ---- the registry
 
-def test_four_read_tools_exist_and_none_of_them_is_an_action():
-    assert set(TOOLS) == {"get_status", "get_metrics", "get_error_logs", "get_incidents"}
+def test_five_read_tools_exist_and_none_of_them_is_an_action():
+    assert set(TOOLS) == {"get_status", "get_container_status", "get_metrics", "get_error_logs", "get_incidents"}
 
 
 def test_no_tool_takes_a_site_or_tenant_id():
@@ -335,10 +335,14 @@ def test_running_every_tool_leaves_the_database_unchanged(ctx, db):
     add_incident(db)
     add_metrics(db, 20)
     add_log(db)
-    before = json.dumps(db.tables, sort_keys=True, default=str)
+    def content():
+        # A query on a table with no rows makes an empty entry in the fake, which is not a change.
+        return json.dumps({t: rows for t, rows in db.tables.items() if rows}, sort_keys=True, default=str)
+
+    before = content()
     for name in TOOLS:
         run_tool(ctx, name, {})
-    assert json.dumps(db.tables, sort_keys=True, default=str) == before
+    assert content() == before
 
 
 def test_rows_with_the_wrong_tenant_are_excluded_even_when_the_site_id_matches(ctx, db):

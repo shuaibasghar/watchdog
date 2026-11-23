@@ -35,6 +35,7 @@ from app.agent.propose import (
     Refusal,
     ask_for_action,
     incident_for,
+    not_running,
     note_for,
     pick_target,
     restart_action_for,
@@ -365,7 +366,7 @@ def build_graph(deps: Deps):
         action_name = restart_action_for(decision.causes[0].cause, site.runtime) if site else None
         if site is None or action_name is None:
             return {}
-        target, problem = pick_target(site.allowed_targets, None)
+        target, problem = pick_target(site.allowed_targets, None, not_running(deps.ctx))
         if target is None:
             deps.step("policy", f"not asked: {problem}")
             return {"refusal": Refusal("no_target", problem)}
@@ -381,7 +382,7 @@ def build_graph(deps: Deps):
             deps.step("reply", text[:200])
             return {"reply": text, "outcome": "clarify"}
         site = load_site_context(deps.ctx.db, deps.ctx.tenant_id, deps.ctx.site_id)
-        target, problem = pick_target(site.allowed_targets if site else (), intent.target)
+        target, problem = pick_target(site.allowed_targets if site else (), intent.target, not_running(deps.ctx))
         if target is None:
             text = _finalise(problem)
             deps.step("reply", text[:200])

@@ -25,6 +25,8 @@ export type Service = {
   state: "running" | "restarting" | "stopped";
   uptimeSeconds: number;
   restarts: number;
+  /** The container's health check, when it has one. */
+  health?: "healthy" | "unhealthy" | "starting" | null;
 };
 
 export type ErrorLogEntry = {

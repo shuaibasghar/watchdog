@@ -14,6 +14,7 @@ import type {
   Confidence,
   Diagnosis,
   ErrorLogEntry,
+  Service,
   Incident,
   IncidentSummary,
   IncidentType,
@@ -64,6 +65,29 @@ export type IncidentRow = {
   opened_at: string;
   resolved_at: string | null;
 };
+
+export type ServiceRow = {
+  name: string;
+  /** container or pm2. */
+  kind: string;
+  /** running, restarting or stopped. */
+  state: string;
+  health: string | null;
+  uptime_seconds: number | null;
+  restarts: number | null;
+};
+
+/** A reported container or process. Anything unexpected is shown as stopped rather than as running. */
+export function mapService(row: ServiceRow): Service {
+  return {
+    name: row.name,
+    kind: row.kind === "pm2" ? "pm2" : "container",
+    state: row.state === "running" || row.state === "restarting" ? row.state : "stopped",
+    uptimeSeconds: row.uptime_seconds ?? 0,
+    restarts: row.restarts ?? 0,
+    health: row.health === "healthy" || row.health === "unhealthy" || row.health === "starting" ? row.health : null,
+  };
+}
 
 export type ErrorLogRow = {
   id: number;
@@ -209,12 +233,12 @@ export function mapSiteDetail(
   challenge: { token: string } | null,
   uptime24h: number | null,
   now: number,
+  services: ServiceRow[] = [],
 ): SiteDetail {
   return {
     ...mapSite(row, status, open, now),
     uptime24h,
-    // The collector does not report containers or PM2 processes yet.
-    services: [],
+    services: services.map(mapService),
     errorLogs: logs.map(mapErrorLog),
     verification: challenge
       ? { recordName: `_watchdog.${row.hostname}`, recordValue: `watchdog-verify=${challenge.token}` }

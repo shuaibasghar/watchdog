@@ -44,13 +44,37 @@ def restart_action_for(cause: str, runtime: str) -> str | None:
     return "restart_pm2_process" if runtime == "pm2" else "restart_container"
 
 
-def pick_target(allowed: tuple[str, ...], named: str | None) -> tuple[str | None, str]:
-    """The target to ask about: the one the owner named, or the only one allowed. Returns (target, problem)."""
+def not_running(ctx: ToolContext) -> tuple[str, ...]:
+    """Names of the reported containers and processes that are not running, from what the collector last reported."""
+    try:
+        rows = (
+            ctx.db.table("site_services")
+            .select("name,state")
+            .eq("site_id", str(ctx.site_id))
+            .eq("tenant_id", str(ctx.tenant_id))
+            .neq("state", "running")
+            .execute()
+            .data
+        )
+    except Exception:
+        log.exception("could not read the services of the site")
+        return ()
+    return tuple(r["name"] for r in rows)
+
+
+def pick_target(allowed: tuple[str, ...], named: str | None, down: tuple[str, ...] = ()) -> tuple[str | None, str]:
+    """The target to ask about. Returns (target, problem).
+
+    The one the owner named; else the only one allowed; else, when several are allowed, the only allowed one that is
+    really not running (from the collector's report, not from the model). Anything else is a question for the owner."""
     if named:
         # Whatever was named goes to the policy check, which refuses a target that is not allowed.
         return named.strip(), ""
     if len(allowed) == 1:
         return allowed[0], ""
+    broken = [name for name in down if name in allowed]
+    if len(allowed) > 1 and len(broken) == 1:
+        return broken[0], ""
     if not allowed:
         return None, "No container or process is on this site's allowed list, so I cannot ask for an action. The owner can add one in Settings."
     return None, f"Several are allowed ({', '.join(allowed)}) and I cannot tell which one to act on. Tell me which one."

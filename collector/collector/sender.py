@@ -7,6 +7,7 @@ from enum import Enum
 import httpx
 
 from collector.metrics import SystemMetrics
+from collector.services import ServiceStatus
 from collector.site_check import SiteCheck
 
 log = logging.getLogger(__name__)
@@ -23,9 +24,14 @@ class Outcome(Enum):
     RETRY = "retry"      # temporary failure; keep the sample and try again
 
 
-def build_payload(collected_at: datetime, metrics: SystemMetrics, check: SiteCheck) -> dict:
-    """Body for POST /ingest. Field names match the API's MetricsIn schema."""
-    return {"collected_at": collected_at.isoformat(), **asdict(metrics), **asdict(check)}
+def build_payload(collected_at: datetime, metrics: SystemMetrics, check: SiteCheck, services: list[ServiceStatus] | None = None) -> dict:
+    """Body for POST /ingest. Field names match the API's MetricsIn schema.
+
+    `services` is left out when the containers could not be read, so the API keeps what it knew."""
+    payload = {"collected_at": collected_at.isoformat(), **asdict(metrics), **asdict(check)}
+    if services is not None:
+        payload["services"] = [asdict(s) for s in services]
+    return payload
 
 
 class Sender:

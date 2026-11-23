@@ -148,3 +148,30 @@ def test_a_command_is_run_once_even_if_the_collector_asks_again(world):
     assert collector_round(client, executor(docker))
     assert not collector_round(client, executor(docker))  # the API has nothing more to give
     assert only_command(db)["status"] == "done"
+
+
+def test_what_the_collector_sends_about_its_services_is_exactly_what_the_api_accepts(monkeypatch):
+    from datetime import datetime, timezone
+
+    from app import ingest as ingest_module
+    from collector.metrics import SystemMetrics
+    from collector.sender import build_payload
+    from collector.services import ServiceStatus
+
+    db = FakeDB()
+    monkeypatch.setattr(ingest_module, "get_supabase", lambda: db)
+    app.dependency_overrides[get_current_site] = lambda: CurrentSite(id=SITE, tenant_id=TENANT)
+    try:
+        services = [ServiceStatus("web", "container", "running", "healthy", 120, 1), ServiceStatus("api", "pm2", "stopped", None, None, 0)]
+        payload = build_payload(
+            datetime.now(timezone.utc), SystemMetrics(cpu_percent=1, cpu_steal_percent=None, cpu_iowait_percent=None, ram_percent=2, disk_percent=3),
+            SiteCheck(is_up=True, http_status=200, response_time_ms=100), services,
+        )
+        assert TestClient(app).post("/ingest", json=payload).status_code == 200
+        # Without the list (Docker could not be read) the request is accepted too, and nothing is forgotten.
+        payload.pop("services")
+        assert TestClient(app).post("/ingest", json={**payload, "collected_at": datetime.now(timezone.utc).isoformat()}).status_code == 200
+    finally:
+        app.dependency_overrides.clear()
+    stored = {r["name"]: r for r in db.rows("site_services")}
+    assert set(stored) == {"web", "api"} and stored["web"]["health"] == "healthy" and stored["api"]["state"] == "stopped" and stored["api"]["kind"] == "pm2"

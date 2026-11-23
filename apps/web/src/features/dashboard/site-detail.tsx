@@ -178,7 +178,8 @@ function VerifiedSite({ site }: { site: SiteDetail }) {
                     <div className="min-w-0">
                       <p className="truncate font-medium">{s.name}</p>
                       <p className="text-xs opacity-60">
-                        Up {formatUptime(s.uptimeSeconds)} · {s.restarts} restart{s.restarts === 1 ? "" : "s"}
+                        {s.state === "running" ? `Up ${formatUptime(s.uptimeSeconds)}` : "Not running"} · {s.restarts} restart{s.restarts === 1 ? "" : "s"}
+                        {s.health ? ` · health ${s.health}` : ""}
                       </p>
                     </div>
                     <Badge tone={s.state === "running" ? "green" : s.state === "restarting" ? "amber" : "red"}>

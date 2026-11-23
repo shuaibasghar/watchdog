@@ -104,9 +104,15 @@ def resolve_collector_offline(db: Any, site_id: UUID) -> None:
         log.info("incident resolved: site=%s type=collector_offline", site_id)
 
 
-def run_rules(db: Any, tenant_id: UUID, site_id: UUID, thresholds: Thresholds = DEFAULT_THRESHOLDS) -> None:
-    """Evaluate the newest samples of a site and update its incidents."""
+def run_rules(db: Any, tenant_id: UUID, site_id: UUID, thresholds: Thresholds = DEFAULT_THRESHOLDS, now: datetime | None = None) -> None:
+    """Evaluate the newest samples and the reported containers of a site, and update its incidents."""
     from app.rules.engine import evaluate
+    from app.rules.services import evaluate_services, merge
 
-    apply_evaluation(db, tenant_id, site_id, evaluate(load_samples(db, site_id), thresholds))
+    services = db.table("site_services").select("name,kind,state,state_since,restarts").eq("site_id", str(site_id)).execute().data
+    evaluation = merge(
+        evaluate(load_samples(db, site_id), thresholds),
+        evaluate_services(services, now or datetime.now(timezone.utc), thresholds),
+    )
+    apply_evaluation(db, tenant_id, site_id, evaluation)
     resolve_collector_offline(db, site_id)

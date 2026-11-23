@@ -1,9 +1,27 @@
 from datetime import datetime, timedelta, timezone
+from typing import Literal
 
-from pydantic import AwareDatetime, BaseModel, Field, field_validator
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator
 
 # A collector clock slightly ahead of ours is normal; far ahead means a broken clock.
 MAX_CLOCK_SKEW = timedelta(minutes=5)
+
+
+MAX_SERVICES = 50
+MAX_UPTIME_SECONDS = 10 * 365 * 86400
+
+
+class ServiceIn(BaseModel):
+    """A container or PM2 process the collector reports. The same name rule as the allowed list, so a name that is
+    reported can also be allowed (and a strange one is refused here instead of being stored)."""
+
+    model_config = ConfigDict(extra="forbid")
+    name: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$")
+    kind: Literal["container", "pm2"]
+    state: Literal["running", "restarting", "stopped"]
+    health: Literal["healthy", "unhealthy", "starting"] | None = None
+    uptime_seconds: int | None = Field(None, ge=0, le=MAX_UPTIME_SECONDS)
+    restarts: int = Field(0, ge=0, le=1_000_000)
 
 
 class MetricsIn(BaseModel):
@@ -20,6 +38,16 @@ class MetricsIn(BaseModel):
     response_time_ms: int | None = Field(None, ge=0)
     http_status: int | None = Field(None, ge=100, le=599)
     is_up: bool | None = None
+    # Left out when the collector could not read Docker or PM2, so the API keeps what it knew. An empty list means
+    # "I looked and found none".
+    services: list[ServiceIn] | None = Field(None, max_length=MAX_SERVICES)
+
+    @field_validator("services")
+    @classmethod
+    def unique_names(cls, services: list[ServiceIn] | None) -> list[ServiceIn] | None:
+        if services is not None and len({s.name for s in services}) != len(services):
+            raise ValueError("a service is listed twice")
+        return services
 
     @field_validator("collected_at")
     @classmethod

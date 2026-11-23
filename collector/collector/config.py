@@ -41,11 +41,22 @@ class Settings(BaseSettings):
     # PM2 has no labels, so the processes an action may touch are listed here, separated by commas.
     pm2_allowlist: str = ""
 
+    # ---- reporting which containers and processes are running (names, state and uptime only)
+    # Docker containers are reported when they carry the label watchdog.monitor=true (or watchdog.allow=true).
+    # Turn this off on a server that has no Docker, so the collector does not try every 30 seconds.
+    services_docker: bool = True
+    # PM2 processes to report. The ones in PM2_ALLOWLIST are always reported as well.
+    pm2_monitor: str = ""
+
     @property
     def pm2_names(self) -> frozenset[str]:
         return frozenset(n.strip() for n in self.pm2_allowlist.split(",") if n.strip())
 
-    @field_validator("pm2_allowlist")
+    @property
+    def pm2_monitored(self) -> frozenset[str]:
+        return self.pm2_names | frozenset(n.strip() for n in self.pm2_monitor.split(",") if n.strip())
+
+    @field_validator("pm2_allowlist", "pm2_monitor")
     @classmethod
     def plain_process_names(cls, value: str) -> str:
         for name in (n.strip() for n in value.split(",") if n.strip()):

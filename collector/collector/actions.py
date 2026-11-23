@@ -40,6 +40,8 @@ SUPPORTED = ("restart_container", "restart_pm2_process")
 # Letters, digits, underscore, dot and dash, starting with a letter or digit: never an option, a path or shell text.
 NAME_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$")
 ALLOW_LABEL = "watchdog.allow"
+# Containers with either label are reported to the dashboard. Only the first lets an action touch them.
+MONITOR_LABELS = ("watchdog.monitor=true", "watchdog.allow=true")
 
 DOCKER_TIMEOUT_SEC = 40.0  # a restart waits up to 10 s for the container to stop
 RESTART_GRACE_SEC = 10
@@ -82,6 +84,9 @@ class ContainerInfo:
     running: bool
     restarting: bool
     health: str | None  # healthy, unhealthy, starting, or None when the image has no health check
+    name: str = ""
+    started_at: str | None = None  # when it last started (ISO text from Docker)
+    restart_count: int = 0
 
 
 def parse_inspect(data: Any) -> ContainerInfo:
@@ -97,6 +102,9 @@ def parse_inspect(data: Any) -> ContainerInfo:
         running=bool(state.get("Running")),
         restarting=bool(state.get("Restarting")),
         health=str(health) if health else None,
+        name=str(item.get("Name") or "").lstrip("/"),
+        started_at=state.get("StartedAt") if isinstance(state.get("StartedAt"), str) else None,
+        restart_count=item.get("RestartCount") if isinstance(item.get("RestartCount"), int) else 0,
     )
 
 
@@ -104,6 +112,8 @@ class ContainerRuntime(Protocol):
     def inspect(self, name: str) -> ContainerInfo | None: ...  # None: there is no such container
 
     def restart(self, name: str) -> None: ...
+
+    def list_monitored(self) -> list[str]: ...  # names of containers labelled watchdog.monitor=true or watchdog.allow=true
 
 
 class DockerApi:
@@ -125,6 +135,17 @@ class DockerApi:
         if not response.is_success:
             raise ActionFailed(f"Docker answered HTTP {response.status_code}.")
         return parse_inspect(response.json())
+
+    def list_monitored(self) -> list[str]:
+        names: list[str] = []
+        for label in MONITOR_LABELS:
+            response = self._client.get("/containers/json", params={"all": "1", "filters": json.dumps({"label": [label]})})
+            if not response.is_success:
+                raise ActionFailed(f"Docker answered HTTP {response.status_code} to the list.")
+            for item in response.json():
+                for raw in (item.get("Names") or [])[:1]:
+                    names.append(str(raw).lstrip("/"))
+        return list(dict.fromkeys(names))
 
     def restart(self, name: str) -> None:
         response = self._client.post(f"/containers/{quote(name, safe='')}/restart", params={"t": RESTART_GRACE_SEC})
@@ -165,6 +186,15 @@ class DockerCli:
         except json.JSONDecodeError as exc:
             raise ActionFailed("docker inspect gave an answer that could not be read.") from exc
 
+    def list_monitored(self) -> list[str]:
+        names: list[str] = []
+        for label in MONITOR_LABELS:
+            code, out = self._run(["docker", "ps", "-a", "--filter", f"label={label}", "--format", "{{.Names}}"], 20)
+            if code != 0:
+                raise ActionFailed(f"docker ps failed: {_short(out)}")
+            names.extend(line.strip() for line in out.splitlines() if line.strip())
+        return list(dict.fromkeys(names))
+
     def restart(self, name: str) -> None:
         code, out = self._run(["docker", "restart", "-t", str(RESTART_GRACE_SEC), name], DOCKER_TIMEOUT_SEC)
         if code != 0:
@@ -189,17 +219,39 @@ def _json_list(out: str) -> list[Any]:
     raise ActionFailed("pm2 gave an answer that could not be read.")
 
 
+@dataclass(frozen=True)
+class Pm2Process:
+    status: str
+    started_ms: float | None = None  # when it started, in milliseconds since 1970 (pm2's pm_uptime)
+    restarts: int = 0
+
+
 class Pm2:
     def __init__(self, runner: Runner = run_program):
         self._run = runner
 
-    def statuses(self) -> dict[str, str]:
-        """Process name to status (online, stopped, errored...)."""
+    def processes(self) -> dict[str, "Pm2Process"]:
+        """Every PM2 process by name: status (online, stopped, errored...), when it started and how often it restarted."""
         code, out = self._run(["pm2", "jlist"], 20)
         if code != 0:
             raise ActionFailed(f"pm2 jlist failed: {_short(out)}")
-        items = _json_list(out)
-        return {str(i.get("name")): str((i.get("pm2_env") or {}).get("status", "unknown")) for i in items if isinstance(i, dict)}
+        found: dict[str, Pm2Process] = {}
+        for item in _json_list(out):
+            if not isinstance(item, dict) or not item.get("name"):
+                continue
+            env = item.get("pm2_env") or {}
+            started = env.get("pm_uptime")
+            restarts = env.get("restart_time")
+            found[str(item["name"])] = Pm2Process(
+                status=str(env.get("status", "unknown")),
+                started_ms=started if isinstance(started, (int, float)) else None,
+                restarts=restarts if isinstance(restarts, int) else 0,
+            )
+        return found
+
+    def statuses(self) -> dict[str, str]:
+        """Process name to status (online, stopped, errored...)."""
+        return {name: p.status for name, p in self.processes().items()}
 
     def restart(self, name: str) -> None:
         code, out = self._run(["pm2", "restart", name], PM2_TIMEOUT_SEC)
