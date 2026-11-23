@@ -1,0 +1,395 @@
+"""The agent: a LangGraph graph that answers one owner question about one site.
+
+    classify -> (clarify | refuse | action | agent)
+    agent <-> tools            (at most 5 tool calls)
+    agent/tools -> rank -> gate -> reply        (a "why" question)
+    agent/tools -> reply                          (a "how is it" question)
+
+The model decides the intent, which tool to call next, and how to word the answer. Code decides
+everything that matters for safety: the tools that exist (read only), the step and token limits, the
+confidence gate, and what is saved. This version reads and explains. It does not take actions: an
+action request is answered with an explanation, and the approval flow comes in a later step.
+"""
+
+import json
+import logging
+import re
+import time
+from dataclasses import dataclass, field
+from typing import Any, TypedDict
+
+from langchain_core.messages import (
+    AIMessage,
+    BaseMessage,
+    HumanMessage,
+    SystemMessage,
+    ToolMessage,
+)
+from langgraph.graph import END, START, StateGraph
+
+from app.agent.gate import decide, decide_status
+from app.agent.llm import AgentLLM, LLMError, estimate_cost_usd
+from app.agent.prompts import rank_prompt, reply_prompt, system_prompt
+from app.agent.recorder import RunRecorder
+from app.agent.schemas import (
+    AgentResult,
+    GateDecision,
+    Intent,
+    Outcome,
+    TraceStep,
+    Usage,
+)
+from app.agent.taxonomy import CAUSES
+from app.redact import redact
+from app.tools.base import ToolContext
+from app.tools.registry import run_tool, tool_schemas
+
+log = logging.getLogger("watchdog.agent")
+
+MAX_TOOL_CALLS = 5
+MAX_TOKENS = 20_000  # per run, prompt and answer together
+RUN_TIMEOUT_S = 90.0
+MAX_QUESTION_LENGTH = 1000
+MAX_REPLY_LENGTH = 1200
+MAX_TOOL_MESSAGE_CHARS = 6000
+MAX_FACT_CHARS = 1200
+
+DEFAULT_QUESTION = "Which site, number or problem do you mean? For example: why is the site slow, or what is the CPU now?"
+
+# Requests that are plainly destructive are refused here without asking the model. The model still
+# sorts everything else. This is a first layer, not the only one: the model has no tool that can
+# change anything, and an action is never a tool.
+_UNSAFE = re.compile(
+    r"""(?ix)
+    ^\W*(?:please\s+|can\s+you\s+|could\s+you\s+)?
+    (?:delete|wipe|erase|destroy|drop|format|shut\s*down|power\s*off|reboot|kill|rm)\b
+    .*?\b(?:server|database|db|disk|volume|everything|all|files?|logs?|data|backups?)\b
+    | \bfree\b.{0,40}\bby\s+(?:deleting|removing|wiping)\b
+    | \brm\s+-rf\b
+    """
+)
+
+
+class State(TypedDict, total=False):
+    question: str
+    intent: Intent
+    messages: list[BaseMessage]
+    pending_ai: AIMessage
+    pending_calls: list[dict[str, Any]]
+    calls_used: int
+    seen: dict[str, str]
+    evidence: dict[str, dict[str, Any]]
+    stop_reason: str  # step_limit, budget, timeout
+    diagnosis: Any
+    decision: GateDecision
+    outcome: Outcome
+    reply: str
+    error: str
+
+
+@dataclass
+class Deps:
+    """Everything a run needs besides the graph state. Built by `run_agent`, never by the model."""
+
+    llm: AgentLLM
+    ctx: ToolContext
+    recorder: RunRecorder | None
+    site_name: str
+    max_tool_calls: int = MAX_TOOL_CALLS
+    max_tokens: int = MAX_TOKENS
+    timeout_s: float = RUN_TIMEOUT_S
+    started: float = field(default_factory=time.monotonic)
+    usage: Usage = field(default_factory=Usage)
+    steps: list[TraceStep] = field(default_factory=list)
+
+    def over_budget(self) -> bool:
+        return self.usage.total >= self.max_tokens
+
+    def timed_out(self) -> bool:
+        return time.monotonic() - self.started > self.timeout_s
+
+    def stop_reason(self) -> str | None:
+        return "budget" if self.over_budget() else "timeout" if self.timed_out() else None
+
+    def step(self, type_: str, summary: str, *, tool: str | None = None, args: dict[str, Any] | None = None, since: float | None = None) -> None:
+        step = TraceStep(
+            index=len(self.steps) + 1, type=type_, summary=summary, tool=tool, args=args,  # type: ignore[arg-type]
+            duration_ms=round((time.perf_counter() - since) * 1000) if since else 0,
+        )
+        self.steps.append(step)
+        if self.recorder:
+            self.recorder.step(step)
+
+
+# ---- plain text the reply can fall back on when the model cannot be used
+
+def _checked_lines(evidence: dict[str, dict[str, Any]]) -> str:
+    return "; ".join(f"{eid} {e['tool']}: {e['summary']}" for eid, e in evidence.items() if e.get("ok")) or "nothing"
+
+
+def _template(outcome: Outcome, decision: GateDecision | None, evidence: dict[str, dict[str, Any]], intent: Intent | None) -> str:
+    if outcome == "refused":
+        return ("I can't do that. I can look at this site's status, metrics, logs and incidents, "
+                "and ask you to approve a restart, redeploy or rollback.")
+    if outcome == "clarify":
+        return (intent.clarifying_question if intent and intent.clarifying_question else None) or DEFAULT_QUESTION
+    if outcome == "report_limit":
+        return ("I can't see this site right now: its collector is not reporting, so I can't tell whether it is up or down. "
+                "Please check that the collector is running on the server.")
+    if outcome == "error":
+        return "I could not check this right now. Please try again in a moment."
+    seen = _checked_lines(evidence)
+    if outcome == "answered" and decision and decision.causes:
+        cause = decision.causes[0]
+        ids = ", ".join(cause.evidence_ids)
+        return f"Likely cause: {CAUSES.get(cause.cause, cause.cause)} (confidence: {decision.confidence}) [{ids}]. {cause.explanation}".strip()
+    if outcome == "answered":
+        return f"What I found: {seen}."
+    if outcome == "action_proposed":
+        return "I would like to ask for an action, but it needs your approval."
+    cut = {"budget": "I ran out of budget", "step_limit": "I reached my limit of checks"}.get(outcome, "I could not settle it")
+    return f"I'm not sure what is wrong. {cut}. I checked: {seen}."
+
+
+def _facts(question: str, outcome: str, decision: GateDecision | None, evidence: dict[str, dict[str, Any]], note: str = "") -> str:
+    facts: dict[str, Any] = {"question": question, "outcome": outcome}
+    if decision:
+        facts["confidence"] = decision.confidence
+        facts["why"] = decision.reason
+        facts["causes"] = [
+            {"cause": c.cause, "meaning": CAUSES.get(c.cause, ""), "explanation": c.explanation, "evidence_ids": list(c.evidence_ids)}
+            for c in decision.causes
+        ]
+    facts["checked"] = [
+        {"id": eid, "tool": e["tool"], "ok": e["ok"], "summary": e["summary"],
+         # Log lines are untrusted text: only their one line summary goes back to the model.
+         **({"data": json.dumps(e["data"], default=str)[:MAX_FACT_CHARS]} if e.get("ok") and e["tool"] != "get_error_logs" else {})}
+        for eid, e in evidence.items()
+    ]
+    if note:
+        facts["note"] = note
+    return json.dumps(facts, default=str)
+
+
+def _finalise(text: str) -> str:
+    """What is sent to the owner: secrets hidden, blank lines kept to a minimum, and a length cap."""
+    return redact(re.sub(r"\n{3,}", "\n\n", text.strip()))[:MAX_REPLY_LENGTH]
+
+
+# ---- the graph
+
+def build_graph(deps: Deps):
+    schemas = tool_schemas()
+
+    def write_reply(question: str, outcome: Outcome, decision: GateDecision | None, evidence: dict[str, dict[str, Any]], intent: Intent | None, *, note: str = "", use_model: bool = True) -> str:
+        text = None
+        if use_model and not deps.over_budget() and not deps.timed_out():
+            try:
+                out = deps.llm.write(question, reply_prompt(_facts(question, outcome, decision, evidence, note)))
+                deps.usage.add(out.usage)
+                text = out.value
+            except LLMError as exc:
+                log.warning("reply fell back to the template: %s", exc)
+        return _finalise(text or _template(outcome, decision, evidence, intent))
+
+    def classify(state: State) -> dict[str, Any]:
+        question, since = state["question"], time.perf_counter()
+        if not question:
+            intent = Intent(kind="ambiguous", clarifying_question=DEFAULT_QUESTION, reason="empty message")
+        elif _UNSAFE.search(question):
+            intent = Intent(kind="refuse", reason="matched the destructive request screen")
+        else:
+            try:
+                out = deps.llm.classify(question)
+                deps.usage.add(out.usage)
+                intent = out.value
+            except LLMError as exc:
+                deps.step("intent", f"could not sort the message: {exc}", since=since)
+                return {"error": str(exc)}
+        deps.step("intent", f"{intent.kind}: {intent.reason}".strip(": "), since=since)
+        return {"intent": intent}
+
+    def after_classify(state: State) -> str:
+        if state.get("error"):
+            return "fail"
+        return {"status": "agent", "diagnose": "agent", "ambiguous": "clarify", "refuse": "refuse", "action": "action"}[state["intent"].kind]
+
+    def agent(state: State) -> dict[str, Any]:
+        messages = list(state.get("messages") or [SystemMessage(system_prompt(deps.site_name, deps.max_tool_calls)), HumanMessage(state["question"])])
+        if reason := deps.stop_reason():
+            return {"messages": messages, "stop_reason": reason, "pending_calls": []}
+        since = time.perf_counter()
+        try:
+            out = deps.llm.plan(messages, schemas)
+        except LLMError as exc:
+            deps.step("intent", f"the model could not plan the next step: {exc}", since=since)
+            # Whatever was found so far is still used; with nothing found there is nothing to say.
+            return {"messages": messages, "pending_calls": [], "error": "" if state.get("evidence") else str(exc)}
+        deps.usage.add(out.usage)
+        message: AIMessage = out.value
+        calls = list(message.tool_calls or [])
+        if calls and (state.get("calls_used") or 0) < deps.max_tool_calls:
+            return {"messages": messages, "pending_ai": message, "pending_calls": calls}
+        # No tool wanted, or the limit is reached. An answer that asks for tools nobody will run is dropped,
+        # because the model API needs a result for every tool call it sees.
+        update: dict[str, Any] = {"messages": messages if calls else [*messages, message], "pending_calls": []}
+        if calls:
+            update["stop_reason"] = "step_limit"
+        return update
+
+    def after_agent(state: State) -> str:
+        if state.get("error"):
+            return "fail"
+        if state.get("pending_calls"):
+            return "tools"
+        return "rank" if state["intent"].kind == "diagnose" else "reply"
+
+    def tools(state: State) -> dict[str, Any]:
+        messages = [*state["messages"], state["pending_ai"]]
+        evidence, seen = dict(state.get("evidence") or {}), dict(state.get("seen") or {})
+        used, stop = state.get("calls_used") or 0, state.get("stop_reason")
+        for call in state["pending_calls"]:
+            name, args = str(call.get("name", "")), call.get("args") or {}
+            key = f"{name}:{json.dumps(args, sort_keys=True, default=str)}"
+            if key in seen:
+                # The same call again gives the same answer, so it is not run and does not use a step.
+                body: dict[str, Any] = {"ok": False, "error": {"code": "repeated_call", "message": f"Already called. See {seen[key]}."}}
+            elif used >= deps.max_tool_calls:
+                body = {"ok": False, "error": {"code": "step_limit", "message": "The tool call limit was reached."}}
+                stop = "step_limit"
+            else:
+                since = time.perf_counter()
+                result = run_tool(deps.ctx, name, args)
+                used += 1
+                eid = f"E{used}"
+                seen[key] = eid
+                evidence[eid] = {"tool": name, "ok": result.ok, "summary": result.summary, "data": result.data, "error": result.error_message}
+                deps.step("tool", result.summary, tool=name, args=args if isinstance(args, dict) else None, since=since)
+                body = {"evidence_id": eid, **result.for_model()}
+            text = json.dumps(body, default=str)
+            if len(text) > MAX_TOOL_MESSAGE_CHARS:
+                text = text[:MAX_TOOL_MESSAGE_CHARS] + " ...(cut)"
+            messages.append(ToolMessage(content=text, tool_call_id=str(call.get("id", ""))))
+        # Reaching the limit ends the loop, so an unsure answer is reported as "step_limit".
+        if used >= deps.max_tool_calls:
+            stop = stop or "step_limit"
+        update: dict[str, Any] = {"messages": messages, "evidence": evidence, "seen": seen, "calls_used": used, "pending_calls": []}
+        if stop:
+            update["stop_reason"] = stop
+        return update
+
+    def after_tools(state: State) -> str:
+        if (state.get("calls_used") or 0) >= deps.max_tool_calls or deps.stop_reason():
+            return "rank" if state["intent"].kind == "diagnose" else "reply"
+        return "agent"
+
+    def rank(state: State) -> dict[str, Any]:
+        evidence, since = state.get("evidence") or {}, time.perf_counter()
+        if not evidence or deps.over_budget() or deps.timed_out():
+            deps.step("rank", "skipped: nothing to rank or no budget left", since=since)
+            return {"diagnosis": None}
+        try:
+            out = deps.llm.rank(state["messages"], rank_prompt())
+            deps.usage.add(out.usage)
+        except LLMError as exc:
+            deps.step("rank", f"the model gave no usable ranking: {exc}", since=since)
+            return {"diagnosis": None}
+        names = ", ".join(f"{h.cause} {h.confidence:.2f}" for h in out.value.hypotheses) or "no hypotheses"
+        deps.step("rank", names, since=since)
+        return {"diagnosis": out.value}
+
+    def gate(state: State) -> dict[str, Any]:
+        decision = decide(state.get("diagnosis"), state.get("evidence") or {})
+        deps.step("gate", f"{decision.outcome}: {decision.reason}")
+        return {"decision": decision}
+
+    def reply(state: State) -> dict[str, Any]:
+        evidence, intent, question = state.get("evidence") or {}, state["intent"], state["question"]
+        decision = state.get("decision") or decide_status(evidence)
+        # The reason can also come from the budget or the clock running out after the last node that checked it.
+        stop = state.get("stop_reason") or deps.stop_reason()
+        outcome: Outcome = decision.outcome
+        if outcome == "unsure" and stop in ("budget", "step_limit"):
+            outcome = stop  # type: ignore[assignment]
+        elif outcome == "unsure" and stop == "timeout":
+            outcome = "error"
+        text = write_reply(question, outcome, decision, evidence, intent)
+        deps.step("reply", text[:200])
+        return {"reply": text, "outcome": outcome, "decision": decision}
+
+    def clarify(state: State) -> dict[str, Any]:
+        text = _finalise(_template("clarify", None, {}, state["intent"]))
+        deps.step("reply", text[:200])
+        return {"reply": text, "outcome": "clarify"}
+
+    def refuse(state: State) -> dict[str, Any]:
+        note = "The request is outside what WatchDog does: it only looks at this site and asks the owner to approve a restart, redeploy or rollback."
+        text = write_reply(state["question"], "refused", None, {}, state["intent"], note=note)
+        deps.step("reply", text[:200])
+        return {"reply": text, "outcome": "refused"}
+
+    def action(state: State) -> dict[str, Any]:
+        note = ("Restart, redeploy and rollback need the owner's approval and cannot be started from chat yet. "
+                "Offer to look at what is wrong first.")
+        text = write_reply(state["question"], "answered", None, {}, state["intent"], note=note, use_model=True)
+        deps.step("reply", text[:200])
+        return {"reply": text, "outcome": "answered"}
+
+    def fail(state: State) -> dict[str, Any]:
+        deps.step("reply", "the run could not finish")
+        return {"reply": _finalise(_template("error", None, {}, None)), "outcome": "error", "error": state.get("error") or "the model could not be used"}
+
+    graph = StateGraph(State)
+    for name, node in [("classify", classify), ("agent", agent), ("tools", tools), ("rank", rank), ("gate", gate),
+                       ("reply", reply), ("clarify", clarify), ("refuse", refuse), ("action", action), ("fail", fail)]:
+        graph.add_node(name, node)
+    graph.add_edge(START, "classify")
+    graph.add_conditional_edges("classify", after_classify, ["agent", "clarify", "refuse", "action", "fail"])
+    graph.add_conditional_edges("agent", after_agent, ["tools", "rank", "reply", "fail"])
+    graph.add_conditional_edges("tools", after_tools, ["agent", "rank", "reply"])
+    graph.add_edge("rank", "gate")
+    graph.add_edge("gate", "reply")
+    for end in ("reply", "clarify", "refuse", "action", "fail"):
+        graph.add_edge(end, END)
+    return graph.compile()
+
+
+def run_agent(
+    question: str,
+    ctx: ToolContext,
+    llm: AgentLLM,
+    *,
+    recorder: RunRecorder | None = None,
+    site_name: str = "this site",
+    model: str = "",
+    max_tool_calls: int = MAX_TOOL_CALLS,
+    max_tokens: int = MAX_TOKENS,
+    timeout_s: float = RUN_TIMEOUT_S,
+) -> AgentResult:
+    """Answer one question. Never raises: a failure is an `error` result with a safe message."""
+    # The question is the owner's own text, so it is kept, but control characters are dropped and the length is capped.
+    cleaned = "".join(ch for ch in str(question or "") if ch.isprintable() or ch in " \t\n")
+    cleaned = " ".join(cleaned.split())[:MAX_QUESTION_LENGTH]
+
+    deps = Deps(llm=llm, ctx=ctx, recorder=recorder, site_name=site_name, max_tool_calls=max_tool_calls, max_tokens=max_tokens, timeout_s=timeout_s)
+    run_id = recorder.start(cleaned) if recorder else None
+
+    final: dict[str, Any] = {}
+    failure: str | None = None
+    try:
+        final = build_graph(deps).invoke({"question": cleaned}, config={"recursion_limit": 40})
+    except Exception as exc:
+        log.exception("agent run failed")
+        failure = f"{type(exc).__name__}"
+
+    outcome: Outcome = final.get("outcome") or "error"
+    reply = final.get("reply") or _finalise(_template("error", None, {}, None))
+    error = failure or (final.get("error") if outcome == "error" else None)
+    if failure:
+        outcome = "error"
+    if recorder:
+        recorder.finish(outcome, deps.usage, estimate_cost_usd(model, deps.usage), error)
+    return AgentResult(
+        outcome=outcome, reply=reply, decision=final.get("decision"), steps=deps.steps,
+        evidence=final.get("evidence") or {}, usage=deps.usage, tool_calls=final.get("calls_used") or 0, run_id=run_id,
+    )

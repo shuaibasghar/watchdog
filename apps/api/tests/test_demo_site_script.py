@@ -2,7 +2,6 @@ from types import SimpleNamespace
 
 from app.security import hash_token
 from scripts import create_demo_site
-
 from tests.fakes import FakeDB
 
 EMAIL = "owner@example.com"

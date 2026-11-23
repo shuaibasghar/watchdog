@@ -1,4 +1,5 @@
 import pytest
+
 from app.redact import looks_like_injection, redact, sanitize_log_line
 
 

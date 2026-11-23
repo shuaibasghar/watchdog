@@ -3,7 +3,6 @@ import shutil
 
 import pytest
 import yaml
-
 from eval import harness
 from eval.faults.simulated import Fault, generate
 from eval.harness import (
