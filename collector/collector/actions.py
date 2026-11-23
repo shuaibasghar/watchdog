@@ -1,0 +1,319 @@
+"""Runs an approved action on this server, and checks that it worked.
+
+This is the last of four places that decide whether an action may run (the model's request, the API's
+policy at request time, at approval and at release, and this one). The collector trusts nothing it is
+sent beyond "an owner approved something": it checks the action name, that no extra parameters came, that
+the target is a plain name, and its OWN allowlist, which only the person who runs the collector can change:
+
+- a Docker container must carry the label `watchdog.allow=true`;
+- a PM2 process must be named in the local `PM2_ALLOWLIST` (PM2 has no labels).
+
+Nothing here goes through a shell. Docker is driven through its HTTP API (ideally a socket proxy) or the
+`docker` program with a fixed argument list, PM2 through `pm2` with a fixed argument list. A name that
+starts with a letter or digit can never be read as an option.
+
+A restart is only reported as a success after it was checked: the container (or process) is running again
+and the site answers. Anything less is reported as a failure with the reason, so the owner is never told
+"done" about a site that is still down.
+"""
+
+import json
+import logging
+import re
+import subprocess
+import time
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from typing import Any, Protocol
+from urllib.parse import quote
+
+import httpx
+
+from collector.site_check import SiteCheck, check_site
+
+log = logging.getLogger(__name__)
+
+# The only names an action can have. Only the first two are implemented in the collector so far.
+ACTIONS = ("restart_container", "restart_pm2_process", "redeploy", "rollback")
+SUPPORTED = ("restart_container", "restart_pm2_process")
+
+# Letters, digits, underscore, dot and dash, starting with a letter or digit: never an option, a path or shell text.
+NAME_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$")
+ALLOW_LABEL = "watchdog.allow"
+
+DOCKER_TIMEOUT_SEC = 40.0  # a restart waits up to 10 s for the container to stop
+RESTART_GRACE_SEC = 10
+PM2_TIMEOUT_SEC = 60
+MAX_ERROR_TEXT = 200
+
+
+@dataclass(frozen=True)
+class Command:
+    id: str
+    action: str
+    target: str
+    params: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class ActionResult:
+    ok: bool
+    output: str = ""
+    error: str | None = None
+
+
+class ActionRefused(Exception):
+    """The collector will not run this, whatever the API said."""
+
+
+class ActionFailed(Exception):
+    """The collector tried, and the server did not do it."""
+
+
+def _short(text: str) -> str:
+    return " ".join(str(text).split())[:MAX_ERROR_TEXT]
+
+
+# ---- Docker
+
+@dataclass(frozen=True)
+class ContainerInfo:
+    labels: dict[str, str]
+    running: bool
+    restarting: bool
+    health: str | None  # healthy, unhealthy, starting, or None when the image has no health check
+
+
+def parse_inspect(data: Any) -> ContainerInfo:
+    """A ContainerInfo from the JSON of `docker inspect` (the same shape from the API and the program)."""
+    item = data[0] if isinstance(data, list) and data else data
+    if not isinstance(item, dict):
+        raise ActionFailed("Docker gave an answer that could not be read.")
+    labels = (item.get("Config") or {}).get("Labels") or {}
+    state = item.get("State") or {}
+    health = (state.get("Health") or {}).get("Status")
+    return ContainerInfo(
+        labels={str(k): str(v) for k, v in labels.items()} if isinstance(labels, dict) else {},
+        running=bool(state.get("Running")),
+        restarting=bool(state.get("Restarting")),
+        health=str(health) if health else None,
+    )
+
+
+class ContainerRuntime(Protocol):
+    def inspect(self, name: str) -> ContainerInfo | None: ...  # None: there is no such container
+
+    def restart(self, name: str) -> None: ...
+
+
+class DockerApi:
+    """Docker's HTTP API: through a socket proxy (DOCKER_URL) or the local socket. A proxy that only allows
+    the calls below is the safe way to give a container access to Docker."""
+
+    def __init__(self, base_url: str = "", socket_path: str = "/var/run/docker.sock", client: httpx.Client | None = None):
+        if client is not None:
+            self._client = client
+        elif base_url:
+            self._client = httpx.Client(base_url=base_url, timeout=DOCKER_TIMEOUT_SEC)
+        else:
+            self._client = httpx.Client(base_url="http://docker", transport=httpx.HTTPTransport(uds=socket_path), timeout=DOCKER_TIMEOUT_SEC)
+
+    def inspect(self, name: str) -> ContainerInfo | None:
+        response = self._client.get(f"/containers/{quote(name, safe='')}/json")
+        if response.status_code == 404:
+            return None
+        if not response.is_success:
+            raise ActionFailed(f"Docker answered HTTP {response.status_code}.")
+        return parse_inspect(response.json())
+
+    def restart(self, name: str) -> None:
+        response = self._client.post(f"/containers/{quote(name, safe='')}/restart", params={"t": RESTART_GRACE_SEC})
+        if response.status_code == 404:
+            raise ActionFailed("There is no such container.")
+        if response.status_code != 204:
+            raise ActionFailed(f"Docker answered HTTP {response.status_code} to the restart.")
+
+
+Runner = Callable[[list[str], float], "tuple[int, str]"]
+
+
+def run_program(args: list[str], timeout: float) -> tuple[int, str]:
+    """Run a program with a fixed argument list. Never through a shell."""
+    try:
+        done = subprocess.run(args, capture_output=True, text=True, timeout=timeout, shell=False, check=False)  # noqa: S603
+    except FileNotFoundError:
+        return 127, f"{args[0]} is not installed or not on the PATH"
+    except subprocess.TimeoutExpired:
+        return 124, f"{args[0]} took longer than {timeout:.0f} s"
+    return done.returncode, done.stdout if done.returncode == 0 else (done.stderr or done.stdout)
+
+
+class DockerCli:
+    """The `docker` program, for a machine where the HTTP API is not set up (a laptop, for example)."""
+
+    def __init__(self, runner: Runner = run_program):
+        self._run = runner
+
+    def inspect(self, name: str) -> ContainerInfo | None:
+        code, out = self._run(["docker", "inspect", name], 20)
+        if code != 0:
+            if "no such" in out.lower():
+                return None
+            raise ActionFailed(f"docker inspect failed: {_short(out)}")
+        try:
+            return parse_inspect(json.loads(out))
+        except json.JSONDecodeError as exc:
+            raise ActionFailed("docker inspect gave an answer that could not be read.") from exc
+
+    def restart(self, name: str) -> None:
+        code, out = self._run(["docker", "restart", "-t", str(RESTART_GRACE_SEC), name], DOCKER_TIMEOUT_SEC)
+        if code != 0:
+            raise ActionFailed(f"docker restart failed: {_short(out)}")
+
+
+# ---- PM2
+
+def _json_list(out: str) -> list[Any]:
+    """The JSON array in pm2's output. pm2 may print notices first, and they look like "[PM2] Spawning PM2 daemon",
+    so each line that starts with "[" is tried until one parses."""
+    starts = [m.start() for m in re.finditer(r"^\[", out, re.MULTILINE)]
+    if not starts:
+        return []
+    for start in starts:
+        try:
+            parsed = json.loads(out[start:])
+        except json.JSONDecodeError:
+            continue
+        if isinstance(parsed, list):
+            return parsed
+    raise ActionFailed("pm2 gave an answer that could not be read.")
+
+
+class Pm2:
+    def __init__(self, runner: Runner = run_program):
+        self._run = runner
+
+    def statuses(self) -> dict[str, str]:
+        """Process name to status (online, stopped, errored...)."""
+        code, out = self._run(["pm2", "jlist"], 20)
+        if code != 0:
+            raise ActionFailed(f"pm2 jlist failed: {_short(out)}")
+        items = _json_list(out)
+        return {str(i.get("name")): str((i.get("pm2_env") or {}).get("status", "unknown")) for i in items if isinstance(i, dict)}
+
+    def restart(self, name: str) -> None:
+        code, out = self._run(["pm2", "restart", name], PM2_TIMEOUT_SEC)
+        if code != 0:
+            raise ActionFailed(f"pm2 restart failed: {_short(out)}")
+
+
+# ---- the executor
+
+class Executor:
+    def __init__(
+        self,
+        *,
+        containers: ContainerRuntime,
+        pm2: Pm2,
+        pm2_allowlist: set[str] | frozenset[str],
+        site_url: str,
+        verify_sec: float = 60,
+        site_check: Callable[[str], SiteCheck] = check_site,
+        clock: Callable[[], float] = time.monotonic,
+        sleep: Callable[[float], None] = time.sleep,
+    ):
+        self._containers, self._pm2, self._pm2_allowlist = containers, pm2, pm2_allowlist
+        self._site_url, self._verify_sec = site_url, verify_sec
+        self._site_check, self._clock, self._sleep = site_check, clock, sleep
+
+    def run(self, command: Command) -> ActionResult:
+        """Check, run and verify one command. Never raises: every outcome is an ActionResult."""
+        try:
+            self._validate(command)
+            if command.action == "restart_container":
+                return self._restart_container(command.target)
+            return self._restart_pm2(command.target)
+        except ActionRefused as exc:
+            log.warning("refused %s %s: %s", command.action, command.target, exc)
+            return ActionResult(False, error=f"Refused by the collector: {exc}")
+        except (ActionFailed, httpx.HTTPError) as exc:
+            log.warning("failed %s %s: %s", command.action, command.target, exc)
+            text = _short(exc) if isinstance(exc, ActionFailed) else f"Could not reach Docker ({type(exc).__name__})."
+            return ActionResult(False, error=text)
+        except Exception:
+            log.exception("unexpected error running %s %s", command.action, command.target)
+            return ActionResult(False, error="The collector hit an unexpected error. Nothing more was done.")
+
+    # ---- checks
+
+    def _validate(self, command: Command) -> None:
+        if command.action not in ACTIONS:
+            raise ActionRefused("that action is not on the allowed list")
+        if command.params:
+            raise ActionRefused("actions take no extra parameters")
+        if not isinstance(command.target, str) or not NAME_PATTERN.fullmatch(command.target):
+            raise ActionRefused("the target is not a plain container or process name")
+        if command.action not in SUPPORTED:
+            raise ActionRefused(f"{command.action} is not supported by this collector yet")
+
+    # ---- verification
+
+    def _verify(self, deadline: float, ready: Callable[[], bool], what: str) -> float:
+        """Wait until `ready()` is true, up to the deadline. Returns how many seconds it took."""
+        started = self._clock()
+        while not ready():
+            if self._clock() >= deadline:
+                raise ActionFailed(f"{what} within {self._verify_sec:.0f} s.")
+            self._sleep(1)
+        return self._clock() - started
+
+    def _site_answers(self, deadline: float) -> SiteCheck:
+        """Wait for the site to answer. Returns the answering check."""
+        last: list[SiteCheck] = []
+
+        def up() -> bool:
+            check = self._site_check(self._site_url)
+            last.append(check)
+            return bool(check.is_up)
+
+        try:
+            self._verify(deadline, up, "The site did not answer")
+        except ActionFailed as exc:
+            raise ActionFailed("Restarted and running, but the site is still not answering after " f"{self._verify_sec:.0f} s.") from exc
+        return last[-1]
+
+    # ---- the two actions
+
+    def _restart_container(self, name: str) -> ActionResult:
+        info = self._containers.inspect(name)
+        if info is None:
+            raise ActionFailed(f"There is no container named {name}.")
+        # The label is the owner's own opt-in on this server, whatever the dashboard says.
+        if info.labels.get(ALLOW_LABEL) != "true":
+            raise ActionRefused(f"the container {name} does not carry the label {ALLOW_LABEL}=true")
+
+        self._containers.restart(name)
+        deadline = self._clock() + self._verify_sec
+
+        def running() -> bool:
+            now = self._containers.inspect(name)
+            return bool(now and now.running and not now.restarting and now.health in (None, "healthy"))
+
+        took = self._verify(deadline, running, f"The container {name} did not come back up")
+        return self._finish(f"Restarted container {name}; running again after {took:.0f} s", deadline)
+
+    def _restart_pm2(self, name: str) -> ActionResult:
+        if name not in self._pm2_allowlist:
+            raise ActionRefused(f"the process {name} is not on this collector's PM2_ALLOWLIST")
+        if name not in self._pm2.statuses():
+            raise ActionFailed(f"There is no PM2 process named {name}.")
+
+        self._pm2.restart(name)
+        deadline = self._clock() + self._verify_sec
+        took = self._verify(deadline, lambda: self._pm2.statuses().get(name) == "online", f"The process {name} did not come back online")
+        return self._finish(f"Restarted PM2 process {name}; online again after {took:.0f} s", deadline)
+
+    def _finish(self, done: str, deadline: float) -> ActionResult:
+        check = self._site_answers(deadline)
+        reply = f"HTTP {check.http_status}" + (f" in {check.response_time_ms} ms" if check.response_time_ms is not None else "")
+        return ActionResult(True, output=f"{done}; the site answered with {reply}.")

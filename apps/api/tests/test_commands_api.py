@@ -1,12 +1,12 @@
 import uuid
 
 import pytest
-from fastapi.testclient import TestClient
-
 from app import commands_api
 from app.config import get_settings
 from app.deps import CurrentSite, CurrentUser, get_current_site, get_current_user
 from app.main import app
+from fastapi.testclient import TestClient
+
 from tests.fakes import FakeDB
 
 TENANT, OTHER_TENANT, USER = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()

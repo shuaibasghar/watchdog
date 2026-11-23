@@ -1,9 +1,9 @@
 import pytest
-from pydantic import ValidationError
-
 from app.agent.gate import decide, decide_status
 from app.agent.schemas import Diagnosis, Hypothesis, Intent
 from app.agent.taxonomy import CAUSES
+from pydantic import ValidationError
+
 from tests.fake_llm import diagnosis
 
 

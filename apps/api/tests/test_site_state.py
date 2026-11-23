@@ -1,7 +1,6 @@
 from datetime import datetime, timedelta, timezone
 
 import pytest
-
 from app.site_state import collector_age_seconds, derive_site_state
 
 NOW = datetime(2026, 11, 5, 12, 0, tzinfo=timezone.utc)

@@ -1,4 +1,5 @@
 import logging
+import os
 import signal
 import sys
 import threading
@@ -7,6 +8,8 @@ from datetime import datetime, timezone
 
 from pydantic import ValidationError
 
+from collector.actions import DockerApi, DockerCli, Executor, Pm2
+from collector.commands import CommandApi, run_poller
 from collector.config import Settings, get_settings
 from collector.metrics import collect_system_metrics, prime
 from collector.sender import Sender, build_payload
@@ -28,6 +31,18 @@ def collect_and_send(settings: Settings, sender: Sender) -> None:
         "up=%s status=%s response=%s cpu=%s%% ram=%s%% disk=%s%% waiting=%d",
         check.is_up, check.http_status, response,
         metrics.cpu_percent, metrics.ram_percent, metrics.disk_percent, sender.buffered,
+    )
+
+
+def build_executor(settings: Settings) -> Executor:
+    """The Docker connection is the HTTP address if one is set, else the local socket, else the docker program."""
+    if settings.docker_url or os.path.exists(settings.docker_socket):
+        containers = DockerApi(settings.docker_url, settings.docker_socket)
+    else:
+        containers = DockerCli()
+    return Executor(
+        containers=containers, pm2=Pm2(), pm2_allowlist=settings.pm2_names,
+        site_url=settings.site_url, verify_sec=settings.action_verify_sec,
     )
 
 
@@ -53,6 +68,15 @@ def run() -> int:
     sender = Sender(settings.api_url, settings.collector_token)
     interval = settings.collect_interval_sec
 
+    # Approved actions are handled in their own thread: a restart can take a minute, and the samples must keep
+    # coming, because they are what shows whether it worked.
+    commands = CommandApi(settings.api_url, settings.collector_token)
+    poller = threading.Thread(
+        target=run_poller, args=(commands, build_executor(settings)), name="commands", daemon=True,
+        kwargs={"allow_actions": settings.allow_actions, "interval_sec": settings.command_poll_sec, "stop": stop},
+    )
+    poller.start()
+
     prime()
     stop.wait(1)  # let the CPU counters cover a moment before the first reading
 
@@ -72,6 +96,8 @@ def run() -> int:
             next_run += interval
         stop.wait(next_run - now)
 
+    poller.join(timeout=5)
+    commands.close()
     sender.close()
     log.info("stopped")
     return 0

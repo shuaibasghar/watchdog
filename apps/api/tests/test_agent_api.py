@@ -3,14 +3,14 @@ import uuid
 from datetime import datetime, timedelta, timezone
 
 import pytest
-from fastapi.testclient import TestClient
-
 from app import agent_api
 from app.agent.limits import Quota, check_quota
 from app.agent.llm import LLMError
 from app.config import get_settings
 from app.deps import CurrentUser, get_current_user
 from app.main import app
+from fastapi.testclient import TestClient
+
 from tests.fake_llm import ScriptedLLM, diagnosis, final, tool_call
 from tests.fakes import FakeDB
 

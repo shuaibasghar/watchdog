@@ -1,3 +1,4 @@
+import re
 from functools import lru_cache
 from pathlib import Path
 
@@ -27,10 +28,37 @@ class Settings(BaseSettings):
     # point this at it, otherwise "/" is the container's own filesystem.
     disk_path: str = "/"
 
-    @field_validator("api_url", "site_url")
+    # ---- actions (restart a container or a PM2 process after the owner approved it)
+    # Off by default: a collector only runs actions when the person who runs it has chosen so.
+    allow_actions: bool = False
+    # Seconds between asking the API for an approved action.
+    command_poll_sec: float = Field(5, ge=1, le=300)
+    # How long to wait, after a restart, for the container or process and then the site to be back.
+    action_verify_sec: float = Field(60, ge=5, le=600)
+    # Docker: an HTTP address (a docker-socket-proxy, ideally), else the local socket, else the `docker` program.
+    docker_url: str = ""
+    docker_socket: str = "/var/run/docker.sock"
+    # PM2 has no labels, so the processes an action may touch are listed here, separated by commas.
+    pm2_allowlist: str = ""
+
+    @property
+    def pm2_names(self) -> frozenset[str]:
+        return frozenset(n.strip() for n in self.pm2_allowlist.split(",") if n.strip())
+
+    @field_validator("pm2_allowlist")
+    @classmethod
+    def plain_process_names(cls, value: str) -> str:
+        for name in (n.strip() for n in value.split(",") if n.strip()):
+            if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,62}", name):
+                raise ValueError(f"{name!r} is not a plain process name (letters, digits, _ . -)")
+        return value
+
+    @field_validator("api_url", "site_url", "docker_url")
     @classmethod
     def clean_url(cls, value: str) -> str:
         # Only web URLs: rejects file://, ftp:// and the like before anything is requested.
+        if value == "":
+            return value  # docker_url may be left empty
         if not value.startswith(("http://", "https://")):
             raise ValueError("must start with http:// or https://")
         return value.rstrip("/")

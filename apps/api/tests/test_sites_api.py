@@ -2,13 +2,13 @@ import uuid
 from datetime import datetime, timedelta, timezone
 
 import pytest
-from fastapi.testclient import TestClient
-
 from app import sites as sites_module
 from app.deps import CurrentUser, get_current_user
 from app.dns_verify import DnsResult
 from app.main import app
 from app.security import hash_token
+from fastapi.testclient import TestClient
+
 from tests.fakes import FakeDB
 
 TENANT, OTHER_TENANT, USER = str(uuid.uuid4()), str(uuid.uuid4()), uuid.uuid4()

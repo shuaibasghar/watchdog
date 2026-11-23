@@ -1,8 +1,6 @@
 from types import SimpleNamespace
 
 import pytest
-from langchain_core.messages import AIMessage, HumanMessage
-
 from app.agent.llm import (
     LLMError,
     LLMNotConfigured,
@@ -11,6 +9,7 @@ from app.agent.llm import (
     usage_of,
 )
 from app.agent.schemas import Diagnosis, Intent, Usage
+from langchain_core.messages import AIMessage, HumanMessage
 
 
 class Runnable:
