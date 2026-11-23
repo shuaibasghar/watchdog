@@ -34,6 +34,8 @@ class RunRecorder:
                         "incident_id": str(self.incident_id) if self.incident_id else None,
                         "channel": self.channel,
                         "input": question[:MAX_INPUT_LENGTH],
+                        "status": "running",
+                        "started_at": datetime.now(timezone.utc).isoformat(),
                     }
                 )
                 .execute()

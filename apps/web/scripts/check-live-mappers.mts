@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import {
   deriveSiteStatus,
   describeEvidence,
+  mapAgentAnswer,
   mapDiagnosis,
   mapErrorLog,
   mapIncident,
@@ -173,6 +174,45 @@ check("verify: already verified has no token and says so", () => {
   assert.throws(() => tokenFromVerify({ verified: true }), /already verified/);
   assert.throws(() => tokenFromVerify({ verified: true, collector_token: "" }), /already verified/);
 });
+
+// ---- the agent's answer
+const AT = "2026-11-05T12:00:00.000Z";
+const ask = (over = {}) => ({
+  outcome: "answered", reply: "The app crashed [E1].", confidence: "high",
+  steps: [
+    { index: 1, type: "intent", summary: "diagnose: asks why", tool: null, duration_ms: 3 },
+    { index: 2, type: "tool", summary: "Acme: down", tool: "get_status", duration_ms: 20 },
+    { index: 3, type: "rank", summary: "container_crash 0.90", tool: null, duration_ms: 400 },
+    { index: 4, type: "gate", summary: "answered: backed by 2 pieces of evidence", tool: null, duration_ms: 0 },
+    { index: 5, type: "reply", summary: "The app crashed", tool: null, duration_ms: 300 },
+  ], ...over,
+});
+check("agent answer: reply, outcome and confidence carry over", () => {
+  const mapped = mapAgentAnswer(ask(), AT);
+  assert.deepEqual([mapped.answer, mapped.outcome, mapped.confidence], ["The app crashed [E1].", "answered", "high"]);
+});
+check("agent answer: the reply step is left out and the others are labelled for a person", () => {
+  const trace = mapAgentAnswer(ask(), AT).trace;
+  assert.deepEqual(trace.map((t) => t.kind), ["decision", "tool", "decision", "decision"]);
+  assert.deepEqual(trace.map((t) => t.title), ["Understood the question", "Checked the site status", "Ranked the possible causes", "Checked how sure it is"]);
+  assert.equal(trace[1].detail, "Acme: down");
+  assert.ok(trace.every((t) => t.at === AT));
+});
+check("agent answer: an unknown tool shows its own name", () =>
+  assert.equal(mapAgentAnswer(ask({ steps: [{ index: 1, type: "tool", summary: "x", tool: "get_new_thing", duration_ms: 0 }] }), AT).trace[0].title, "get_new_thing"));
+check("agent answer: unsure has no confidence", () => {
+  const mapped = mapAgentAnswer(ask({ outcome: "unsure", confidence: null }), AT);
+  assert.deepEqual([mapped.outcome, mapped.confidence], ["unsure", null]);
+});
+check("agent answer: an unexpected outcome or confidence word is not trusted", () => {
+  const mapped = mapAgentAnswer(ask({ outcome: "pwned", confidence: "certain" }), AT);
+  assert.deepEqual([mapped.outcome, mapped.confidence], ["error", null]);
+});
+check("agent answer: every outcome the API can send is understood", () => {
+  for (const outcome of ["answered", "unsure", "refused", "clarify", "report_limit", "action_proposed", "step_limit", "budget", "error"])
+    assert.equal(mapAgentAnswer(ask({ outcome }), AT).outcome, outcome);
+});
+check("agent answer: no steps is fine", () => assert.deepEqual(mapAgentAnswer(ask({ steps: [] }), AT).trace, []));
 
 console.log(failures === 0 ? "\nall passed" : `\n${failures} FAILED`);
 process.exit(failures === 0 ? 0 : 1);

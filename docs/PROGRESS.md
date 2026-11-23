@@ -31,6 +31,7 @@ Last updated: 5 Nov 2026.
 - [x] Rule engine v2 (fixes the gaps the harness showed): **`error_spike`** (at least 4 of the last 10 checks failed and the run alternates, so a flaky site is told apart from an outage that just ended; a site whose last checks all failed stays `site_down`) and a **trend rule for memory and disk** (a clean upward line over 12 checks, already high, and the 95% target reachable within 20 minutes for memory or 6 hours for disk; the over-the-limit rule wins; an incident is not closed in the middle of a climb). B2 development run: all 24 detected runs now have the exact type, memory leak found in 410 s (was 1160 s), disk 330 s (was 720 s), 5xx spike 150 s, still no false alarms or flapping on normal traffic; only redundant API polling is still missed. 21 new rule tests (130 API tests in total) and mutation checks (turning off the alternation, the r squared check or the floor each makes a test fail)
 - [x] Agent foundation, step 1 (**read tools, policy, redaction**; no LLM yet): four read tools (`get_status`, `get_metrics`, `get_error_logs`, `get_incidents`) with typed arguments, a registry that never raises (`run_tool`) and function-calling schemas; tools take no site or tenant id (the code supplies both, every query filters by both, and an attempt to pass one is refused); log text is redacted, cleaned, capped, marked untrusted and checked for injected instructions (`app/redact.py`); the site state logic is mirrored in Python (`app/site_state.py`, same as the dashboard); the **action policy** (`app/policy/`): allowlist of four actions, site verified and actions switched on, runtime match, plain target name on the site's allowed list, no parameters, no duplicates, cooldown and a daily limit, answer no by default. 161 new tests (291 API tests in total). Mutation checks: removing the target allowlist, the target format check, the actions-off check, the line cap, or any one of the three tenant filters each makes a test fail (one tenant filter was not caught at first, so a test was added). Not built yet: the agent graph (needs the LLM), the collector's own redaction, container and PM2 status, commands endpoints
 - [x] Agent graph (LangGraph, **read-only**): classify, clarify, refuse, tool loop (max 5 calls), rank top-2 causes from a fixed list, a **confidence gate in code** (evidence ids must be real, the model's own confidence is not trusted, a silent collector is reported as a limit, "unsure" is a normal answer), token budget and clock, a plain fallback reply when the model cannot be used, runs and steps saved with tokens and cost (migration `0022`), and `scripts/ask_agent.py` to try it on your own site with your `OPENAI_API_KEY`. 82 new tests with a scripted model (373 API tests in total); 9 mutation checks (evidence not validated, silent-collector override, confidence floor, the evidence rule for "high", the tool cap, the repeat guard, the budget, log text passed to the writer, the destructive-request screen) each make a test fail, and the tests found two real bugs while writing them (the step limit and the budget were not reported as outcomes). **The real model has not been called in any test**: run `ask_agent` once with your key before relying on it. Not built yet: actions, approval, the web chat endpoint, WhatsApp, the B1 and B3 runners
+- [x] Web chat endpoint (`POST /agent/ask`, `app/agent_api.py`): login required; the site must be the user's own and verified (404 for anything else, 409 when the site is unclear); runs the agent and returns the reply, outcome, confidence, causes with evidence ids, trace steps, evidence summaries (never the raw tool data) and tokens with an approximate cost; a failed model is a normal answer with outcome `error`, a missing key is a 503; **per-account limits** (6 questions a minute, 2 at a time, 200,000 tokens a day, 429 with `Retry-After`); the chat widget in live mode uses it and labels answers that are not a plain answer. 26 API tests and 7 web checks; 8 mutation checks (site lookup not limited to the account, pending sites allowed, limits skipped, each limit off by one, stuck runs counted forever, per-minute count not limited to the account, raw tool data sent to the browser) each make a test fail. Not yet tried: the real model through this endpoint in a browser
 - [x] `apps/api/scripts/create_user.py`: creates a confirmed user directly (password asked without echo; `--tenant-name` also creates a tenant they own). Run from `apps/api` with `python -m scripts.create_user --email ...`. Only its input checks were run; creating a real user was not tried
 - [x] Site ownership (multi-tenant): migration `0017` (site `hostname`, `status`, verification fields, `domain_verifications`), `app/hostnames.py` (rejects URLs, ports, IPs, localhost, internal and reserved names, wildcards), `app/dns_verify.py` (TXT lookup, handles split strings, missing records, DNS failures), `app/sites.py` (`POST /sites`, `/challenge`, `/verify`), `get_current_user` (Supabase login), `/ingest` accepts only active sites. Logic tested with a fake database and fake DNS (61 checks) plus one real lookup. Not yet tested with a real login or a real DNS record
 - [x] Migrations applied to the linked Supabase project with `supabase db reset --linked`: `0001` tenants, `0002` sites, `0003` tenant_members (+ RLS helper), `0004` metrics, `0005` site_status (Realtime), `0006` metrics retention (pg_cron, 14 days), `0007` error_logs, `0008` incidents, `0009` agent_runs, `0010` agent_steps, `0011` commands, `0012` audit_log, `0013` api_policies, `0014` wa_messages
@@ -47,15 +48,15 @@ Last updated: 5 Nov 2026.
 - [ ] [Must] Collector: PM2 process status (`pm2 jlist`), runtime and proxy detection per site
 - [ ] [Must] Add `restart_pm2_process` to the policy allowlist and the collector executor
 - [ ] [Should] SSL and domain expiry checks
-- [ ] [Must] Local Docker Compose (demo site, Caddy, collector, api)
+- [~] [Must] Local Docker Compose (the demo site is there; Caddy, collector and api are not)
 - [ ] [Must] Dashboard, built in small sections (reads from Supabase via RLS, writes through the API; charts poll every 15 to 30 s, up/down status live via Realtime on `site_status`):
   - [x] W1 Foundation: app shell, API client, Supabase client, env
   - [ ] W2 Sign up page (login and onboarding are done; users are created with the script until then)
-  - [~] W3 Add site, show the TXT record with copy buttons, verify, show the collector token once (screen done with dummy data; real endpoints `POST /sites`, `/challenge`, `/verify` already exist in the API, so this one can be connected first)
-  - [~] W4 Sites list and site overview: up/down badge, last seen, CPU/RAM/disk, response time (dummy data)
-  - [~] W5 Metrics charts (Recharts) with a time range (dummy data)
-  - [~] W6 Incidents list and detail (real incidents are readable in live mode; the diagnosis and trace come with the agent)
-  - [~] W7 Chat widget with trace (screen done with dummy data; backend after the agent)
+  - [x] W3 Add site, show the TXT record with copy buttons, verify, show the collector token once (real API in live mode; real DNS check not tried yet)
+  - [x] W4 Sites list and site overview: state badge, last seen, CPU/RAM/disk, response time (real data in live mode; SSL and domain expiry are empty until the checkers exist)
+  - [x] W5 Metrics charts (Recharts) with a time range (real data in live mode; no request-rate chart yet)
+  - [x] W6 Incidents list and detail (real incidents in live mode; the diagnosis and trace need the agent to be connected to incidents)
+  - [x] W7 Chat widget with trace (live mode calls `POST /agent/ask`; the label under an answer shows Not sure, Cannot see the site, Stopped early and so on; never tried with the real model)
   - [~] W8 Approvals, commands and audit log (dummy data)
   - [~] W9 Settings: token rotation, phone verification, actions opt-in (screen done with dummy data except phone verification)
 
@@ -65,15 +66,15 @@ Last updated: 5 Nov 2026.
 - [ ] [Should] Alert template message (submit for approval early)
 
 ### Phase 3: Read-only agent
-- [ ] [Must] Rule-based incident detection with dedupe and cooldown
-- [ ] [Must] LangGraph graph: intent, tool loop (max 5 steps), top-2 causes, confidence gate, "unsure"
-- [ ] [Must] Read tools (status, metrics, error logs, containers, SSL/domain, deploys, API usage)
-- [ ] [Must] Step/token caps and timeouts enforced in code
-- [ ] [Must] Replies in English, Urdu and Roman Urdu
-- [ ] [Must] Web chat with trace panel (SSE)
+- [x] [Must] Rule-based incident detection with dedupe (rules for down, slow, CPU, memory, disk, error spike, silent collector, and a trend rule; no separate cooldown yet, the open/close gap does that job)
+- [x] [Must] LangGraph graph: intent, tool loop (max 5 steps), top-2 causes, confidence gate, "unsure" (read-only; tested with a scripted model, **not yet with the real model**)
+- [~] [Must] Read tools: status, metrics, error logs and incidents are done; containers, SSL/domain, deploys and API usage wait for collector data
+- [x] [Must] Step/token caps and timeouts enforced in code
+- [~] [Must] Replies in English, Urdu and Roman Urdu (the prompts ask for the owner's language; never tried with the real model)
+- [~] [Must] Web chat with trace panel: the endpoint and the panel are done; the trace arrives with the answer, not streamed (SSE)
 
 ### Phase 4: Approval-gated actions
-- [ ] [Must] Allowlist policy in backend and collector
+- [~] [Must] Allowlist policy: the backend policy check is done and tested; the collector's own check is not built
 - [ ] [Must] `interrupt()` approval flow with WhatsApp buttons and timeout
 - [ ] [Must] `commands` poller and restart executor in collector
 - [ ] [Must] Result verification before reporting success
@@ -89,21 +90,21 @@ Last updated: 5 Nov 2026.
 - [x] Collector token issued only after verification, shown once, stored hashed
 - [ ] [Must] Collector token rotation (a lost token cannot be shown again)
 - [ ] [Must] Owner phone verification by WhatsApp code
-- [ ] [Must] Per-tenant limits (sites, verification attempts, API calls, LLM tokens, WhatsApp messages)
+- [~] [Must] Per-tenant limits: sites (5), verification attempts, and now agent questions per minute, runs at a time and tokens per day; API calls and WhatsApp messages are not limited yet
 - [ ] [Must] SSRF guard for server-side fetches of user hostnames
-- [ ] [Must] RLS write rules and tenant isolation tests
-- [ ] [Must] Actions opt-in per site setting (off by default)
+- [~] [Must] RLS write rules and tenant isolation tests (every agent tool and the policy filter by tenant and are tested for it; RLS itself is not tested against a real database)
+- [~] [Must] Actions opt-in per site setting (off by default): the policy reads it and only a literal true counts; there is no endpoint to change it yet
 - [x] Admin-created sites (the demo seed) skip verification and are marked `verification_method = admin`
 - [x] Create a tenant and membership on first login (onboarding)
-- [ ] [Must] Web UI for sign up and the add-site flow (sections W2 and W3 above)
+- [~] [Must] Web UI for sign up and the add-site flow (add-site is done; sign up is not)
 - [x] CORS on the API for the web origin (`WEB_ORIGIN`, default http://localhost:3000)
 - [ ] [Must] End-to-end test with a real Supabase login and a real DNS record
 
 ### Phase 5: Evaluation
-- [ ] [Must] Fault-injection scripts
-- [ ] [Must] Baselines B1, B2, B3 and ablations
-- [ ] [Must] 12 cases x 3 runs, frozen before running
-- [ ] [Must] Token, cost and CPU steal logging
+- [~] [Must] Fault-injection scripts: simulated faults are done (`eval/`); injecting real faults into the demo site is not
+- [~] [Must] Baselines: B2 (rules only) is done; B1 (one model call on raw logs), B3 (the agent on the cases) and the ablations are not
+- [~] [Must] 12 cases x 3 runs, frozen before running (21 cases written and runnable; **not frozen yet**)
+- [~] [Must] Token, cost and CPU steal logging (tokens and approximate cost are saved per run; CPU steal is collected but not logged per experiment)
 
 ### Phase 6: Deployment
 - [ ] [Must] Contabo VPS hardening and deploy
@@ -113,7 +114,7 @@ Last updated: 5 Nov 2026.
 ### Phase 7: Optional
 - [ ] [Should] API usage analysis (redundant polling)
 - [ ] [Should] Onboarding auto-detection
-- [ ] [Should] Dashboard audit log view
+- [x] [Should] Dashboard audit log view (screen done; nothing writes real entries until approvals and actions exist)
 
 ### Phase 8: Paper
 - [ ] Manuscript draft

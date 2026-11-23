@@ -167,9 +167,24 @@ export type AuditEntry = {
   detail: string;
 };
 
+export type AgentOutcome =
+  | "answered"
+  | "unsure"
+  | "refused"
+  | "clarify"
+  | "report_limit"
+  | "action_proposed"
+  | "step_limit"
+  | "budget"
+  | "error";
+
 export type ChatAnswer = {
   answer: string;
   trace: TraceStep[];
+  /** How the run ended. Absent for the demo chat. */
+  outcome?: AgentOutcome;
+  /** How sure the agent is, only when it named a cause. */
+  confidence?: "high" | "medium" | null;
 };
 
 /** Shown once, when a site is verified or its token is rotated. */

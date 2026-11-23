@@ -4,11 +4,39 @@ import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { buttonClass } from "@/components/ui/card";
 import { useToast } from "@/components/ui/toast";
-import type { TraceStep } from "@/types/dashboard";
+import { Badge } from "@/components/ui/status-badge";
+import type { AgentOutcome, TraceStep } from "@/types/dashboard";
 import { useAskAgent, useSite } from "./hooks";
 import { TraceList } from "./trace-list";
 
-type Message = { id: number; role: "user" | "agent"; text: string; trace?: TraceStep[] };
+type Message = {
+  id: number;
+  role: "user" | "agent";
+  text: string;
+  trace?: TraceStep[];
+  outcome?: AgentOutcome;
+  confidence?: "high" | "medium" | null;
+};
+
+/** A small label under an answer when the agent did not simply answer. "Not sure" is a normal, honest result. */
+function AnswerLabel({ outcome, confidence }: { outcome?: AgentOutcome; confidence?: "high" | "medium" | null }) {
+  if (outcome === "answered" && confidence) return <Badge tone={confidence === "high" ? "green" : "amber"}>Confidence: {confidence}</Badge>;
+  switch (outcome) {
+    case "unsure":
+      return <Badge tone="gray">Not sure</Badge>;
+    case "report_limit":
+      return <Badge tone="amber">Cannot see the site</Badge>;
+    case "refused":
+      return <Badge tone="gray">Not something I do</Badge>;
+    case "budget":
+    case "step_limit":
+      return <Badge tone="amber">Stopped early</Badge>;
+    case "error":
+      return <Badge tone="red">Could not check</Badge>;
+    default:
+      return null;
+  }
+}
 
 const GENERAL_SUGGESTIONS = ["Is any of my sites down?", "Errors in the last hour", "How are CPU, memory and disk?"];
 
@@ -55,7 +83,10 @@ export function ChatWidget() {
     setText("");
     ask.mutate({ question: clean, siteId: siteName ? (siteId ?? undefined) : undefined }, {
       onSuccess: (reply) => {
-        setMessages((current) => [...current, { id: nextId.current++, role: "agent", text: reply.answer, trace: reply.trace }]);
+        setMessages((current) => [
+          ...current,
+          { id: nextId.current++, role: "agent", text: reply.answer, trace: reply.trace, outcome: reply.outcome, confidence: reply.confidence },
+        ]);
       },
       onError: (error) => toast.error(error.message),
     });
@@ -113,6 +144,9 @@ export function ChatWidget() {
             ) : (
               <div key={m.id} className="max-w-[92%] rounded-2xl border border-foreground/20 px-4 py-2 text-sm">
                 <p>{m.text}</p>
+                <div className="mt-2 empty:hidden">
+                  <AnswerLabel outcome={m.outcome} confidence={m.confidence} />
+                </div>
                 {m.trace && m.trace.some((t) => t.kind === "tool") && (
                   <p className="mt-2 text-xs opacity-70">
                     <span className="font-medium">Tools used:</span>{" "}

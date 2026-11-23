@@ -3,14 +3,14 @@ import uuid
 from datetime import datetime, timedelta, timezone
 
 import pytest
-from langchain_core.messages import ToolMessage
-
 from app.agent import graph as graph_module
 from app.agent.graph import run_agent
 from app.agent.llm import LLMError
 from app.agent.recorder import RunRecorder
 from app.agent.schemas import Intent
 from app.tools.base import ToolContext
+from langchain_core.messages import ToolMessage
+
 from tests.fake_llm import ScriptedLLM, diagnosis, final, tool_call, tool_calls
 from tests.fakes import FakeDB
 

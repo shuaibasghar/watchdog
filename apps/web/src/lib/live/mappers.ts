@@ -5,6 +5,8 @@
  * database (see `scripts/check-live-mappers.mts`, run with `npm run check:live`).
  */
 import type {
+  AgentOutcome,
+  ChatAnswer,
   Confidence,
   Diagnosis,
   ErrorLogEntry,
@@ -213,6 +215,56 @@ export function mapSiteDetail(
     verification: challenge
       ? { recordName: `_watchdog.${row.hostname}`, recordValue: `watchdog-verify=${challenge.token}` }
       : null,
+  };
+}
+
+// ---- the agent's answer
+
+/** What `POST /agent/ask` answers (the parts the chat uses). */
+export type AskResponse = {
+  outcome: string;
+  reply: string;
+  confidence: string | null;
+  steps: { index: number; type: string; summary: string; tool: string | null; duration_ms: number }[];
+};
+
+const TOOL_TITLES: Record<string, string> = {
+  get_status: "Checked the site status",
+  get_metrics: "Read the metrics",
+  get_error_logs: "Read the error logs",
+  get_incidents: "Read the incidents",
+};
+
+const OUTCOMES: AgentOutcome[] = ["answered", "unsure", "refused", "clarify", "report_limit", "action_proposed", "step_limit", "budget", "error"];
+
+/** Turn the API answer into what the chat shows. The "reply" step is skipped: it is the answer itself. */
+export function mapAgentAnswer(response: AskResponse, at: string): ChatAnswer {
+  const trace: TraceStep[] = [];
+  for (const step of response.steps) {
+    if (step.type === "reply") continue;
+    const kind: TraceStep["kind"] = step.type === "tool" ? "tool" : step.type === "approval" ? "approval" : "decision";
+    const title =
+      step.type === "tool"
+        ? (step.tool && TOOL_TITLES[step.tool]) || step.tool || "Used a tool"
+        : step.type === "intent"
+          ? "Understood the question"
+          : step.type === "rank"
+            ? "Ranked the possible causes"
+            : step.type === "gate"
+              ? "Checked how sure it is"
+              : step.type === "policy"
+                ? "Checked the action rules"
+                : step.type === "verify"
+                  ? "Checked the result"
+                  : "Step";
+    trace.push({ id: `step-${step.index}`, at, kind, title, detail: step.summary });
+  }
+  const outcome = OUTCOMES.includes(response.outcome as AgentOutcome) ? (response.outcome as AgentOutcome) : "error";
+  return {
+    answer: response.reply,
+    trace,
+    outcome,
+    confidence: response.confidence === "high" || response.confidence === "medium" ? response.confidence : null,
   };
 }
 

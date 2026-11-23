@@ -23,6 +23,7 @@ import type {
   SiteDetail,
 } from "@/types/dashboard";
 import {
+  mapAgentAnswer,
   mapIncident,
   mapSeries,
   mapSite,
@@ -32,6 +33,7 @@ import {
   type ErrorLogRow,
   type IncidentRow,
   type SeriesRow,
+  type AskResponse,
   type SiteRow,
   type StatusRow,
   type VerifyAnswer,
@@ -172,11 +174,15 @@ export async function listAudit(): Promise<AuditEntry[]> {
   return [];
 }
 
-export async function askAgent(): Promise<ChatAnswer> {
-  return {
-    answer: "The assistant is not connected yet. It will answer questions about your sites once the agent is built.",
-    trace: [],
-  };
+// ---- the agent
+
+/** Ask the agent about a site (the only active site when none is given). The key and the model stay on the server. */
+export async function askAgent(question: string, siteId?: string): Promise<ChatAnswer> {
+  const response = await apiFetch<AskResponse>("/agent/ask", {
+    method: "POST",
+    body: { question, ...(siteId ? { site_id: siteId } : {}) },
+  });
+  return mapAgentAnswer(response, new Date().toISOString());
 }
 
 const notConnected = (what: string) => async (): Promise<never> => {

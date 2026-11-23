@@ -4,6 +4,7 @@ from contextlib import asynccontextmanager, suppress
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.agent_api import router as agent_router
 from app.config import get_settings
 from app.db.client import get_supabase
 from app.ingest import router as ingest_router
@@ -37,6 +38,7 @@ app.add_middleware(
 app.include_router(ingest_router)
 app.include_router(sites_router)
 app.include_router(onboarding_router)
+app.include_router(agent_router)
 
 
 @app.get("/health")

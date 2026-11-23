@@ -2,7 +2,6 @@ import uuid
 from datetime import datetime, timedelta, timezone
 
 import pytest
-
 from app.policy.check import (
     ACTIONS,
     ActionRequest,
@@ -17,6 +16,7 @@ from app.policy.store import (
     load_site_context,
     site_context_from_row,
 )
+
 from tests.fakes import FakeDB
 
 NOW = datetime(2026, 11, 5, 12, 0, tzinfo=timezone.utc)
