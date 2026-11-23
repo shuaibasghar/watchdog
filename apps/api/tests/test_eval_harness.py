@@ -50,7 +50,7 @@ def raw():
         (lambda d: d["cases"][0].pop("fault"), "needs a fault window"),
         (lambda d: d["cases"][0].update(fault={"start_s": 5000, "end_s": 6000}), "inside the run"),
         (lambda d: d["cases"][0].update(fault={"start_s": 1200, "end_s": 1000}), "after it starts"),
-        (lambda d: d["cases"][0].pop("scenario"), "scenario or a prompt"),
+        (lambda d: (d["cases"][0].pop("scenario"), d["cases"][0].pop("prompt")), "scenario or a prompt"),
         (lambda d: d.update(seeds=[1]), "seed"),
         (lambda d: d.update(cases=[]), "no cases"),
     ],
@@ -150,9 +150,9 @@ def test_every_case_runs_with_every_seed_and_gives_the_same_answer_twice():
 def test_the_baseline_summary_adds_up():
     per_case = harness.run_rule_baseline(CASES, SETTINGS)
     summary = harness.overall(per_case)
-    assert summary["fault_cases"] == 9 and summary["fault_runs"] == 27
+    assert summary["fault_cases"] == 10 and summary["fault_runs"] == 30
     assert summary["missed_cases"] == ["F09"] and summary["normal_cases_with_false_alarms"] == []
-    assert summary["detected_runs"] == 24 and summary["exact_type_runs"] == 24
+    assert summary["detected_runs"] == 27 and summary["exact_type_runs"] == 27
 
 
 # ---- scoring rules (hand made events)

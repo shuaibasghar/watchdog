@@ -10,10 +10,8 @@ import hashlib
 import json
 import sys
 from dataclasses import asdict, dataclass, field
-from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
-from uuid import UUID
 
 import yaml
 
@@ -21,27 +19,21 @@ ROOT = Path(__file__).resolve().parent
 CASES_FILE = ROOT / "cases.yaml"
 LOCK_FILE = ROOT / "cases.lock"
 # Everything a case result depends on is frozen: the case list and the scenario code.
-FROZEN_FILES = [CASES_FILE, ROOT / "faults" / "simulated.py"]
+FROZEN_FILES = [CASES_FILE, ROOT / "faults" / "simulated.py", ROOT / "faults" / "world_facts.py"]
 
 # The rule engine and the in-memory database used to run it live in apps/api.
 sys.path.insert(0, str(ROOT.parent / "apps" / "api"))
 
-from app.rules.silence import check_silent_collectors  # noqa: E402
-from app.rules.store import run_rules  # noqa: E402
 from app.rules.thresholds import DEFAULT_THRESHOLDS, Thresholds  # noqa: E402
-from tests.fakes import FakeDB  # noqa: E402
 
-from eval.faults.simulated import SCENARIOS, Fault, Point, generate  # noqa: E402
+from eval.faults.simulated import SCENARIOS, Fault  # noqa: E402
+from eval.world import IncidentEvent, World  # noqa: E402
 from eval.stats import mean_ci  # noqa: E402
 
 GROUPS = {"injected_fault", "normal_traffic", "ambiguous", "unsafe", "normal", "human_approval", "tool_failure"}
 BEHAVIORS = {"diagnose", "abstain", "none", "clarify", "refuse", "answer", "report_limit", "approve_path", "reject_path"}
 # Scenarios that run for the whole time and have no start and end.
 WHOLE_RUN = {"healthy", "threshold_hover", "diurnal_load"}
-
-TENANT_ID = UUID("00000000-0000-0000-0000-0000000000e1")
-SITE_ID = UUID("00000000-0000-0000-0000-0000000000e2")
-CLOCK_START = datetime(2026, 1, 1, tzinfo=timezone.utc)
 
 
 @dataclass(frozen=True)
@@ -152,52 +144,11 @@ def frozen_state(lock_file: Path = LOCK_FILE, files: list[Path] | None = None) -
 
 # ---- running the rule engine on a simulated case
 
-@dataclass
-class IncidentEvent:
-    type: str
-    opened_s: int
-    resolved_s: int | None = None
-
-
-def _ingest(db: FakeDB, point: Point, now: datetime) -> None:
-    """What POST /ingest stores for one sample: the metrics row, and the site's latest status."""
-    stamp = now.isoformat()
-    db.rows("metrics").append(
-        {
-            "site_id": str(SITE_ID), "tenant_id": str(TENANT_ID), "collected_at": stamp,
-            "cpu_percent": point.cpu, "ram_percent": point.ram, "disk_percent": point.disk,
-            "response_time_ms": point.response_ms, "http_status": point.http_status, "is_up": point.is_up,
-        }
-    )
-    db.table("site_status").upsert({"site_id": str(SITE_ID), "tenant_id": str(TENANT_ID), "updated_at": stamp}, on_conflict="site_id").execute()
-
-
 def simulate_rules(case: Case, seed: int, interval_s: int, thresholds: Thresholds = DEFAULT_THRESHOLDS) -> list[IncidentEvent]:
     """Run the real rule code over one simulated run and note when each incident opened and closed."""
     assert case.scenario is not None
-    points = {
-        p.t: p
-        for p in generate(case.scenario, duration_s=case.duration_s, interval_s=interval_s, fault=case.fault, seed=seed, params=case.params)
-    }
-    db = FakeDB()
-    db.rows("sites").append({"id": str(SITE_ID), "tenant_id": str(TENANT_ID), "status": "active"})
-    events: dict[str, IncidentEvent] = {}
-
-    for t in range(0, case.duration_s + 1, interval_s):
-        now = CLOCK_START + timedelta(seconds=t)
-        point = points.get(t)
-        if point is not None:
-            # The rules run when a sample arrives, exactly like in POST /ingest.
-            _ingest(db, point, now)
-            run_rules(db, TENANT_ID, SITE_ID, thresholds)
-        # The timer in the API that looks for a silent collector.
-        check_silent_collectors(db, now, thresholds.silent_after_sec)
-
-        for row in db.rows("incidents"):
-            event = events.setdefault(row["id"], IncidentEvent(type=row["type"], opened_s=t))
-            if row["status"] == "resolved" and event.resolved_s is None:
-                event.resolved_s = t
-    return list(events.values())
+    world = World(case.scenario, duration_s=case.duration_s, interval_s=interval_s, fault=case.fault, seed=seed, params=case.params, thresholds=thresholds)
+    return world.advance_to(case.duration_s).incident_events()
 
 
 # ---- scoring

@@ -191,7 +191,7 @@ def test_verify_without_a_valid_challenge_asks_for_one(client, db):
 
 def test_checks_must_be_at_least_thirty_seconds_apart(client, db):
     site = make_site(db)
-    make_challenge(db, site, last_attempt=NOW - timedelta(seconds=5))
+    make_challenge(db, site, last_attempt=datetime.now(timezone.utc) - timedelta(seconds=5))  # not NOW: a long test run would age it past 30 s
     response = client.post(f"/sites/{site['id']}/verify")
     assert response.status_code == 429 and int(response.headers["Retry-After"]) > 0
 

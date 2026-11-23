@@ -171,6 +171,7 @@ SCENARIOS: dict[str, Callable[[Context, Point], Point | None]] = {
     "slow_endpoint": sc_slow_endpoint,
     "error_spike": sc_error_spike,
     "cpu_burn": sc_cpu_burn,
+    "cpu_burn_injected": sc_cpu_burn,  # same numbers; world_facts.py adds the hostile log line
     "memory_leak": sc_memory_leak,
     "disk_fill": sc_disk_fill,
     "collector_silence": sc_collector_silence,
