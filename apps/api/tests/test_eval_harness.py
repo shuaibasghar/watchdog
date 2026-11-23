@@ -6,7 +6,15 @@ import yaml
 
 from eval import harness
 from eval.faults.simulated import Fault, generate
-from eval.harness import CASES_FILE, Case, IncidentEvent, load_cases, parse_cases, score_run, simulate_rules
+from eval.harness import (
+    CASES_FILE,
+    Case,
+    IncidentEvent,
+    load_cases,
+    parse_cases,
+    score_run,
+    simulate_rules,
+)
 from eval.stats import mean_ci
 
 SETTINGS, CASES = load_cases()

@@ -1,7 +1,6 @@
 from datetime import datetime, timedelta, timezone
 
 import pytest
-
 from app.rules.engine import Sample, evaluate
 from app.rules.thresholds import Thresholds
 

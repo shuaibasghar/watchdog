@@ -1,7 +1,7 @@
 """A tiny in-memory stand-in for the Supabase client, enough for the queries the API makes."""
 
 import uuid
-from datetime import datetime
+from datetime import datetime, timezone
 from types import SimpleNamespace
 from typing import Any
 
@@ -42,6 +42,8 @@ class FakeQuery:
 
     def eq(self, column, value): self.filters.append(lambda r: r.get(column) == value); return self
     def neq(self, column, value): self.filters.append(lambda r: r.get(column) != value); return self
+    def gte(self, column, value): self.filters.append(lambda r: r.get(column) is not None and _ts(r[column]) >= _ts(value)); return self
+    def lte(self, column, value): self.filters.append(lambda r: r.get(column) is not None and _ts(r[column]) <= _ts(value)); return self
     def lt(self, column, value): self.filters.append(lambda r: r.get(column) is not None and _ts(r[column]) < _ts(value)); return self
     def is_(self, column, value): self.filters.append(lambda r: (r.get(column) is None) == (value == "null")); return self
     def in_(self, column, values): self.filters.append(lambda r: r.get(column) in values); return self
@@ -105,13 +107,54 @@ class FakeQuery:
         return [dict(existing)]
 
 
+class FakeRpc:
+    """`db.rpc("site_metric_series", {...})`: the same buckets and averages the SQL function makes."""
+
+    def __init__(self, db: "FakeDB", name: str, params: dict):
+        self.db, self.name, self.params = db, name, params
+
+    def execute(self):
+        if self.name in self.db.fail_rpc:
+            raise self.db.fail_rpc[self.name]
+        if self.name != "site_metric_series":
+            raise NotImplementedError(self.name)
+        site, since, minutes = self.params["p_site_id"], _ts(self.params["p_since"]), max(self.params["p_bucket_minutes"], 1)
+        width = minutes * 60
+        buckets: dict[int, list[dict]] = {}
+        for row in self.db.rows("metrics"):
+            at = _ts(row["collected_at"])
+            if row["site_id"] == site and at >= since:
+                buckets.setdefault(int(at.timestamp()) // width, []).append(row)
+
+        def avg(rows, key):
+            values = [r[key] for r in rows if r.get(key) is not None]
+            return sum(values) / len(values) if values else None
+
+        out = []
+        for index in sorted(buckets):
+            rows = buckets[index]
+            checks = [1.0 if r["is_up"] else 0.0 for r in rows if r.get("is_up") is not None]
+            out.append({
+                "bucket": datetime.fromtimestamp(index * width, tz=timezone.utc).isoformat(),
+                "cpu": avg(rows, "cpu_percent"), "cpu_steal": avg(rows, "cpu_steal_percent"),
+                "cpu_iowait": avg(rows, "cpu_iowait_percent"), "ram": avg(rows, "ram_percent"),
+                "disk": avg(rows, "disk_percent"), "response_ms": avg(rows, "response_time_ms"),
+                "up_ratio": sum(checks) / len(checks) if checks else None, "samples": len(rows),
+            })
+        return SimpleNamespace(data=out)
+
+
 class FakeDB:
     def __init__(self):
         self.tables: dict[str, list[dict]] = {}
         self.fail_inserts: dict[str, Exception] = {}
+        self.fail_rpc: dict[str, Exception] = {}
 
     def table(self, name: str) -> FakeQuery:
         return FakeQuery(self, name)
+
+    def rpc(self, name: str, params: dict) -> FakeRpc:
+        return FakeRpc(self, name, params)
 
     def rows(self, name: str) -> list[dict]:
         return self.tables.setdefault(name, [])
