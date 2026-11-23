@@ -5,6 +5,9 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.agent_api import router as agent_router
+from app.commands_api import collector_router as collector_commands_router
+from app.commands_api import router as commands_router
+from app.commands_api import sweep_loop
 from app.config import get_settings
 from app.db.client import get_supabase
 from app.ingest import router as ingest_router
@@ -16,9 +19,9 @@ from app.sites import router as sites_router
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     """Start the timer that looks for silent collectors, and stop it on shutdown."""
-    task = asyncio.create_task(silence_loop()) if get_settings().supabase_url else None
+    timers = [asyncio.create_task(silence_loop()), asyncio.create_task(sweep_loop())] if get_settings().supabase_url else []
     yield
-    if task:
+    for task in timers:
         task.cancel()
         with suppress(asyncio.CancelledError):
             await task
@@ -39,6 +42,8 @@ app.include_router(ingest_router)
 app.include_router(sites_router)
 app.include_router(onboarding_router)
 app.include_router(agent_router)
+app.include_router(commands_router)
+app.include_router(collector_commands_router)
 
 
 @app.get("/health")

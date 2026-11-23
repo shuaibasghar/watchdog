@@ -45,12 +45,14 @@ def load_site_context(db: Any, tenant_id: UUID, site_id: UUID) -> SiteContext | 
     return site_context_from_row(rows[0]) if rows else None
 
 
-def load_past_commands(db: Any, tenant_id: UUID, site_id: UUID, now: datetime) -> list[PastCommand]:
-    """Commands of the site from the last 24 hours, with the time each one last changed."""
+def load_past_commands(db: Any, tenant_id: UUID, site_id: UUID, now: datetime, exclude_id: str | None = None) -> list[PastCommand]:
+    """Commands of the site from the last 24 hours, with the time each one last changed.
+
+    `exclude_id` leaves one out: a command being approved must not count as a duplicate of itself."""
     since = (now - timedelta(hours=24)).isoformat()
     rows = (
         db.table("commands")
-        .select("action,target,status,requested_at,approved_at,finished_at")
+        .select("id,action,target,status,requested_at,approved_at,finished_at")
         .eq("tenant_id", str(tenant_id))
         .eq("site_id", str(site_id))
         .gte("requested_at", since)
@@ -59,6 +61,8 @@ def load_past_commands(db: Any, tenant_id: UUID, site_id: UUID, now: datetime) -
     )
     commands = []
     for row in rows:
+        if exclude_id is not None and row.get("id") == exclude_id:
+            continue
         stamps = [parse_timestamp(row[k]) for k in ("finished_at", "approved_at", "requested_at") if row.get(k)]
         commands.append(PastCommand(action=row["action"], target=row["target"], status=row["status"], at=max(stamps)))
     return commands
@@ -71,10 +75,11 @@ def check_for_site(
     request: ActionRequest,
     now: datetime | None = None,
     limits: Limits = Limits(),
+    exclude_command_id: str | None = None,
 ) -> PolicyDecision:
     """Load the site and its recent commands, then run the check."""
     now = now or datetime.now(timezone.utc)
     site = load_site_context(db, tenant_id, site_id)
     if site is None:
         return PolicyDecision(False, "site_not_found", "That site does not exist in this account.")
-    return check_action(request, site, load_past_commands(db, tenant_id, site_id, now), now, limits)
+    return check_action(request, site, load_past_commands(db, tenant_id, site_id, now, exclude_command_id), now, limits)

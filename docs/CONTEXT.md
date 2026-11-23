@@ -205,6 +205,22 @@ Decided 5 Nov 2026: WatchDog is multi-tenant from v1. Any user can sign up and a
 6. Collector polls the API for approved commands (`GET /commands/next`), runs the allowlisted function, and reports the result back to the API, which writes it to `commands`.
 7. Agent checks the result (and re-checks health) before telling the owner it worked.
 
+### Action requests: the lifecycle (built: `apps/api/app/commands_core.py`, `commands_api.py`)
+```
+pending --approve--> approved --collector picks it up--> running --result--> done | failed
+   |                    |                                   |
+   +--reject--> rejected  +--not picked up in 10 min--> expired  +--no result in 5 min--> failed
+   +--no answer in 15 min--> expired
+```
+- The model can only create a `pending` command (through the policy check). An owner approves or rejects; the collector picks up an approved one and reports back; a timer (every 30 s) closes what is stuck.
+- **The policy runs three times:** when the request is made, when it is approved, and when the collector asks for work (the owner may switch actions off, or change the allowed list, in between). The collector's own allowlist is a fourth check (not built yet).
+- **Every state change is a conditional update** ("only if it is still pending"), so two people approving at once, or an approval racing the expiry timer, cannot both win. The database adds two partial unique indexes: one active command per site, action and target, and one approved or running command per site (migration `0023`).
+- **Endpoints:** with a login: `POST /commands` (the owner asks with a button), `POST /commands/{id}/approve`, `POST /commands/{id}/reject`. With the site token: `GET /commands/next` (returns only `{id, action, target, params}`, never free text; the command becomes `running`), `POST /commands/{id}/result` (`done` or `failed`, with output or error that is redacted and cut to 2000 characters; repeating the same result is fine, contradicting it is a 409).
+- **HTTP status of a refusal:** 404 unknown or another account's site or command, 403 the policy says no, 409 already decided or expired or a duplicate or another action running, 429 cooldown or daily limit.
+- **Audit log** (`audit_log`, written by the API with the service role, details redacted, a failure to write is logged and never blocks the action): `proposed` or `requested`, `approved`, `rejected`, `refused`, `started`, `succeeded`, `failed`, `expired`, with the actor (`agent`, `owner:<user id>`, `collector`, `system`).
+- **Roles:** `tenant_members.role` only allows `owner` in v1, so every member of an account can approve. The viewer role on the dashboard is a demo switch until the table allows it.
+- **Not built yet:** the agent proposing actions (the graph), the dashboard buttons and approval cards on real data, the collector executor and its own allowlist, verification after an action, approval over WhatsApp.
+
 ### Why a pull model for actions
 The collector connects outbound only, so the VPS needs no open inbound port for control. Backend never SSHes into the client. The collector holds only its per-site token, never a Supabase key: the service role key bypasses RLS, so a leak from a client VPS would expose every tenant. Because the API derives `site_id` and `tenant_id` from the token hash, a collector cannot spoof another tenant.
 

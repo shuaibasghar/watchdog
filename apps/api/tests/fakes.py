@@ -18,6 +18,9 @@ def _ts(value: Any) -> Any:
     return value
 
 
+ACTIVE_COMMAND = ("pending", "approved", "running")
+
+
 class FakeQuery:
     def __init__(self, db: "FakeDB", table: str):
         self.db, self.table = db, table
@@ -77,6 +80,11 @@ class FakeQuery:
         return SimpleNamespace(data=[dict(r) for r in matched], count=len(matched) if self.want_count else None)
 
     def _check_update(self, rows, matched):
+        # commands_one_in_flight_per_site_key: one approved or running command per site.
+        if self.table == "commands" and self.payload.get("status") in ("approved", "running"):
+            for row in matched:
+                if any(o is not row and o["site_id"] == row["site_id"] and o["status"] in ("approved", "running") for o in rows):
+                    raise APIError({"code": "23505", "message": "commands_one_in_flight_per_site_key"})
         # The partial unique index: only one site can hold a hostname as active.
         if self.table == "sites" and self.payload.get("status") == "active":
             for row in matched:
@@ -87,6 +95,10 @@ class FakeQuery:
         if self.table in self.db.fail_inserts:
             raise self.db.fail_inserts[self.table]
         row = {"id": str(uuid.uuid4()), "status": "open" if self.table == "incidents" else None, **payload}
+        if self.table == "commands" and row.get("status") in ACTIVE_COMMAND:
+            # commands_one_active_per_target_key
+            if any(r["site_id"] == row["site_id"] and r["action"] == row["action"] and r["target"] == row["target"] and r["status"] in ACTIVE_COMMAND for r in rows):
+                raise APIError({"code": "23505", "message": "commands_one_active_per_target_key"})
         if self.table == "sites" and any(r["tenant_id"] == row["tenant_id"] and r["hostname"] == row["hostname"] for r in rows):
             raise APIError({"code": "23505", "message": "sites_tenant_id_hostname_key"})
         if self.table == "incidents" and row["status"] != "resolved":
