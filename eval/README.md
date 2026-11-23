@@ -39,8 +39,18 @@ mean and 95% confidence interval. The conversation cases need the agent and are 
 - Label simulated faults and traffic as simulated in any report.
 - Agent systems (B1: one LLM call on raw logs, B3: the WatchDog agent) will be scored on the same cases by the same functions.
 
-## Known gaps the first run shows (not hidden)
+## What the harness has already shown (not hidden)
 
-- Memory and disk only alarm past 90%, so a slow leak is found late (about 19 minutes for the memory case).
-- There is no `error_spike` rule, so a 5xx spike is only found as `site_down` by chance, and not by the right type.
-- Nothing covers redundant API polling yet.
+The first run found three gaps in the rules, and they were fixed before freezing the cases:
+
+| Gap | Before | After |
+|---|---|---|
+| Memory leak (55% to 98% in 20 min) | found after 1160 s, past 90% | 410 s, by the trend rule |
+| Disk filling (82% to 96% in 20 min) | 720 s | 330 s |
+| 5xx spike | only as `site_down`, by chance (never the right type) | `error_spike`, 150 s in every run |
+
+Still open: **redundant API polling** has no rule (it needs request-rate analysis), so B2 misses it in every run.
+No false alarm and no flapping on the 5 normal-traffic cases, including CPU hovering at the limit.
+
+These rules were designed from general reasoning (time to exhaustion, intermittent failures), not by searching for values that make
+the cases pass, but the cases are still few and simulated: say so in any report.

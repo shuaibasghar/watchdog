@@ -16,7 +16,6 @@ from dataclasses import asdict
 from datetime import datetime, timezone
 
 from eval.harness import (
-    CASES_FILE,
     DEFAULT_THRESHOLDS,
     ROOT,
     fingerprint,

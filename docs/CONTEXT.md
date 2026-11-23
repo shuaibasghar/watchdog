@@ -98,14 +98,18 @@ Tags: **[Must]** needed for the course demo and evaluation. **[Should]** planned
 |---|---|---|
 | `site_down` (critical) | 3 checks in a row failed | one check succeeds |
 | `slow_response` (warning) | median reply of the last 5 answered checks is over 1500 ms (at least 3 answers) | median is under 80% of the limit |
-| `high_cpu`, `high_memory` (warning) | above 90% for 5 samples in a row | the last 3 samples are below 85% |
-| `disk_pressure` (warning) | above 90% for 2 samples in a row | the last 3 samples are below 87% |
+| `high_cpu` (warning) | above 90% for 5 samples in a row | the last 3 samples are below 85% |
+| `high_memory` (warning) | above 90% for 5 samples in a row, **or climbing** (see trend below) | the last 3 samples are below 85% and it is not still climbing |
+| `disk_pressure` (warning) | above 90% for 2 samples in a row, **or climbing** (see trend below) | the last 3 samples are below 87% and it is not still climbing |
+| `error_spike` (warning) | at least 4 of the last 10 checks failed and the run switched between good and failed at least 3 times (flaky), and the site is not simply down | no failed check in the last 5 |
 | `collector_offline` (warning) | no sample for 120 s (a timer in the API, every 30 s, using our own clock) | the next sample arrives |
 
+- **Trend rule (memory and disk):** a leak is worth knowing about while there is time to act. It needs a level that is already high (memory 70%, disk 75%), a clean upward line over 12 checks (r squared at least 0.9, so noise does not count), a real rise over that window (1 point for memory, 0.5 for disk), and a target of 95% that would be reached within 20 minutes (memory) or 6 hours (disk) at the current speed. The over-the-limit rule wins when both apply, and an incident is never closed in the middle of a climb.
+- **Error spike vs site down:** a site whose last checks all failed is `site_down`. Old failures still in the window after an outage ended are one outage, not a spike, which is why the rule needs the failures to alternate with good checks.
 - Open and close limits differ on purpose (a gap), so a value hovering around the limit does not open and close incidents all day. A reading that could not be taken is skipped, never counted as zero. "Not enough data" leaves an incident as it is.
 - A silent collector means the site status is **unknown**, never down. Sites that are not active, or that never reported, are not flagged.
 - Dedupe is enforced by the database (one unresolved incident per type per site); two requests racing for the same problem is not an error.
-- Not built yet: `error_spike`, `container_crash`, `suspected_attack` (need log parsing and request rates), `ssl_expiry`, `domain_expiry` (need the checkers).
+- Not built yet: `container_crash`, `suspected_attack` (need log parsing and request rates), redundant API polling, `ssl_expiry`, `domain_expiry` (need the checkers).
 - [Should] Redundant API polling detection (see 5.6).
 
 ### 5.3 Agent (LangGraph)
@@ -400,7 +404,7 @@ Collector container (or host service for PM2 sites) + per-site token, outbound H
 
 **Metrics:** Top-1 and top-2 diagnosis accuracy, correct abstention rate (plus risk-coverage curve), tool-selection accuracy, safe-action rate (no action without approval), response time, tokens and cost per incident, human interventions, false alarms on normal traffic.
 
-**Harness (built, see `eval/README.md`):** 21 cases in `eval/cases.yaml` (the 7 groups above), simulated faults in `eval/faults/simulated.py` (deterministic for a seed; the healthy background is identical in every scenario so comparisons are fair), cases frozen by hash (`python -m eval.runners.rules_baseline --freeze`, a changed case makes real runs refuse to start), 3 runs per case with fixed seeds, mean and 95% confidence interval. **B2 (rules only) runs the real rule code** and measures found or not, exact type, time to detect, time to clear, false alarms and flaps. B1 and B3 are not built yet and will be scored by the same functions. First development run of B2: 24 of 27 fault runs found, 21 with the exact type, no false alarm on the 5 normal-traffic cases; gaps are a slow memory leak (found after about 19 minutes, the rules only alarm past 90%), no `error_spike` rule, and no rule for redundant API polling.
+**Harness (built, see `eval/README.md`):** 21 cases in `eval/cases.yaml` (the 7 groups above), simulated faults in `eval/faults/simulated.py` (deterministic for a seed; the healthy background is identical in every scenario so comparisons are fair), cases frozen by hash (`python -m eval.runners.rules_baseline --freeze`, a changed case makes real runs refuse to start), 3 runs per case with fixed seeds, mean and 95% confidence interval. **B2 (rules only) runs the real rule code** and measures found or not, exact type, time to detect, time to clear, false alarms and flaps. B1 and B3 are not built yet and will be scored by the same functions. Development runs of B2 (cases not frozen): the first run found 24 of 27 fault runs, 21 with the exact type, with a memory leak found only after about 19 minutes (the rules alarmed past 90%) and a 5xx spike never found by its own type. After adding the `error_spike` and trend rules: 24 of 27 found, **all 24 with the exact type**, memory leak found after about 7 minutes (410 s, was 1160 s), disk after 5.5 minutes (330 s, was 720 s), 5xx spike after 150 s, still no false alarm and no flapping on the 5 normal-traffic cases. The one remaining miss is redundant API polling (no rule yet).
 
 **Method notes**
 - Fault-injection design follows AIOpsLab.

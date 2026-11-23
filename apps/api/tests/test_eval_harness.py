@@ -108,8 +108,8 @@ def test_slow_cpu_memory_and_disk_faults_are_found_with_their_own_type():
     for case_id in ("F03", "F05", "F06", "F07"):
         score = run(case_id)
         assert score.exact, case_id
-    # Memory and disk only alarm once they pass 90%, which is late: that is a real finding.
-    assert run("F06").ttd_s > 600 and run("F07").ttd_s > 300
+    # The trend rule warns while memory and disk are still climbing, long before the 90% limit.
+    assert run("F06").ttd_s < 600 and run("F07").ttd_s < 600
 
 
 def test_a_fault_no_rule_covers_is_a_miss_not_a_crash():
@@ -117,9 +117,10 @@ def test_a_fault_no_rule_covers_is_a_miss_not_a_crash():
     assert score.detected is False and score.ttd_s is None and score.false_alarms == 0
 
 
-def test_a_5xx_spike_is_only_found_as_site_down_when_by_chance_three_fail_in_a_row():
-    scores = [run("F04", seed) for seed in SETTINGS.seeds]
-    assert all(s.exact is False for s in scores)  # the type "error_spike" does not exist in the rules yet
+def test_a_5xx_spike_is_found_as_an_error_spike_quickly_in_every_run():
+    for seed in SETTINGS.seeds:
+        score = run("F04", seed)
+        assert score.exact and score.ttd_s <= 300 and score.false_alarms == 0, seed
 
 
 @pytest.mark.parametrize("case_id", ["N01", "N02", "N03", "N04", "N05"])
@@ -143,7 +144,7 @@ def test_the_baseline_summary_adds_up():
     summary = harness.overall(per_case)
     assert summary["fault_cases"] == 9 and summary["fault_runs"] == 27
     assert summary["missed_cases"] == ["F09"] and summary["normal_cases_with_false_alarms"] == []
-    assert summary["detected_runs"] == 24 and summary["exact_type_runs"] == 21
+    assert summary["detected_runs"] == 24 and summary["exact_type_runs"] == 24
 
 
 # ---- scoring rules (hand made events)

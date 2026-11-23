@@ -35,6 +35,30 @@ class Thresholds:
     # Slow response clears when the median is below this share of the limit.
     clear_ratio: float = 0.8
 
+    # Error spike: many of the last checks failed, but failures come and go. At least
+    # `spike_min_failures` failed and the run switched between good and failed at least
+    # `spike_min_transitions` times. A site that is simply down is `site_down`, and one that has
+    # just come back (old failures, one change) is not a spike. Closes after a clean stretch.
+    spike_window: int = 10
+    spike_min_failures: int = 4
+    spike_min_transitions: int = 3
+    spike_clear_window: int = 5
+
+    # Trend: warn about memory and disk that climb steadily, before they reach the limit.
+    # It needs a level that is already high (floor), a clean upward line over `trend_window` checks
+    # (r squared at least `trend_min_r2`, so noise does not count), a real rise over that window, and
+    # a target that would be reached within `eta_s` seconds at the current speed.
+    trend_window: int = 12
+    trend_min_r2: float = 0.9
+    ram_trend_floor: float = 70
+    ram_trend_target: float = 95
+    ram_trend_eta_s: float = 20 * 60
+    ram_trend_min_rise: float = 1.0
+    disk_trend_floor: float = 75
+    disk_trend_target: float = 95
+    disk_trend_eta_s: float = 6 * 3600
+    disk_trend_min_rise: float = 0.5
+
     # No sample for this long means the collector (or the server) went quiet.
     silent_after_sec: int = 120
 

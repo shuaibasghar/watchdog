@@ -53,21 +53,24 @@ def evaluate(samples: Sequence[Sample], thresholds: Thresholds = DEFAULT_THRESHO
         return result
 
     _site_down(ordered, thresholds, result)
+    _error_spike(ordered, thresholds, result)
     _slow_response(ordered, thresholds, result)
     _sustained(
         ordered, thresholds, result,
         type_="high_cpu", label="CPU", get=lambda s: s.cpu_percent,
         limit=thresholds.cpu_percent, window=thresholds.sustained_window, margin=thresholds.clear_margin,
     )
-    _sustained(
+    _resource(
         ordered, thresholds, result,
         type_="high_memory", label="Memory", get=lambda s: s.ram_percent,
         limit=thresholds.ram_percent, window=thresholds.sustained_window, margin=thresholds.clear_margin,
+        trend=Trend(thresholds.ram_trend_floor, thresholds.ram_trend_target, thresholds.ram_trend_eta_s, thresholds.ram_trend_min_rise),
     )
-    _sustained(
+    _resource(
         ordered, thresholds, result,
         type_="disk_pressure", label="Disk", get=lambda s: s.disk_percent,
         limit=thresholds.disk_percent, window=thresholds.disk_window, margin=thresholds.disk_clear_margin,
+        trend=Trend(thresholds.disk_trend_floor, thresholds.disk_trend_target, thresholds.disk_trend_eta_s, thresholds.disk_trend_min_rise),
     )
     return result
 
@@ -84,6 +87,31 @@ def _site_down(samples: Sequence[Sample], t: Thresholds, result: Evaluation) -> 
     elif samples[-1].is_up is True:
         # One good answer is enough to say the site is back.
         result.clear.add("site_down")
+
+
+def _error_spike(samples: Sequence[Sample], t: Thresholds, result: Evaluation) -> None:
+    """Many checks fail, but the site is not simply down: failures come and go.
+
+    Alternating failures (at least `spike_min_transitions` changes between good and failed) tell a
+    flaky site from one that was down for a while and has just come back, whose window is still full
+    of old failures. A site whose last checks all failed is `site_down`, not a spike.
+    """
+    if "site_down" in result.firing:
+        return
+    window = [s.is_up for s in samples[-t.spike_window:] if s.is_up is not None]
+    if len(window) < t.spike_window:
+        return
+    failures = sum(1 for up in window if up is False)
+    changes = sum(1 for a, b in zip(window, window[1:], strict=False) if a != b)
+    if failures >= t.spike_min_failures and changes >= t.spike_min_transitions:
+        result.firing["error_spike"] = Finding(
+            type="error_spike",
+            severity="warning",
+            title=f"{failures} of the last {len(window)} checks failed",
+            evidence={"failed_checks": failures, "window_checks": len(window), "changes": changes},
+        )
+    elif not any(up is False for up in window[-t.spike_clear_window:]):
+        result.clear.add("error_spike")
 
 
 def _slow_response(samples: Sequence[Sample], t: Thresholds, result: Evaluation) -> None:
@@ -103,6 +131,34 @@ def _slow_response(samples: Sequence[Sample], t: Thresholds, result: Evaluation)
         result.clear.add("slow_response")
 
 
+@dataclass(frozen=True)
+class Trend:
+    """When a value that is still under its limit is climbing towards trouble."""
+
+    floor: float  # ignore trends below this level
+    target: float  # the level that would be a problem
+    eta_s: float  # warn when the target is this close at the current speed
+    min_rise: float  # the value must have risen at least this much over the window
+
+
+def _fit(points: Sequence[tuple[float, float]]) -> tuple[float, float]:
+    """Least squares line through (seconds, value): the slope per second and r squared (0 to 1)."""
+    n = len(points)
+    mx = sum(x for x, _ in points) / n
+    my = sum(y for _, y in points) / n
+    sxx = sum((x - mx) ** 2 for x, _ in points)
+    syy = sum((y - my) ** 2 for _, y in points)
+    sxy = sum((x - mx) * (y - my) for x, y in points)
+    if sxx == 0 or syy == 0:
+        return 0.0, 0.0
+    return sxy / sxx, (sxy * sxy) / (sxx * syy)
+
+
+def _readings(samples: Sequence[Sample], get: Callable[[Sample], float | None], window: int) -> list[tuple[Sample, float]]:
+    """The newest `window` samples whose value could be read (an unreadable one is skipped, not zero)."""
+    return [(s, v) for s in samples if (v := get(s)) is not None][-window:]
+
+
 def _sustained(
     samples: Sequence[Sample],
     t: Thresholds,
@@ -115,16 +171,89 @@ def _sustained(
     window: int,
     margin: float,
 ) -> None:
-    # A sample where the value could not be read is skipped instead of counted as zero.
-    values = [v for v in (get(s) for s in samples) if v is not None][-window:]
+    finding, clear = _over_limit(samples, t, type_=type_, label=label, get=get, limit=limit, window=window, margin=margin)
+    if finding:
+        result.firing[type_] = finding
+    elif clear:
+        result.clear.add(type_)
+
+
+def _over_limit(
+    samples: Sequence[Sample],
+    t: Thresholds,
+    *,
+    type_: str,
+    label: str,
+    get: Callable[[Sample], float | None],
+    limit: float,
+    window: int,
+    margin: float,
+) -> tuple[Finding | None, bool]:
+    """Above the limit for `window` checks in a row opens; well below it for a few checks closes."""
+    values = [v for _, v in _readings(samples, get, window)]
     if len(values) < window:
-        return
+        return None, False
     if all(v > limit for v in values):
-        result.firing[type_] = Finding(
+        finding = Finding(
             type=type_,
             severity="warning",
             title=f"{label} above {limit:g}% for {window} checks in a row",
             evidence={"limit_percent": limit, "values_percent": [round(v, 1) for v in values]},
         )
-    elif all(v < limit - margin for v in values[-t.clear_window:]):
+        return finding, False
+    return None, all(v < limit - margin for v in values[-t.clear_window:])
+
+
+def _resource(
+    samples: Sequence[Sample],
+    t: Thresholds,
+    result: Evaluation,
+    *,
+    type_: str,
+    label: str,
+    get: Callable[[Sample], float | None],
+    limit: float,
+    window: int,
+    margin: float,
+    trend: Trend,
+) -> None:
+    """Memory and disk: over the limit, or climbing so fast that the limit will soon be passed.
+
+    A leak is worth knowing about while there is still time to act, not after memory is at 90%.
+    The trend rule needs a clean upward line (not noise), a level that is already high, and a
+    target that would be reached soon at the current speed.
+    """
+    over, over_clear = _over_limit(samples, t, type_=type_, label=label, get=get, limit=limit, window=window, margin=margin)
+
+    readings = _readings(samples, get, t.trend_window)
+    rising_fast: Finding | None = None
+    still_rising = False
+    if len(readings) == t.trend_window:
+        points = [(s.collected_at.timestamp(), v) for s, v in readings]
+        slope, r2 = _fit(points)
+        current = points[-1][1]
+        rise = slope * (points[-1][0] - points[0][0])
+        climbing = slope > 0 and rise >= trend.min_rise
+        # Still climbing, even if not cleanly: do not close an incident in the middle of a climb.
+        still_rising = climbing and current >= trend.floor
+        if still_rising and r2 >= t.trend_min_r2:
+            eta = 0.0 if current >= trend.target else (trend.target - current) / slope
+            if eta <= trend.eta_s:
+                rising_fast = Finding(
+                    type=type_,
+                    severity="warning",
+                    title=f"{label} is rising {slope * 60:.2f} points a minute and will reach {trend.target:g}% in about {max(1, round(eta / 60))} minutes",
+                    evidence={
+                        "current_percent": round(current, 1),
+                        "points_per_minute": round(slope * 60, 3),
+                        "minutes_to_target": round(eta / 60, 1),
+                        "target_percent": trend.target,
+                        "fit_r2": round(r2, 3),
+                    },
+                )
+
+    finding = over or rising_fast
+    if finding:
+        result.firing[type_] = finding
+    elif over_clear and not still_rising:
         result.clear.add(type_)
