@@ -235,7 +235,11 @@ const notConnected = (what: string) => async (): Promise<never> => {
   throw new Error(`${what} is not connected to the real backend yet.`);
 };
 
-export const rotateToken = notConnected("Rotating the token");
+/** A new collector token. The old one stops working at once; the new one is shown once and cannot be shown again. */
+export async function rotateToken(siteId: string): Promise<CollectorToken> {
+  const answer = await apiFetch<{ collector_token: string }>(`/sites/${siteId}/rotate-token`, { method: "POST" });
+  return { token: answer.collector_token };
+}
 export const scanSite = notConnected("Scanning");
 export const scanAll = notConnected("Scanning");
 export const removeSite = notConnected("Removing a site");

@@ -97,7 +97,7 @@ Last updated: 5 Nov 2026.
 - [x] DNS TXT verification (`_watchdog.<hostname>` = `watchdog-verify=<token>`): token expiry, rate-limited attempts
 - [ ] [Must] Re-check the TXT record periodically and suspend the site if it disappears (needs a scheduled job)
 - [x] Collector token issued only after verification, shown once, stored hashed
-- [x] [Must] Collector token rotation: `POST /sites/{id}/rotate-token` (owner of an active site only; 404 for another tenant's site, 409 for a pending or suspended one) stores the hash of a new token and returns it once; the old token stops working at once, and the collector gets 401 until `COLLECTOR_TOKEN` is replaced and it is restarted. Audited as `token_rotated` (never the token). 8 tests (754 in total). No button in the dashboard yet
+- [x] [Must] Collector token rotation: `POST /sites/{id}/rotate-token` (owner of an active site only; 404 for another tenant's site, 409 for a pending or suspended one) stores the hash of a new token and returns it once; the old token stops working at once, and the collector gets 401 until `COLLECTOR_TOKEN` is replaced and it is restarted. Audited as `token_rotated` (never the token). 8 tests (754 in total). The dashboard's existing Settings button (with its confirmation and one-time token box) is connected to it; type check passes, **not clicked in a browser yet**
 - [ ] [Must] Owner phone verification by WhatsApp code
 - [~] [Must] Per-tenant limits: sites (5), verification attempts, and now agent questions per minute, runs at a time and tokens per day; API calls and WhatsApp messages are not limited yet
 - [ ] [Must] SSRF guard for server-side fetches of user hostnames
