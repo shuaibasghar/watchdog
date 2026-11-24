@@ -33,6 +33,8 @@ class Sample:
     request_seconds: int | None = None
     top_path: str | None = None
     top_path_requests: int | None = None
+    # Days left on the TLS certificate, repeated by the collector with every sample (-1 = expired); None when unknown.
+    ssl_days_left: int | None = None
 
     def top_rate_per_min(self) -> float | None:
         """Requests per minute to the busiest path, or None without traffic data."""
@@ -72,6 +74,7 @@ def evaluate(samples: Sequence[Sample], thresholds: Thresholds = DEFAULT_THRESHO
     _error_spike(ordered, thresholds, result)
     _slow_response(ordered, thresholds, result)
     _redundant_polling(ordered, thresholds, result)
+    _ssl_expiry(ordered, thresholds, result)
     _sustained(
         ordered, thresholds, result,
         type_="high_cpu", label="CPU", get=lambda s: s.cpu_percent,
@@ -129,6 +132,24 @@ def _error_spike(samples: Sequence[Sample], t: Thresholds, result: Evaluation) -
         )
     elif not any(up is False for up in window[-t.spike_clear_window:]):
         result.clear.add("error_spike")
+
+
+def _ssl_expiry(samples: Sequence[Sample], t: Thresholds, result: Evaluation) -> None:
+    """The certificate is about to expire (or has). Uses the newest sample that knows; none that knows means silence."""
+    known = [s.ssl_days_left for s in samples if s.ssl_days_left is not None]
+    if not known:
+        return
+    days = known[-1]
+    if days <= t.ssl_warn_days:
+        expired = days < 0
+        result.firing["ssl_expiry"] = Finding(
+            type="ssl_expiry",
+            severity="critical" if days <= t.ssl_critical_days else "warning",
+            title="The SSL certificate has expired" if expired else f"The SSL certificate expires in {days} day{'s' if days != 1 else ''}",
+            evidence={"days_left": days, "expired": expired, "warn_days": t.ssl_warn_days},
+        )
+    elif days > t.ssl_clear_days:
+        result.clear.add("ssl_expiry")
 
 
 def _redundant_polling(samples: Sequence[Sample], t: Thresholds, result: Evaluation) -> None:

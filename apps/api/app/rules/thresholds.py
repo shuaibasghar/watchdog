@@ -69,6 +69,12 @@ class Thresholds:
     poll_clear_share: float = 0.5
     poll_clear_window: int = 3
 
+    # Certificate expiry: warns this many days before, is critical this many days before (or once expired), and closes
+    # only when the new certificate has more than `ssl_clear_days` left (a renewal gives 60 or 90).
+    ssl_warn_days: int = 14
+    ssl_critical_days: int = 3
+    ssl_clear_days: int = 21
+
     # A monitored container or process that is not running for this long is a crash (a restart that takes a few seconds is not).
     service_down_after_sec: int = 60
 

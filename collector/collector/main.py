@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 from pydantic import ValidationError
 
 from collector.actions import DockerApi, DockerCli, Executor, Pm2
+from collector.cert_check import CertWatcher
 from collector.commands import CommandApi, run_poller
 from collector.config import Settings, get_settings
 from collector.logs import LogReader
@@ -20,7 +21,9 @@ from collector.site_check import check_site
 log = logging.getLogger("collector")
 
 
-def collect_and_send(settings: Settings, sender: Sender, reader: ServiceReader | None = None, logs: LogReader | None = None) -> None:
+def collect_and_send(settings: Settings, sender: Sender, reader: ServiceReader | None = None, logs: LogReader | None = None,
+    certs: CertWatcher | None = None,
+) -> None:
     """One cycle: measure the server, check the site, send the result."""
     # Taken before the measurements so a slow site check does not shift the sample time.
     collected_at = datetime.now(timezone.utc)
@@ -29,7 +32,8 @@ def collect_and_send(settings: Settings, sender: Sender, reader: ServiceReader |
     services = reader.read(collected_at) if reader else None
     lines = _read_logs(logs)
     traffic = logs.traffic if logs is not None and lines is not None else None
-    sender.send(build_payload(collected_at, metrics, check, services, lines, traffic))
+    ssl_days_left = _read_certificate(certs)
+    sender.send(build_payload(collected_at, metrics, check, services, lines, traffic, ssl_days_left))
     # No response (site down) means no response time; show a dash instead of "Nonems".
     response = f"{check.response_time_ms}ms" if check.response_time_ms is not None else "-"
     log.info(
@@ -37,6 +41,17 @@ def collect_and_send(settings: Settings, sender: Sender, reader: ServiceReader |
         check.is_up, check.http_status, response,
         metrics.cpu_percent, metrics.ram_percent, metrics.disk_percent, sender.buffered,
     )
+
+
+def _read_certificate(certs: CertWatcher | None) -> int | None:
+    """Days left on the certificate. A problem with it must never cost the sample its metrics."""
+    if certs is None:
+        return None
+    try:
+        return certs.read()
+    except Exception:
+        log.exception("could not check the certificate, sending the sample without it")
+        return None
 
 
 def _read_logs(logs: LogReader | None) -> list[dict] | None:
@@ -94,6 +109,7 @@ def run() -> int:
         caddy=settings.caddy_log_path, nginx_access=settings.nginx_access_log, nginx_error=settings.nginx_error_log,
         containers=containers, docker=settings.logs_docker and settings.services_docker,
     )
+    certs = CertWatcher(settings.site_url)
     commands = CommandApi(settings.api_url, settings.collector_token)
     poller = threading.Thread(
         target=run_poller, args=(commands, build_executor(settings, containers, pm2)), name="commands", daemon=True,
@@ -107,7 +123,7 @@ def run() -> int:
     next_run = time.monotonic()
     while not stop.is_set():
         try:
-            collect_and_send(settings, sender, reader, logs)
+            collect_and_send(settings, sender, reader, logs, certs)
         except Exception:
             # One bad cycle (a psutil error, a bug) must never stop the collector.
             log.exception("cycle failed, continuing")

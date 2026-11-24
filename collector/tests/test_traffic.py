@@ -151,3 +151,31 @@ def test_old_traffic_is_not_sent_when_reading_the_logs_failed(monkeypatch):
     sender = RecordingSender()
     collector_main.collect_and_send(Settings(), sender, None, Broken())
     assert "traffic" not in sender.payloads[0]
+
+
+def test_the_certificate_days_are_in_the_payload_only_when_known():
+    assert "ssl_days_left" not in build_payload(NOW, METRICS, CHECK)
+    assert build_payload(NOW, METRICS, CHECK, None, None, None, 0)["ssl_days_left"] == 0  # zero days is a value
+    assert build_payload(NOW, METRICS, CHECK, None, None, None, -1)["ssl_days_left"] == -1
+
+
+def test_a_cycle_sends_the_certificate_days_and_survives_a_broken_check(monkeypatch):
+    class Settings:
+        disk_path, site_url = "/", "https://shop.example"
+
+    monkeypatch.setattr(collector_main, "collect_system_metrics", lambda path: METRICS)
+    monkeypatch.setattr(collector_main, "check_site", lambda url: CHECK)
+
+    class Certs:
+        def read(self):
+            return 21
+
+    class Broken:
+        def read(self):
+            raise RuntimeError("boom")
+
+    sender = RecordingSender()
+    collector_main.collect_and_send(Settings(), sender, None, None, Certs())
+    collector_main.collect_and_send(Settings(), sender, None, None, Broken())
+    assert sender.payloads[0]["ssl_days_left"] == 21 and "ssl_days_left" not in sender.payloads[1]
+    assert sender.payloads[1]["cpu_percent"] == METRICS.cpu_percent

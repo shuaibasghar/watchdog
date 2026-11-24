@@ -47,6 +47,8 @@ class MetricsIn(BaseModel):
     # Why the check got no answer. A word this API does not know (from a newer collector) becomes "other" rather than
     # costing the sample.
     error_kind: str | None = None
+    # Days left on the TLS certificate (-1 = expired). A value outside -1..3650 becomes None rather than costing the sample.
+    ssl_days_left: int | None = None
     # Left out when the collector could not read Docker or PM2, so the API keeps what it knew. An empty list means
     # "I looked and found none".
     services: list[ServiceIn] | None = Field(None, max_length=MAX_SERVICES)
@@ -62,6 +64,11 @@ class MetricsIn(BaseModel):
         if value is None:
             return None
         return value if value in ERROR_KINDS else "other"
+
+    @field_validator("ssl_days_left")
+    @classmethod
+    def sane_certificate_days(cls, value: int | None) -> int | None:
+        return value if value is not None and -1 <= value <= 3650 else None
 
     @field_validator("services")
     @classmethod
