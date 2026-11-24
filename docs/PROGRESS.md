@@ -48,7 +48,7 @@ Last updated: 5 Nov 2026.
 ### Phase 1: Supabase schema, collector, local compose, dashboard Overview
 - [x] [Must] API `GET /commands/next` and the command result endpoint (per-site token; collector never holds Supabase keys)
 - [x] [Must] Collector: container status, uptime (names, state, health, uptime and restarts of the containers and PM2 processes the owner marked)
-- [ ] [Must] Site check hardening: `trust_env=False`, tri-state `is_up` (unknown when the collector itself cannot check), `error_kind` (needs a migration), a total deadline for the whole check. Timing split and async are later
+- [~] [Must] Site check hardening: DONE `trust_env=False` (proxy variables ignored), a total 20 s deadline for the whole check (a timer closes the client; httpx timeouts are per step, so a drip of header bytes or slow redirects could hold the loop), any error means down and never raises, 13 tests against a real local server (189 collector tests in total). STILL OPEN: tri-state `is_up` (unknown when the collector itself cannot check), `error_kind` (needs a migration), a total deadline for the whole check. Timing split and async are later
 - [ ] [Should] Unit tests for collector metrics and `/ingest` (auth, validation, duplicate retry)
 - [~] [Must] Collector: Caddy and Nginx log parsing, container error lines, redaction before sending are done (the collector's own heartbeat is not; the API already marks a silent collector)
 - [~] [Must] Collector: PM2 process status (`pm2 jlist`) is done; runtime and proxy detection per site is not (they are chosen when the site is added)
