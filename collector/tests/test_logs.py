@@ -420,7 +420,7 @@ def test_a_cycle_sends_the_lines_with_the_sample(monkeypatch):
     monkeypatch.setattr(collector_main, "check_site", lambda url: CHECK)
 
     class Reader:
-        enabled = True
+        enabled, traffic = True, None
 
         def read(self):
             return [{"occurred_at": NOW.isoformat(), "source": "caddy", "message": "GET / returned 502"}]

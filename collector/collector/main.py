@@ -28,7 +28,8 @@ def collect_and_send(settings: Settings, sender: Sender, reader: ServiceReader |
     check = check_site(settings.site_url)
     services = reader.read(collected_at) if reader else None
     lines = _read_logs(logs)
-    sender.send(build_payload(collected_at, metrics, check, services, lines))
+    traffic = logs.traffic if logs is not None and lines is not None else None
+    sender.send(build_payload(collected_at, metrics, check, services, lines, traffic))
     # No response (site down) means no response time; show a dash instead of "Nonems".
     response = f"{check.response_time_ms}ms" if check.response_time_ms is not None else "-"
     log.info(

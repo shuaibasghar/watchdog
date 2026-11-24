@@ -52,6 +52,9 @@ class MetricsIn(BaseModel):
     services: list[ServiceIn] | None = Field(None, max_length=MAX_SERVICES)
     # Error lines of the web server and the containers, already cleaned by the collector. Left out when there are none.
     logs: list[Any] | None = Field(None, max_length=MAX_LOG_LINES)
+    # Request counts of the window, from the access log. Kept loose here and checked in traffic_store, so a strange value
+    # is dropped and never costs the sample.
+    traffic: Any = None
 
     @field_validator("error_kind")
     @classmethod

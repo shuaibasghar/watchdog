@@ -38,6 +38,7 @@ MAX_RAW_LINE = 4000  # a longer line is cut before parsing
 CONTAINER_TAIL = 200  # lines asked of Docker per container per cycle
 MAX_MESSAGE = 300
 MAX_PATH = 200
+MAX_COUNTED_PATHS = 500  # distinct paths remembered per cycle; a scan with random paths cannot grow memory
 
 
 @dataclass(frozen=True)
@@ -183,6 +184,23 @@ def parse_container_line(raw: str, name: str) -> LogLine | None:
     return LogLine(occurred_at=when.isoformat(), source="docker", message=clean_line(text, MAX_MESSAGE), level=level, container_name=name)
 
 
+def request_path(raw: str, source: str) -> str | None:
+    """The path of a request line of the access log (any status), or None for a line that is not a request.
+
+    Only the path is read: no query string, address, user agent or referrer. Used to count traffic, so the successful
+    requests that are never sent are still counted."""
+    if source == "caddy":
+        try:
+            data = json.loads(raw)
+        except (json.JSONDecodeError, ValueError):
+            return None
+        request = data.get("request") if isinstance(data, dict) else None
+        uri = request.get("uri") if isinstance(request, dict) else None
+        return _path_only(uri) if isinstance(uri, str) and uri else None
+    m = _NGINX_ACCESS.match(raw)
+    return _path_only(m["target"]) if m else None
+
+
 # ---- reading a file that grows
 
 class FileTail:
@@ -278,6 +296,8 @@ class LogReader:
         self._since: datetime | None = None
         self._recent: deque[tuple] = deque(maxlen=1000)  # container lines already sent, for the one second of overlap
         self._warned: set[str] = set()
+        self._last_read: datetime | None = None
+        self.traffic: dict | None = None  # of the last read(): requests, seconds, top_path, top_path_requests
 
     @property
     def enabled(self) -> bool:
@@ -288,18 +308,44 @@ class LogReader:
             self._warned.add(key)
             log.warning(message)
 
-    def _files(self) -> list[LogLine]:
+    def _files(self) -> tuple[list[LogLine], Counter | None]:
+        """The error lines of the files, and how often each path was requested (None when no access log is set)."""
         found: list[LogLine] = []
-        for tail, parse in ((self._caddy, parse_caddy), (self._nginx_access, parse_nginx_access), (self._nginx_error, parse_nginx_error)):
+        counted: Counter | None = None
+        sources = (
+            (self._caddy, parse_caddy, "caddy"), (self._nginx_access, parse_nginx_access, "nginx"), (self._nginx_error, parse_nginx_error, ""),
+        )
+        for tail, parse, source in sources:
             if tail is None:
                 continue
+            # Both Caddy and Nginx in front of each other would count one visit twice: the first access log wins.
+            count_here = bool(source) and counted is None
+            paths: Counter = Counter()
             try:
                 for raw in tail.read():
+                    if count_here and (path := request_path(raw, source)) is not None:
+                        if path in paths or len(paths) < MAX_COUNTED_PATHS:
+                            paths[path] += 1
+                        else:
+                            paths[""] += 1  # counted in the total, never the top
                     if (line := parse(raw)) is not None:
                         found.append(line)
             except OSError as exc:
                 self._warn_once(tail.path, f"cannot read the log file {tail.path}: {type(exc).__name__}")
-        return found
+            if count_here:
+                counted = paths
+        return found, counted
+
+    def _traffic(self, counted: Counter | None, now: datetime) -> dict | None:
+        """Requests per window, from the access log. None on the first cycle (the window is unknown) and without a log."""
+        previous, self._last_read = self._last_read, now
+        if counted is None or previous is None:
+            return None
+        seconds = max(1, round((now - previous).total_seconds()))
+        total = sum(counted.values())
+        named = [(n, p) for p, n in counted.most_common(2) if p]
+        top_path, top_requests = (named[0][1], named[0][0]) if named else (None, 0)
+        return {"requests": total, "seconds": seconds, "top_path": top_path, "top_path_requests": top_requests}
 
     def _from_containers(self, now: datetime) -> list[LogLine]:
         if self._containers is None:
@@ -330,7 +376,9 @@ class LogReader:
     def read(self) -> list[dict]:
         """The lines of this cycle, ready for the payload (an empty list when there is nothing)."""
         now = self._clock()
-        lines = self._files() + self._from_containers(now)
+        file_lines, counted = self._files()
+        self.traffic = self._traffic(counted, now)
+        lines = file_lines + self._from_containers(now)
         # One second of overlap, because Docker's `since` counts whole seconds; `_recent` drops the repeats.
         self._since = now - timedelta(seconds=1)
         return [asdict(l) for l in select(lines)]

@@ -25,7 +25,8 @@ class Outcome(Enum):
 
 
 def build_payload(
-    collected_at: datetime, metrics: SystemMetrics, check: SiteCheck, services: list[ServiceStatus] | None = None, logs: list[dict] | None = None
+    collected_at: datetime, metrics: SystemMetrics, check: SiteCheck, services: list[ServiceStatus] | None = None, logs: list[dict] | None = None,
+    traffic: dict | None = None,
 ) -> dict:
     """Body for POST /ingest. Field names match the API's MetricsIn schema.
 
@@ -36,6 +37,8 @@ def build_payload(
         payload["services"] = [asdict(s) for s in services]
     if logs:
         payload["logs"] = logs
+    if traffic:
+        payload["traffic"] = traffic
     return payload
 
 

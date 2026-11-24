@@ -8,6 +8,7 @@ from app.logs_store import store_logs
 from app.rules.store import run_rules
 from app.schemas import MetricsIn
 from app.services_store import sync_services
+from app.traffic_store import traffic_columns
 
 router = APIRouter()
 log = logging.getLogger("watchdog.ingest")
@@ -25,10 +26,10 @@ def ingest(
     """
     db = get_supabase()
     # The containers and the log lines go to their own tables, not into the metrics row.
-    sample = payload.model_dump(mode="json", exclude={"services", "logs"})
+    sample = payload.model_dump(mode="json", exclude={"services", "logs", "traffic"})
 
     # site_id and tenant_id come from the token lookup, not from the request body.
-    row = {"site_id": str(site.id), "tenant_id": str(site.tenant_id), **sample}
+    row = {"site_id": str(site.id), "tenant_id": str(site.tenant_id), **sample, **traffic_columns(payload.traffic)}
 
     # Retry-safe: (site_id, collected_at) is unique, so a re-sent sample is ignored.
     inserted = (
