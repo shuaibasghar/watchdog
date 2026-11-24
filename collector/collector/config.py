@@ -48,6 +48,15 @@ class Settings(BaseSettings):
     # PM2 processes to report. The ones in PM2_ALLOWLIST are always reported as well.
     pm2_monitor: str = ""
 
+    # ---- reading error lines (only failures are sent, cleaned of secrets first; see collector/logs.py)
+    # Caddy's JSON access log (add `log { output file /var/log/caddy/access.log; format json }` to the site block).
+    caddy_log_path: str = ""
+    # Nginx: the access log in the default "combined" format, and the error log.
+    nginx_access_log: str = ""
+    nginx_error_log: str = ""
+    # The error lines of the containers marked watchdog.monitor=true.
+    logs_docker: bool = True
+
     @property
     def pm2_names(self) -> frozenset[str]:
         return frozenset(n.strip() for n in self.pm2_allowlist.split(",") if n.strip())

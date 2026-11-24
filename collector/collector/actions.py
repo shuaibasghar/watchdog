@@ -24,6 +24,7 @@ import subprocess
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Any, Protocol
 from urllib.parse import quote
 
@@ -115,6 +116,8 @@ class ContainerRuntime(Protocol):
 
     def list_monitored(self) -> list[str]: ...  # names of containers labelled watchdog.monitor=true or watchdog.allow=true
 
+    def logs(self, name: str, since: datetime, tail: int) -> str: ...  # text with an RFC 3339 time in front of each line
+
 
 class DockerApi:
     """Docker's HTTP API: through a socket proxy (DOCKER_URL) or the local socket. A proxy that only allows
@@ -147,12 +150,39 @@ class DockerApi:
                     names.append(str(raw).lstrip("/"))
         return list(dict.fromkeys(names))
 
+    def logs(self, name: str, since: datetime, tail: int) -> str:
+        response = self._client.get(
+            f"/containers/{quote(name, safe='')}/logs",
+            params={"stdout": "1", "stderr": "1", "timestamps": "1", "since": int(since.timestamp()), "tail": tail},
+        )
+        if response.status_code == 404:
+            return ""
+        if not response.is_success:
+            raise ActionFailed(f"Docker answered HTTP {response.status_code} to the logs.")
+        return demux_logs(response.content)
+
     def restart(self, name: str) -> None:
         response = self._client.post(f"/containers/{quote(name, safe='')}/restart", params={"t": RESTART_GRACE_SEC})
         if response.status_code == 404:
             raise ActionFailed("There is no such container.")
         if response.status_code != 204:
             raise ActionFailed(f"Docker answered HTTP {response.status_code} to the restart.")
+
+
+def demux_logs(data: bytes) -> str:
+    """Docker sends the output of a container without a terminal as frames: 8 bytes (stream, 0, 0, 0, size) and the text.
+    A container with a terminal sends plain text. Anything that does not parse as frames from the start is read as text."""
+    parts: list[bytes] = []
+    i = 0
+    while i < len(data):
+        if i + 8 > len(data) or data[i] not in (0, 1, 2) or data[i + 1 : i + 4] != b"\x00\x00\x00":
+            return data.decode("utf-8", errors="replace")
+        size = int.from_bytes(data[i + 4 : i + 8], "big")
+        if i + 8 + size > len(data):
+            return data.decode("utf-8", errors="replace")
+        parts.append(data[i + 8 : i + 8 + size])
+        i += 8 + size
+    return b"".join(parts).decode("utf-8", errors="replace")
 
 
 Runner = Callable[[list[str], float], "tuple[int, str]"]
@@ -169,11 +199,31 @@ def run_program(args: list[str], timeout: float) -> tuple[int, str]:
     return done.returncode, done.stdout if done.returncode == 0 else (done.stderr or done.stdout)
 
 
+def run_program_merged(args: list[str], timeout: float) -> tuple[int, str]:
+    """Like run_program, but the program's error output is part of the text (`docker logs` writes a container's stderr there)."""
+    try:
+        done = subprocess.run(args, capture_output=True, text=True, timeout=timeout, shell=False, check=False)  # noqa: S603
+    except FileNotFoundError:
+        return 127, f"{args[0]} is not installed or not on the PATH"
+    except subprocess.TimeoutExpired:
+        return 124, f"{args[0]} took longer than {timeout:.0f} s"
+    return done.returncode, (done.stdout or "") + (done.stderr or "")
+
+
 class DockerCli:
     """The `docker` program, for a machine where the HTTP API is not set up (a laptop, for example)."""
 
-    def __init__(self, runner: Runner = run_program):
+    def __init__(self, runner: Runner = run_program, merged_runner: Runner = run_program_merged):
         self._run = runner
+        self._run_merged = merged_runner
+
+    def logs(self, name: str, since: datetime, tail: int) -> str:
+        code, out = self._run_merged(["docker", "logs", "--timestamps", "--since", str(int(since.timestamp())), "--tail", str(tail), name], 20)
+        if code != 0:
+            if "no such" in out.lower():
+                return ""
+            raise ActionFailed(f"docker logs failed: {_short(out)}")
+        return out
 
     def inspect(self, name: str) -> ContainerInfo | None:
         code, out = self._run(["docker", "inspect", name], 20)

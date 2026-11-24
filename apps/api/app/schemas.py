@@ -1,5 +1,5 @@
 from datetime import datetime, timedelta, timezone
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator
 
@@ -8,6 +8,9 @@ MAX_CLOCK_SKEW = timedelta(minutes=5)
 
 
 MAX_SERVICES = 50
+# A sample carries at most 50 error lines from a normal collector; this is only the limit for an abusive one. Each line is
+# checked on its own when it is stored, so one bad line is dropped instead of refusing the whole sample.
+MAX_LOG_LINES = 500
 MAX_UPTIME_SECONDS = 10 * 365 * 86400
 
 
@@ -41,6 +44,8 @@ class MetricsIn(BaseModel):
     # Left out when the collector could not read Docker or PM2, so the API keeps what it knew. An empty list means
     # "I looked and found none".
     services: list[ServiceIn] | None = Field(None, max_length=MAX_SERVICES)
+    # Error lines of the web server and the containers, already cleaned by the collector. Left out when there are none.
+    logs: list[Any] | None = Field(None, max_length=MAX_LOG_LINES)
 
     @field_validator("services")
     @classmethod

@@ -11,6 +11,7 @@ from pydantic import ValidationError
 from collector.actions import DockerApi, DockerCli, Executor, Pm2
 from collector.commands import CommandApi, run_poller
 from collector.config import Settings, get_settings
+from collector.logs import LogReader
 from collector.metrics import collect_system_metrics, prime
 from collector.sender import Sender, build_payload
 from collector.services import ServiceReader
@@ -19,14 +20,15 @@ from collector.site_check import check_site
 log = logging.getLogger("collector")
 
 
-def collect_and_send(settings: Settings, sender: Sender, reader: ServiceReader | None = None) -> None:
+def collect_and_send(settings: Settings, sender: Sender, reader: ServiceReader | None = None, logs: LogReader | None = None) -> None:
     """One cycle: measure the server, check the site, send the result."""
     # Taken before the measurements so a slow site check does not shift the sample time.
     collected_at = datetime.now(timezone.utc)
     metrics = collect_system_metrics(settings.disk_path)
     check = check_site(settings.site_url)
     services = reader.read(collected_at) if reader else None
-    sender.send(build_payload(collected_at, metrics, check, services))
+    lines = _read_logs(logs)
+    sender.send(build_payload(collected_at, metrics, check, services, lines))
     # No response (site down) means no response time; show a dash instead of "Nonems".
     response = f"{check.response_time_ms}ms" if check.response_time_ms is not None else "-"
     log.info(
@@ -34,6 +36,17 @@ def collect_and_send(settings: Settings, sender: Sender, reader: ServiceReader |
         check.is_up, check.http_status, response,
         metrics.cpu_percent, metrics.ram_percent, metrics.disk_percent, sender.buffered,
     )
+
+
+def _read_logs(logs: LogReader | None) -> list[dict] | None:
+    """The error lines of this cycle. A problem with them must never cost the sample its metrics."""
+    if logs is None or not logs.enabled:
+        return None
+    try:
+        return logs.read()
+    except Exception:
+        log.exception("could not read the logs, sending the sample without them")
+        return None
 
 
 def build_docker(settings: Settings):
@@ -76,6 +89,10 @@ def run() -> int:
     # coming, because they are what shows whether it worked.
     containers, pm2 = build_docker(settings), Pm2()
     reader = ServiceReader(containers, pm2, settings.pm2_monitored, docker=settings.services_docker)
+    logs = LogReader(
+        caddy=settings.caddy_log_path, nginx_access=settings.nginx_access_log, nginx_error=settings.nginx_error_log,
+        containers=containers, docker=settings.logs_docker and settings.services_docker,
+    )
     commands = CommandApi(settings.api_url, settings.collector_token)
     poller = threading.Thread(
         target=run_poller, args=(commands, build_executor(settings, containers, pm2)), name="commands", daemon=True,
@@ -89,7 +106,7 @@ def run() -> int:
     next_run = time.monotonic()
     while not stop.is_set():
         try:
-            collect_and_send(settings, sender, reader)
+            collect_and_send(settings, sender, reader, logs)
         except Exception:
             # One bad cycle (a psutil error, a bug) must never stop the collector.
             log.exception("cycle failed, continuing")

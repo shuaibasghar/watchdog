@@ -24,13 +24,18 @@ class Outcome(Enum):
     RETRY = "retry"      # temporary failure; keep the sample and try again
 
 
-def build_payload(collected_at: datetime, metrics: SystemMetrics, check: SiteCheck, services: list[ServiceStatus] | None = None) -> dict:
+def build_payload(
+    collected_at: datetime, metrics: SystemMetrics, check: SiteCheck, services: list[ServiceStatus] | None = None, logs: list[dict] | None = None
+) -> dict:
     """Body for POST /ingest. Field names match the API's MetricsIn schema.
 
-    `services` is left out when the containers could not be read, so the API keeps what it knew."""
+    `services` is left out when the containers could not be read, so the API keeps what it knew.
+    `logs` is left out when there is nothing to report."""
     payload = {"collected_at": collected_at.isoformat(), **asdict(metrics), **asdict(check)}
     if services is not None:
         payload["services"] = [asdict(s) for s in services]
+    if logs:
+        payload["logs"] = logs
     return payload
 
 

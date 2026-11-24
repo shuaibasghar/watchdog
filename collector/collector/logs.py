@@ -1,0 +1,336 @@
+"""Reads the error lines of the web server and of the monitored containers, cleans them and hands them to the sender.
+
+Where the lines come from (each one is optional and set in the .env):
+- Caddy's JSON log file (`CADDY_LOG_PATH`): requests that got a 4xx or 5xx, and Caddy's own errors.
+- Nginx's access log (`NGINX_ACCESS_LOG`, the default "combined" format) and error log (`NGINX_ERROR_LOG`).
+- The output of the containers the owner marked for monitoring (`watchdog.monitor=true`), only the lines that look like errors.
+
+What is sent, and what is not:
+- Only failures: no successful request is ever sent. A 5xx is always kept, a 4xx is capped (scanners make thousands).
+- A request line becomes "GET /checkout returned 500": the method, the path WITHOUT its query string (that is where tokens
+  and personal data end up), and the status. The client address, the user agent and the referrer are never read into a line.
+- Every line goes through `clean_line` (secrets, emails and IP addresses replaced, one line, capped) before it leaves.
+- The same line repeated in one cycle is sent once with "(x37)".
+- At most MAX_LINES_PER_CYCLE lines per cycle. A flood is summarised, not forwarded.
+
+A log file that is missing, unreadable or in a format nobody expected never stops a cycle: it is reported once in the
+collector's own log and skipped. On the first read a file is read from its END, so history is not replayed.
+"""
+
+import json
+import logging
+import os
+import re
+from collections import Counter, deque
+from dataclasses import asdict, dataclass
+from datetime import datetime, timedelta, timezone
+from urllib.parse import urlsplit
+
+from collector.actions import ActionFailed, ContainerRuntime
+from collector.redact import clean_line
+
+log = logging.getLogger(__name__)
+
+MAX_LINES_PER_CYCLE = 50
+MAX_4XX_PER_CYCLE = 10
+MAX_BYTES_PER_READ = 256 * 1024  # a flood is cut here: the newest part of it is read
+MAX_RAW_LINE = 4000  # a longer line is cut before parsing
+CONTAINER_TAIL = 200  # lines asked of Docker per container per cycle
+MAX_MESSAGE = 300
+MAX_PATH = 200
+
+
+@dataclass(frozen=True)
+class LogLine:
+    """One cleaned line, in the shape the API expects (see `LogLineIn` in apps/api/app/schemas.py)."""
+
+    occurred_at: str
+    source: str  # caddy, nginx or docker
+    message: str
+    level: str | None = None
+    http_status: int | None = None
+    method: str | None = None
+    path: str | None = None
+    container_name: str | None = None
+
+    def priority(self) -> int:
+        """Higher is kept first when a cycle has too many lines."""
+        if self.http_status and self.http_status >= 500:
+            return 3
+        if self.level in ("critical", "error"):
+            return 2
+        return 1 if self.http_status else 0
+
+
+def _path_only(uri: str) -> str:
+    """The path of a request target, with no query string and no fragment."""
+    return clean_line(urlsplit(uri).path or uri.split("?", 1)[0], MAX_PATH)
+
+
+def _level_for_status(status: int) -> str:
+    return "error" if status >= 500 else "warning"
+
+
+# ---- parsers: each returns a LogLine, or None when the line is not an error or not in that format
+
+def _caddy_level(level: str, status: int | None) -> str | None:
+    if level in ("fatal", "panic", "critical"):
+        return "critical"
+    if level in ("error", "warn"):
+        return "error" if level == "error" else "warning"
+    return _level_for_status(status) if status else None
+
+
+def parse_caddy(raw: str) -> LogLine | None:
+    try:
+        data = json.loads(raw)
+    except (json.JSONDecodeError, ValueError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    request = data.get("request") if isinstance(data.get("request"), dict) else {}
+    status = data.get("status") if isinstance(data.get("status"), int) else None
+    level = str(data.get("level") or "").lower()
+    ts = data.get("ts")
+    when = datetime.fromtimestamp(ts, timezone.utc) if isinstance(ts, (int, float)) else datetime.now(timezone.utc)
+    failed = (status is not None and status >= 400) or level in ("error", "fatal", "panic", "critical")
+    if not failed:
+        return None
+    method = str(request.get("method") or "")[:10].upper() or None
+    path = _path_only(str(request.get("uri") or "")) if request.get("uri") else None
+    what = str(data.get("error") or data.get("err") or "").strip()
+    if status is not None and method and path:
+        message = f"{method} {path} returned {status}" + (f": {what}" if what else "")
+    else:
+        message = str(data.get("msg") or "") + (f": {what}" if what else "")
+    if not message.strip():
+        return None
+    return LogLine(
+        occurred_at=when.isoformat(), source="caddy", message=clean_line(message, MAX_MESSAGE),
+        level=_caddy_level(level, status),
+        http_status=status if status and 100 <= status <= 599 else None, method=method, path=path,
+    )
+
+
+_NGINX_ACCESS = re.compile(
+    r'^\S+ \S+ \S+ \[(?P<time>[^\]]+)\] "(?P<method>[A-Z]{3,10}) (?P<target>\S+)[^"]*" (?P<status>\d{3}) '
+)
+
+
+def parse_nginx_access(raw: str) -> LogLine | None:
+    m = _NGINX_ACCESS.match(raw)
+    if not m:
+        return None
+    status = int(m["status"])
+    if status < 400:
+        return None
+    try:
+        when = datetime.strptime(m["time"], "%d/%b/%Y:%H:%M:%S %z")
+    except ValueError:
+        when = datetime.now(timezone.utc)
+    path = _path_only(m["target"])
+    return LogLine(
+        occurred_at=when.astimezone(timezone.utc).isoformat(), source="nginx", message=clean_line(f"{m['method']} {path} returned {status}", MAX_MESSAGE),
+        level=_level_for_status(status), http_status=status, method=m["method"], path=path,
+    )
+
+
+_NGINX_ERROR = re.compile(r"^(?P<time>\d{4}/\d\d/\d\d \d\d:\d\d:\d\d) \[(?P<level>\w+)\] \d+#\d+: (?:\*\d+ )?(?P<message>.*)$")
+_NGINX_LEVELS = {"crit": "critical", "alert": "critical", "emerg": "critical", "error": "error"}
+_NGINX_REQUEST = re.compile(r'request: "(?P<method>[A-Z]{3,10}) (?P<target>\S+)')
+
+
+def parse_nginx_error(raw: str) -> LogLine | None:
+    m = _NGINX_ERROR.match(raw)
+    if not m or m["level"] not in _NGINX_LEVELS:
+        return None
+    try:
+        # Nginx writes its error log in the server's local time, without a zone.
+        when = datetime.strptime(m["time"], "%Y/%m/%d %H:%M:%S").astimezone(timezone.utc)
+    except ValueError:
+        when = datetime.now(timezone.utc)
+    message = m["message"]
+    request = _NGINX_REQUEST.search(message)
+    # What matters is before ", client: ...": the address and the host header come after it.
+    message = message.split(", client:", 1)[0]
+    return LogLine(
+        occurred_at=when.isoformat(), source="nginx", message=clean_line(message, MAX_MESSAGE), level=_NGINX_LEVELS[m["level"]],
+        method=request["method"] if request else None, path=_path_only(request["target"]) if request else None,
+    )
+
+
+_ERRORISH = re.compile(r"(?i)\b(error|exception|traceback|fatal|panic|critical|segfault|out of memory|oom|killed|refused|unreachable|timed? ?out|failed)\b")
+_CRITICAL = re.compile(r"(?i)\b(fatal|panic|critical|segfault|out of memory|oom)\b")
+_WARNING_ONLY = re.compile(r"(?i)\b(warn|warning)\b")
+_STAMP = re.compile(r"^(?P<ts>\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d))\s?(?P<rest>.*)$")
+
+
+def parse_container_line(raw: str, name: str) -> LogLine | None:
+    """A line of `docker logs --timestamps`: an RFC 3339 time, then the text. Only error looking text is kept."""
+    m = _STAMP.match(raw)
+    if m:
+        text = m["rest"]
+        ts = re.sub(r"(\.\d{1,6})\d*", r"\1", m["ts"]).replace("Z", "+00:00")
+        try:
+            when = datetime.fromisoformat(ts).astimezone(timezone.utc)
+        except ValueError:
+            when = datetime.now(timezone.utc)
+    else:
+        text, when = raw, datetime.now(timezone.utc)
+    if not text.strip() or not _ERRORISH.search(text):
+        return None
+    level = "critical" if _CRITICAL.search(text) else ("error" if re.search(r"(?i)\b(error|exception|traceback|refused|failed|unreachable|timed? ?out)\b", text) else "warning")
+    return LogLine(occurred_at=when.isoformat(), source="docker", message=clean_line(text, MAX_MESSAGE), level=level, container_name=name)
+
+
+# ---- reading a file that grows
+
+class FileTail:
+    """The new complete lines of a log file since the last read. Follows rotation and truncation.
+
+    The first read goes to the end of the file (nothing from before the collector started is sent). If a lot was written
+    since the last read (a flood), only the newest MAX_BYTES_PER_READ are read.
+    """
+
+    def __init__(self, path: str, max_bytes: int = MAX_BYTES_PER_READ):
+        self.path, self.max_bytes = path, max_bytes
+        self._inode: int | None = None
+        self._offset = 0
+        self._started = False
+
+    def read(self) -> list[str]:
+        try:
+            stat = os.stat(self.path)
+        except FileNotFoundError:
+            # The file may appear later (the web server has not logged yet) or be between two rotations.
+            # A file that shows up after the collector started is read from its top: all of it is new.
+            self._started, self._inode, self._offset = True, None, 0
+            return []
+        if not self._started:
+            self._started, self._inode, self._offset = True, stat.st_ino, stat.st_size
+            return []
+        if stat.st_ino != self._inode or stat.st_size < self._offset:
+            self._inode, self._offset = stat.st_ino, 0  # a new file: read it from the top
+        start = self._offset
+        if stat.st_size - start > self.max_bytes:
+            start = stat.st_size - self.max_bytes
+            skipped = True
+        else:
+            skipped = False
+        with open(self.path, "rb") as f:
+            f.seek(start)
+            data = f.read(self.max_bytes)
+        end = data.rfind(b"\n")
+        if end < 0:
+            # No complete line yet. A huge line without an end must not block the file for ever.
+            self._offset = start + len(data) if len(data) >= self.max_bytes else start
+            return []
+        self._offset = start + end + 1
+        lines = data[: end + 1].decode("utf-8", errors="replace").splitlines()
+        if skipped and lines:
+            lines = lines[1:]  # the first line was cut in the middle
+        return [line[:MAX_RAW_LINE] for line in lines if line.strip()]
+
+
+# ---- putting it together
+
+def _collapse(lines: list[LogLine]) -> list[LogLine]:
+    """The same line many times becomes one line with a count."""
+    counts: Counter[tuple] = Counter()
+    first: dict[tuple, LogLine] = {}
+    for line in lines:
+        key = (line.source, line.container_name, line.level, line.http_status, line.method, line.path, line.message)
+        counts[key] += 1
+        first.setdefault(key, line)
+    out = []
+    for key, line in first.items():
+        n = counts[key]
+        out.append(line if n == 1 else LogLine(**{**asdict(line), "message": f"{line.message} (x{n})"[: MAX_MESSAGE + 8]}))
+    return out
+
+
+def select(lines: list[LogLine], limit: int = MAX_LINES_PER_CYCLE) -> list[LogLine]:
+    """Few 4xx, all the worst first, never more than `limit`; the result is in time order."""
+    lines = _collapse(lines)
+    kept, client_errors = [], 0
+    for line in sorted(lines, key=lambda l: (-l.priority(), l.occurred_at)):
+        if line.http_status and 400 <= line.http_status < 500 and line.level != "error":
+            client_errors += 1
+            if client_errors > MAX_4XX_PER_CYCLE:
+                continue
+        kept.append(line)
+    kept = kept[:limit]
+    return sorted(kept, key=lambda l: l.occurred_at)
+
+
+class LogReader:
+    """Collects the error lines of one cycle. Built once; keeps what it needs between cycles."""
+
+    def __init__(
+        self, *, caddy: str = "", nginx_access: str = "", nginx_error: str = "",
+        containers: ContainerRuntime | None = None, docker: bool = True, clock=lambda: datetime.now(timezone.utc),
+    ):
+        self._caddy = FileTail(caddy) if caddy else None
+        self._nginx_access = FileTail(nginx_access) if nginx_access else None
+        self._nginx_error = FileTail(nginx_error) if nginx_error else None
+        self._containers = containers if docker else None
+        self._clock = clock
+        self._since: datetime | None = None
+        self._recent: deque[tuple] = deque(maxlen=1000)  # container lines already sent, for the one second of overlap
+        self._warned: set[str] = set()
+
+    @property
+    def enabled(self) -> bool:
+        return any((self._caddy, self._nginx_access, self._nginx_error, self._containers))
+
+    def _warn_once(self, key: str, message: str) -> None:
+        if key not in self._warned:
+            self._warned.add(key)
+            log.warning(message)
+
+    def _files(self) -> list[LogLine]:
+        found: list[LogLine] = []
+        for tail, parse in ((self._caddy, parse_caddy), (self._nginx_access, parse_nginx_access), (self._nginx_error, parse_nginx_error)):
+            if tail is None:
+                continue
+            try:
+                for raw in tail.read():
+                    if (line := parse(raw)) is not None:
+                        found.append(line)
+            except OSError as exc:
+                self._warn_once(tail.path, f"cannot read the log file {tail.path}: {type(exc).__name__}")
+        return found
+
+    def _from_containers(self, now: datetime) -> list[LogLine]:
+        if self._containers is None:
+            return []
+        # The first cycle starts from now: the history from before the collector started is not sent.
+        since = self._since or now
+        found: list[LogLine] = []
+        try:
+            names = self._containers.list_monitored()
+        except Exception as exc:  # Docker not reachable: the services report says so as well
+            self._warn_once("docker-list", f"cannot list the containers for their logs: {type(exc).__name__}")
+            return []
+        for name in names:
+            try:
+                text = self._containers.logs(name, since, CONTAINER_TAIL)
+            except (ActionFailed, OSError, AttributeError) as exc:
+                self._warn_once(f"docker-{name}", f"cannot read the logs of {name}: {type(exc).__name__}")
+                continue
+            for raw in text.splitlines():
+                if (line := parse_container_line(raw[:MAX_RAW_LINE], name)) is None:
+                    continue
+                key = (name, line.occurred_at, line.message)
+                if key not in self._recent:
+                    self._recent.append(key)
+                    found.append(line)
+        return found
+
+    def read(self) -> list[dict]:
+        """The lines of this cycle, ready for the payload (an empty list when there is nothing)."""
+        now = self._clock()
+        lines = self._files() + self._from_containers(now)
+        # One second of overlap, because Docker's `since` counts whole seconds; `_recent` drops the repeats.
+        self._since = now - timedelta(seconds=1)
+        return [asdict(l) for l in select(lines)]

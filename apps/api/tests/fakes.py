@@ -33,7 +33,7 @@ class FakeQuery:
 
     # ---- builders
     def select(self, *_a, count=None, **_k): self.op = "select"; self.want_count = count is not None; return self
-    def insert(self, row): self.op, self.payload = "insert", dict(row); return self
+    def insert(self, row): self.op, self.payload = "insert", ([dict(r) for r in row] if isinstance(row, list) else dict(row)); return self
     def update(self, row): self.op, self.payload = "update", dict(row); return self
     def delete(self): self.op = "delete"; return self
 
@@ -57,7 +57,8 @@ class FakeQuery:
     def execute(self):
         rows = self.db.tables.setdefault(self.table, [])
         if self.op == "insert":
-            return SimpleNamespace(data=[self._insert(rows, self.payload)])
+            batch = self.payload if isinstance(self.payload, list) else [self.payload]
+            return SimpleNamespace(data=[self._insert(rows, p) for p in batch])
         if self.op == "upsert":
             return SimpleNamespace(data=self._upsert(rows))
 
