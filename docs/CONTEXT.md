@@ -411,6 +411,8 @@ docker compose (local):
 web: npm run dev
 ```
 
+Built in `infra/docker-compose.yml` (run from the repo root: `docker compose --env-file .env -f infra/docker-compose.yml up --build`; add `--profile collector` once the site is verified and `COLLECTOR_TOKEN` is in `.env`). Ports: 8000 API, 8082 the site through Caddy, 8081 the site directly. A `docker-proxy` (tecnativa/docker-socket-proxy) sits between the collector and the Docker socket and allows only listing, logs and restarts. The collector receives only its own settings, never the Supabase or OpenAI keys. Supabase is not in the file: use a cloud project or `supabase start`.
+
 - Fault injection locally: `docker stop`, `docker pause`, slow/error endpoints, disk fill, polling loop.
 - WhatsApp locally via tunnel, or develop with web chat first.
 - Not reproducible locally: CPU steal / noisy neighbours, real internet latency, real HTTPS.

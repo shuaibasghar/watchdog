@@ -103,6 +103,11 @@ export function useVerifySite() {
   return useMutation({ mutationFn: (siteId: string) => backend.verifySite(siteId), onSettled: refresh });
 }
 
+export function useStartReverify() {
+  const refresh = useRefreshAll();
+  return useMutation({ mutationFn: (siteId: string) => backend.startReverify(siteId), onSettled: refresh });
+}
+
 export function useRotateToken() {
   const refresh = useRefreshAll();
   return useMutation({ mutationFn: (siteId: string) => backend.rotateToken(siteId), onSettled: refresh });

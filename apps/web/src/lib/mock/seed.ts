@@ -20,7 +20,7 @@ export type MetricProfile = {
   ram: number;
   disk: number;
   responseMs: number;
-  /** Normal requests per second. */
+  /** Normal requests per second (the chart shows them per minute). */
   rps: number;
   /** The site stopped answering this many minutes ago (response is empty from then on). */
   downForMinutes?: number;
@@ -68,7 +68,9 @@ export function buildMetrics(profile: MetricProfile, range: MetricRange, now: nu
       responseMs: down
         ? null
         : Math.max(20, Math.round(profile.responseMs * (1 + (r(8) - 0.5) * 0.6 + (r(9) > 0.98 ? 2 : 0) + (spike ? 3 : 0)))),
-      rps: down ? 0 : Math.max(0, Math.round(profile.rps * (1 + wave * 0.3 + (r(10) - 0.5) * 0.4) * (spike ? 12 : 1))),
+      requestsPerMin: down ? 0 : Math.max(0, Math.round(60 * profile.rps * (1 + wave * 0.3 + (r(10) - 0.5) * 0.4) * (spike ? 12 : 1))),
+      // The home page is about a third of normal traffic; a spike spreads over many paths.
+      topPathPerMin: down ? 0 : Math.max(0, Math.round(20 * profile.rps * (1 + wave * 0.3 + (r(10) - 0.5) * 0.4))),
     });
   }
   return points;

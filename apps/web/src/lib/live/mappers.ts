@@ -109,6 +109,8 @@ export type SeriesRow = {
   response_ms: number | null;
   up_ratio: number | null;
   samples: number;
+  requests_per_min: number | null;
+  top_path_per_min: number | null;
 };
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -184,7 +186,7 @@ export function mapSite(row: SiteRow, status: StatusRow | undefined, open: Incid
     name: row.name,
     hostname: row.hostname,
     url: row.url,
-    ownership: row.status === "active" ? "active" : "pending",
+    ownership: row.status === "active" ? "active" : row.status === "suspended" ? "suspended" : "pending",
     status: deriveSiteStatus(row, status, open, now),
     lastSeenAt: status?.updated_at ?? null,
     runtime: settings.runtime,
@@ -459,8 +461,9 @@ export function mapSeries(rows: SeriesRow[]): MetricPoint[] {
     ram: r.ram,
     disk: r.disk,
     responseMs: r.response_ms,
-    // Request rates need access-log parsing, which the collector does not do yet.
-    rps: null,
+    // Only when the collector reads an access log; null otherwise.
+    requestsPerMin: r.requests_per_min ?? null,
+    topPathPerMin: r.top_path_per_min ?? null,
   }));
 }
 

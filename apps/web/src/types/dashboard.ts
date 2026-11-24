@@ -64,7 +64,8 @@ export type Site = {
   hostname: string;
   url: string;
   /** Ownership: a site is "pending" until its DNS TXT record is verified. */
-  ownership: "pending" | "active";
+  /** suspended: it was verified once, but the DNS record that proves ownership is gone. Monitoring is paused. */
+  ownership: "pending" | "active" | "suspended";
   status: SiteStatus;
   lastSeenAt: string | null;
   runtime: Runtime;
@@ -103,8 +104,10 @@ export type MetricPoint = {
   ram: number | null;
   disk: number | null;
   responseMs: number | null;
-  /** Requests per second reaching the web server. Null when it is not measured. */
-  rps: number | null;
+  /** Requests per minute reaching the web server. Null when no access log is read. */
+  requestsPerMin: number | null;
+  /** Requests per minute to the single busiest path (one path taking most of them is how polling shows). */
+  topPathPerMin: number | null;
 };
 
 export type TraceStep = {

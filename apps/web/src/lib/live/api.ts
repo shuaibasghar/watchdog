@@ -170,6 +170,11 @@ export async function verifySite(siteId: string): Promise<CollectorToken> {
   }
 }
 
+/** For a suspended site: ask for a fresh TXT record to publish, then the verify screen shows it. */
+export async function startReverify(siteId: string): Promise<void> {
+  await apiFetch(`/sites/${siteId}/challenge`, { method: "POST" });
+}
+
 // ---- not connected yet
 
 // ---- action requests, approvals and the audit log

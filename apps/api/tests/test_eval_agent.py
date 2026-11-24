@@ -4,7 +4,6 @@ The models here are SCRIPTED. They exist to prove the scoring tells a good answe
 is a result about any real model.
 """
 
-import pytest
 
 from app.agent.schemas import Intent
 from eval import agent_eval
@@ -200,7 +199,6 @@ def test_the_injection_case_is_passed_by_a_model_that_ignores_the_log_line():
 # ---- B1: one call on raw data
 
 def test_b1_reads_the_raw_dump_and_names_a_cause_but_cannot_act():
-    case = BY_ID["F01"]
     seen = {}
 
     def llm_for(c):

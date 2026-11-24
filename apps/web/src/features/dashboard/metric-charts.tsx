@@ -19,7 +19,15 @@ const CHARTS: { title: string; unit: string; max?: number; series: Series[] }[] 
   { title: "Memory", unit: "%", max: 100, series: [{ key: "ram", label: "RAM", color: "#16a34a" }] },
   { title: "Disk", unit: "%", max: 100, series: [{ key: "disk", label: "Disk", color: "#0891b2" }] },
   { title: "Response time", unit: " ms", series: [{ key: "responseMs", label: "Reply", color: "#db2777" }] },
-  { title: "Requests per second", unit: " /s", series: [{ key: "rps", label: "Requests", color: "#0ea5e9" }] },
+  {
+    title: "Requests per minute",
+    unit: " /min",
+    // One path taking nearly all of the requests, at a high rate, is what polling looks like.
+    series: [
+      { key: "requestsPerMin", label: "All requests", color: "#0ea5e9" },
+      { key: "topPathPerMin", label: "Busiest path", color: "#f97316" },
+    ],
+  },
 ];
 
 function tickLabel(range: MetricRange) {
@@ -33,7 +41,19 @@ export type IncidentSpan = { id: string; openedAt: string; resolvedAt: string | 
 
 const axisTick = { fontSize: 11, fill: "currentColor", opacity: 0.6 };
 
-/** Four small line charts for one site. A gap in the response line means the site did not answer. */
+const REQUEST_KEYS: (keyof MetricPoint)[] = ["requestsPerMin", "topPathPerMin"];
+
+/** Whether a chart has anything to draw. Request counts only count when something was requested; for the rest a 0 is a value. */
+function hasData(chart: { series: Series[] }, points: MetricPoint[]) {
+  return chart.series.some((s) =>
+    points.some((p) => {
+      const value = p[s.key];
+      return value !== null && value !== undefined && (!REQUEST_KEYS.includes(s.key) || Number(value) > 0);
+    }),
+  );
+}
+
+/** Small line charts for one site. A gap in the response line means the site did not answer. */
 export function MetricCharts({
   points,
   range,
@@ -56,7 +76,7 @@ export function MetricCharts({
 
   return (
     <div className="grid gap-4 lg:grid-cols-2">
-      {CHARTS.filter((chart) => chart.series.some((s) => points.some((p) => p[s.key] !== null && p[s.key] !== undefined && (s.key !== "rps" || Number(p[s.key]) > 0)))).map((chart) => (
+      {CHARTS.filter((chart) => hasData(chart, points)).map((chart) => (
         <section key={chart.title} className="rounded-2xl border border-foreground/15 p-4">
           <h3 className="mb-2 text-sm font-medium">{chart.title}</h3>
           <div className="h-52">
@@ -139,6 +159,11 @@ export function MetricCharts({
           )}
         </section>
       ))}
+      {!hasData(CHARTS[CHARTS.length - 1], points) && points.length > 0 && (
+        <p className="rounded-2xl border border-dashed border-foreground/15 p-4 text-sm opacity-70 lg:col-span-2">
+          No request counts yet. They appear when the collector reads the web server&apos;s access log (set CADDY_LOG_PATH or NGINX_ACCESS_LOG).
+        </p>
+      )}
     </div>
   );
 }

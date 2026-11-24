@@ -71,6 +71,11 @@ check("collector online and last report", () => {
   assert.deepEqual(mapped.collector, { online: true, lastReportAt: ago(20) });
   assert.equal(mapped.ownership, "active");
 });
+check("a suspended site is suspended, not pending, and shows as unverified", () => {
+  const mapped = mapSite({ ...site, status: "suspended" }, status(), [], NOW);
+  assert.deepEqual([mapped.ownership, mapped.status], ["suspended", "unverified"]);
+});
+check("a site waiting for its first proof is pending", () => assert.equal(mapSite({ ...site, status: "pending_verification" }, undefined, [], NOW).ownership, "pending"));
 check("collector offline when quiet", () => assert.equal(mapSite(site, status({ updated_at: ago(500) }), [], NOW).collector.online, false));
 check("no status row -> no latest, waiting for first report", () => {
   const mapped = mapSite(site, undefined, [], NOW);
@@ -133,15 +138,25 @@ check("log: message is kept as plain text", () => assert.equal(mapErrorLog(log({
 
 // ---- series
 check("series: values and gaps carry over", () => {
-  const points = mapSeries([{ bucket: "2026-11-05T11:00:00Z", cpu: 10, cpu_steal: null, cpu_iowait: 1, ram: 50, disk: 40, response_ms: null, up_ratio: 0, samples: 4 }]);
+  const points = mapSeries([{ bucket: "2026-11-05T11:00:00Z", cpu: 10, cpu_steal: null, cpu_iowait: 1, ram: 50, disk: 40, response_ms: null, up_ratio: 0, samples: 4, requests_per_min: null, top_path_per_min: null }]);
   assert.equal(points[0].at, Date.parse("2026-11-05T11:00:00Z"));
-  assert.deepEqual([points[0].cpu, points[0].cpuSteal, points[0].responseMs, points[0].rps], [10, null, null, null]);
+  assert.deepEqual([points[0].cpu, points[0].cpuSteal, points[0].responseMs, points[0].requestsPerMin], [10, null, null, null]);
+});
+check("series: request rates carry over, and a missing value stays null", () => {
+  const row = { bucket: "2026-11-05T11:00:00Z", cpu: 1, cpu_steal: 0, cpu_iowait: 0, ram: 1, disk: 1, response_ms: 1, up_ratio: 1, samples: 2 };
+  const [busy, quiet] = mapSeries([{ ...row, requests_per_min: 240, top_path_per_min: 200 }, { ...row, requests_per_min: null, top_path_per_min: null }]);
+  assert.deepEqual([busy.requestsPerMin, busy.topPathPerMin], [240, 200]);
+  assert.deepEqual([quiet.requestsPerMin, quiet.topPathPerMin], [null, null]);
+});
+check("series: an older database without the columns gives null, not undefined", () => {
+  const [point] = mapSeries([{ bucket: "2026-11-05T11:00:00Z", cpu: 1, cpu_steal: 0, cpu_iowait: 0, ram: 1, disk: 1, response_ms: 1, up_ratio: 1, samples: 1 } as never]);
+  assert.deepEqual([point.requestsPerMin, point.topPathPerMin], [null, null]);
 });
 check("uptime: weighted by checks", () =>
-  assert.equal(uptimePercent([{ bucket: "a", cpu: 0, cpu_steal: 0, cpu_iowait: 0, ram: 0, disk: 0, response_ms: 0, up_ratio: 1, samples: 90 }, { bucket: "b", cpu: 0, cpu_steal: 0, cpu_iowait: 0, ram: 0, disk: 0, response_ms: 0, up_ratio: 0, samples: 10 }]), 90));
+  assert.equal(uptimePercent([{ bucket: "a", cpu: 0, cpu_steal: 0, cpu_iowait: 0, ram: 0, disk: 0, response_ms: 0, up_ratio: 1, samples: 90, requests_per_min: null, top_path_per_min: null }, { bucket: "b", cpu: 0, cpu_steal: 0, cpu_iowait: 0, ram: 0, disk: 0, response_ms: 0, up_ratio: 0, samples: 10, requests_per_min: null, top_path_per_min: null }]), 90));
 check("uptime: nothing measured -> null", () => {
   assert.equal(uptimePercent([]), null);
-  assert.equal(uptimePercent([{ bucket: "a", cpu: 0, cpu_steal: 0, cpu_iowait: 0, ram: 0, disk: 0, response_ms: 0, up_ratio: null, samples: 5 }]), null);
+  assert.equal(uptimePercent([{ bucket: "a", cpu: 0, cpu_steal: 0, cpu_iowait: 0, ram: 0, disk: 0, response_ms: 0, up_ratio: null, samples: 5, requests_per_min: null, top_path_per_min: null }]), null);
 });
 
 // ---- incidents

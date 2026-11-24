@@ -10,7 +10,7 @@ import { formatDateTime, formatPercent, formatUptime, humanize, shortAgo } from 
 import { useNow } from "@/lib/use-now";
 import type { MetricRange, SiteDetail } from "@/types/dashboard";
 import { ActionsCard } from "./actions-card";
-import { useIncidents, useMetrics, useSite } from "./hooks";
+import { useIncidents, useMetrics, useSite, useStartReverify } from "./hooks";
 import { LiveIndicator } from "./live-indicator";
 import { MetricCharts } from "./metric-charts";
 import { ScanButton } from "./scan-button";
@@ -37,7 +37,45 @@ export function SiteDetailView({ id }: { id: string }) {
   if (site.isPending) return <Loading label="Loading the site..." />;
   if (site.isError) return <LoadError message="This site could not be found." onRetry={() => site.refetch()} />;
   if (unverified) return <Loading label="Opening the verification steps..." />;
-  return <VerifiedSite site={site.data} />;
+  return (
+    <>
+      {site.data.ownership === "suspended" && <SuspendedNotice site={site.data} />}
+      <VerifiedSite site={site.data} />
+    </>
+  );
+}
+
+/** Shown while a site is suspended: what happened, what it means, and the way back. */
+function SuspendedNotice({ site }: { site: SiteDetail }) {
+  const router = useRouter();
+  const reverify = useStartReverify();
+  const [error, setError] = useState<string | null>(null);
+
+  function start() {
+    setError(null);
+    reverify.mutate(site.id, {
+      onSuccess: () => router.push(`/sites/new/${site.id}`),
+      onError: (e) => setError(e.message),
+    });
+  }
+
+  return (
+    <section role="alert" className="mb-4 rounded-2xl border border-red-500/40 bg-red-500/5 p-4 text-sm">
+      <h2 className="font-semibold">Monitoring is paused for {site.hostname}</h2>
+      <p className="mt-1">
+        WatchDog could not find the DNS record that proves you own this domain, several checks in a row. Until you prove it again,
+        this site&apos;s collector is refused (its old token no longer works), no alerts are sent for it and no action can run. What
+        you see below is the last data received.
+      </p>
+      <p className="mt-1 opacity-80">If the record was removed by mistake, add it back. If you no longer own the domain, remove the site in Settings.</p>
+      <div className="mt-3 flex flex-wrap items-center gap-3">
+        <button type="button" onClick={start} disabled={reverify.isPending} className="rounded-lg border border-foreground/30 px-3 py-1.5 font-medium hover:bg-foreground/5 disabled:opacity-50">
+          {reverify.isPending ? "Preparing..." : "Prove ownership again"}
+        </button>
+        {error && <span className="text-red-600">{error}</span>}
+      </div>
+    </section>
+  );
 }
 
 function VerifiedSite({ site }: { site: SiteDetail }) {

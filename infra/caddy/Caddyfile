@@ -1,0 +1,20 @@
+# Local mode: plain HTTP on port 80 inside the compose network (no certificate to get, nothing to expose).
+# On a real server this becomes the site's own name, and Caddy gets its certificate by itself.
+{
+	# Only what the site's visitors would see goes through here; the admin API stays off.
+	admin off
+}
+
+:80 {
+	# One JSON line per request, in a file the collector reads (read-only). Mode 644 so a non-root collector can read it.
+	log {
+		output file /var/log/caddy/access.log {
+			mode 644
+			roll_size 10MiB
+			roll_keep 3
+		}
+		format json
+	}
+
+	reverse_proxy site:8080
+}

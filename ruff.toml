@@ -1,0 +1,6 @@
+# Lint: real mistakes only (syntax errors, unused or undefined names). Style is not enforced.
+line-length = 160
+target-version = "py310"
+
+[lint]
+select = ["E9", "F"]

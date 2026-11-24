@@ -141,7 +141,13 @@ function SiteCard({ site, now }: { site: Site; now: number }) {
 
       <IncidentCallout site={site} now={now} />
 
-      {site.status === "unknown" && (
+      {site.ownership === "suspended" && (
+        <p className="mt-4 rounded-xl border border-red-500/40 bg-red-500/5 p-3 text-xs">
+          Paused: the DNS record that proves ownership is gone. Open the site to prove it again.
+        </p>
+      )}
+
+      {site.status === "unknown" && site.ownership !== "suspended" && (
         <p className="mt-4 rounded-xl border border-foreground/15 p-3 text-xs opacity-80">
           The collector went quiet, so WatchDog cannot see this site. It is not marked down.
         </p>

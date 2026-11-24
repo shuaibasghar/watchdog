@@ -12,7 +12,6 @@ import asyncio
 import logging
 from datetime import datetime, timedelta, timezone
 from typing import Any
-from uuid import UUID
 
 from app import audit
 from app import commands_core as core

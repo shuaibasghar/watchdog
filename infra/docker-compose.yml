@@ -1,4 +1,16 @@
-# Local mode. Services are added here as they are built (caddy, collector, api).
+# Local mode: the demo site behind Caddy, the API, and (when you have a collector token) the collector.
+#
+# Run from the repo root (the .env there is read for the values below):
+#   docker compose --env-file .env -f infra/docker-compose.yml up --build                       site + caddy + api
+#   docker compose --env-file .env -f infra/docker-compose.yml --profile collector up --build   ... and the collector
+#
+# The collector needs a token, and a token exists only after the site was added and verified in the dashboard, which needs
+# the API. So: start without the profile, add the site, put COLLECTOR_TOKEN in the .env at the repo root, then start with it.
+#
+# The API gets the whole .env (it holds the Supabase and OpenAI keys). The collector gets ONLY its own settings, listed
+# one by one below: it must never hold a database key or a model key, because it runs next to the customer's site.
+#
+# Only three ports reach your machine: 8000 (API), 8082 (the site through Caddy) and 8081 (the site directly, to compare).
 name: watchdog
 
 services:
@@ -13,3 +25,78 @@ services:
       watchdog.allow: "true"
       # Reported to the dashboard, so its state is visible.
       watchdog.monitor: "true"
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: watchdog-caddy
+    restart: unless-stopped
+    depends_on:
+      - site
+    ports:
+      - "8082:80"
+    volumes:
+      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-logs:/var/log/caddy
+      - caddy-data:/data
+      - caddy-config:/config
+
+  api:
+    build: ../apps/api
+    container_name: watchdog-api
+    restart: unless-stopped
+    env_file:
+      - ../.env
+    environment:
+      # The dashboard runs on the host (npm run dev), so this is its address as the browser sees it.
+      WEB_ORIGIN: ${WEB_ORIGIN:-http://localhost:3000}
+    ports:
+      - "8000:8000"
+
+  # Lets the collector see and restart containers WITHOUT giving it the whole Docker socket: only listing, reading logs
+  # and restarting are allowed, nothing else (no create, exec, delete or image calls). Not published to the host.
+  docker-proxy:
+    image: tecnativa/docker-socket-proxy:0.3.0
+    container_name: watchdog-docker-proxy
+    restart: unless-stopped
+    profiles: ["collector"]
+    environment:
+      CONTAINERS: 1
+      ALLOW_RESTARTS: 1
+      POST: 0
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+
+  collector:
+    build: ../collector
+    container_name: watchdog-collector
+    restart: unless-stopped
+    profiles: ["collector"]
+    depends_on:
+      api:
+        condition: service_healthy
+      docker-proxy:
+        condition: service_started
+      caddy:
+        condition: service_started
+    environment:
+      COLLECTOR_TOKEN: ${COLLECTOR_TOKEN:-}
+      COLLECT_INTERVAL_SEC: ${COLLECT_INTERVAL_SEC:-30}
+      # Off unless you turn it on, on this machine.
+      ALLOW_ACTIONS: ${ALLOW_ACTIONS:-false}
+      COMMAND_POLL_SEC: ${COMMAND_POLL_SEC:-5}
+      ACTION_VERIFY_SEC: ${ACTION_VERIFY_SEC:-60}
+      # Inside the network: the API by its service name, the site the way a visitor reaches it (through Caddy).
+      API_URL: http://api:8000
+      SITE_URL: http://caddy
+      DOCKER_URL: http://docker-proxy:2375
+      CADDY_LOG_PATH: /var/log/caddy/access.log
+      NGINX_ACCESS_LOG: ""
+      NGINX_ERROR_LOG: ""
+    volumes:
+      # The access log, read-only.
+      - caddy-logs:/var/log/caddy:ro
+
+volumes:
+  caddy-logs:
+  caddy-data:
+  caddy-config:

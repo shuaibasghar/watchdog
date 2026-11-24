@@ -1,0 +1,4 @@
+# Tests of the collector.
+-r requirements.txt
+pytest
+cryptography  # makes the test certificates for the TLS expiry check

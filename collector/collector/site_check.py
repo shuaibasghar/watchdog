@@ -105,7 +105,7 @@ def check_site(url: str, timeout_sec: float = DEFAULT_TIMEOUT_SEC) -> SiteCheck:
         timer.cancel()
         try:
             client.close()
-        except Exception as exc:  # noqa: BLE001
+        except Exception:  # noqa: BLE001
             pass
 
     elapsed_ms = round((time.perf_counter() - started) * 1000)

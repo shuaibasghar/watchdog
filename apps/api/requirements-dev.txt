@@ -1,0 +1,6 @@
+# Tests, lint and the evaluation harness (eval/); not needed to run the API.
+-r requirements.txt
+pyyaml
+pytest
+pytest-asyncio
+ruff

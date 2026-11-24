@@ -712,6 +712,12 @@ export async function addSite(rawHostname: string, runtime: Runtime = "docker", 
  * The first check of a site always says the record is not found yet (DNS takes time to spread),
  * so the "not yet" message can be seen. The next check succeeds and returns the token once.
  */
+/** The demo has no suspended sites; this only keeps the two backends the same shape. */
+export async function startReverify(siteId: string): Promise<void> {
+  await sleep(300);
+  find(siteId);
+}
+
 export async function verifySite(siteId: string): Promise<CollectorToken> {
   await sleep(900);
   const site = find(siteId);

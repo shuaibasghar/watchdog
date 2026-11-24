@@ -1,9 +1,6 @@
-# Collector (runs on the target VPS)
+# Collector (runs on the target VPS): only what it imports, so the image stays small.
 psutil
-docker
 httpx
 pydantic
 pydantic-settings
 python-dotenv
-cryptography
-python-whois
