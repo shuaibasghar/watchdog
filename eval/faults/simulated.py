@@ -41,6 +41,11 @@ class Point:
     response_ms: int | None = None
     http_status: int | None = None
     is_up: bool | None = None
+    # Request counts of the window, as the collector would count them from the access log. Only cases with
+    # `access_log: true` have them; the others are as if no access log were set.
+    requests: int | None = None
+    top_path: str | None = None
+    top_path_requests: int | None = None
 
 
 @dataclass(frozen=True)
@@ -62,11 +67,19 @@ def _clamp(value: float) -> float:
     return min(100.0, max(0.0, value))
 
 
+def _normal_traffic(ctx: Context) -> dict[str, Any]:
+    """A quiet site: about one request every two seconds, the home page taking 30 to 60 % of them."""
+    total = max(1, int(ctx.interval_s * 0.5 * (1 + ctx.rng.gauss(0, 0.2))))
+    top = max(1, int(total * (0.3 + 0.3 * ctx.rng.random())))
+    return {"requests": total, "top_path": "/", "top_path_requests": top}
+
+
 def healthy(ctx: Context) -> Point:
     """A normal, slightly noisy server: CPU around 28%, memory 55%, replies in about 180 ms."""
     wave = math.sin(ctx.t / 3600 * 2 * math.pi)
     rng = ctx.rng
     return Point(
+        **(_normal_traffic(ctx) if ctx.params.get("access_log") else {}),
         t=ctx.t,
         cpu=_clamp(28 + 6 * wave + rng.gauss(0, 3)),
         ram=_clamp(55 + 1.5 * wave + rng.gauss(0, 0.7)),
@@ -146,7 +159,12 @@ def sc_redundant_polling(ctx: Context, base: Point) -> Point | None:
     """A client polls the API far too often: moderate CPU, slightly slower, nothing obviously broken."""
     if not ctx.active:
         return base
-    return _replace(base, cpu=_clamp(68 + ctx.rng.gauss(0, 3)), response_ms=int(480 * (1 + ctx.rng.gauss(0, 0.1))))
+    point = _replace(base, cpu=_clamp(68 + ctx.rng.gauss(0, 3)), response_ms=int(480 * (1 + ctx.rng.gauss(0, 0.1))))
+    if ctx.params.get("access_log"):
+        # The client asks for the same path about four times a second, on top of the normal traffic.
+        polls = max(1, int(ctx.interval_s * 4 * (1 + ctx.rng.gauss(0, 0.1))))
+        point = _replace(point, requests=(base.requests or 0) + polls, top_path="/api/poll", top_path_requests=polls)
+    return point
 
 
 def sc_threshold_hover(ctx: Context, base: Point) -> Point | None:

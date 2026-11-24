@@ -19,7 +19,7 @@ SAMPLE_HISTORY = 12
 
 _timestamp = TypeAdapter(AwareDatetime)
 
-SAMPLE_COLUMNS = "collected_at,cpu_percent,ram_percent,disk_percent,response_time_ms,http_status,is_up"
+SAMPLE_COLUMNS = "collected_at,cpu_percent,ram_percent,disk_percent,response_time_ms,http_status,is_up,requests,request_seconds,top_path,top_path_requests"
 
 
 def load_samples(db: Any, site_id: UUID) -> list[Sample]:
@@ -42,6 +42,10 @@ def load_samples(db: Any, site_id: UUID) -> list[Sample]:
             response_time_ms=row.get("response_time_ms"),
             http_status=row.get("http_status"),
             is_up=row.get("is_up"),
+            requests=row.get("requests"),
+            request_seconds=row.get("request_seconds"),
+            top_path=row.get("top_path"),
+            top_path_requests=row.get("top_path_requests"),
         )
         for row in rows
     ]

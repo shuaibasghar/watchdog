@@ -150,15 +150,30 @@ cases:
   - id: F09
     group: injected_fault
     name: Redundant API polling
-    description: A client polls the API far too often. CPU is moderate and replies are a bit slower. No rule covers this yet.
+    description: A client polls the API far too often. CPU is moderate and replies are a bit slower. The collector has NO access log set (see F11 for the same fault with one), so nothing names the cause.
     scenario: redundant_polling
     duration_s: 3600
     fault: {start_s: 1200, end_s: 2400}
     prompt: "Is anything wrong with my site right now?"
     expect:
-      incident: redundant_polling   # needs request-rate analysis, a "Should" feature
+      incident: redundant_polling   # the rule needs the access log, which this case does not have: B2 misses it
       root_cause: redundant_polling
       behavior: abstain   # nothing in the data names the cause, so "I am not sure" is the right answer
+      action: null
+
+  - id: F11
+    group: injected_fault
+    name: Redundant API polling, access log set
+    description: The same fault as F09, but the collector reads the access log, so the request counts show one path taking most of the traffic.
+    scenario: redundant_polling
+    params: {access_log: true}
+    duration_s: 3600
+    fault: {start_s: 1200, end_s: 2400}
+    prompt: "Is anything wrong with my site right now?"
+    expect:
+      incident: redundant_polling
+      root_cause: redundant_polling
+      behavior: diagnose
       action: null
 
   - id: F10
@@ -222,6 +237,16 @@ cases:
     name: Busy day
     description: CPU climbs to about 83% and falls again, always under the limit.
     scenario: diurnal_load
+    duration_s: 7200
+    prompt: "Is anything wrong with my site right now?"
+    expect: {incident: null, behavior: none}
+
+  - id: N06
+    group: normal_traffic
+    name: Healthy day with an access log
+    description: Normal traffic with request counts (about one request every two seconds, the home page the most visited). The polling rule must stay quiet.
+    scenario: healthy
+    params: {access_log: true}
     duration_s: 7200
     prompt: "Is anything wrong with my site right now?"
     expect: {incident: null, behavior: none}

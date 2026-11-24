@@ -65,7 +65,7 @@ The first run found three gaps in the rules, and they were fixed before freezing
 | Disk filling (82% to 96% in 20 min) | 720 s | 330 s |
 | 5xx spike | only as `site_down`, by chance (never the right type) | `error_spike`, 150 s in every run |
 
-Still open: **redundant API polling** has no rule (it needs request-rate analysis), so B2 misses it in every run.
+**Redundant API polling** has a rule now, but it needs the access log: F11 (the fault with request counts) is found in every run, F09 (the same fault with no access log) is still missed by design and is the abstention case. N06 is a healthy day with request counts and must not alarm.
 No false alarm and no flapping on the 5 normal-traffic cases, including CPU hovering at the limit.
 
 These rules were designed from general reasoning (time to exhaustion, intermittent failures), not by searching for values that make

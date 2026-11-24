@@ -119,6 +119,7 @@ export type IncidentType = "site_down" | "high_cpu" | "high_memory" | "disk_pres
   | "slow_response"
   | "suspected_attack"
   | "error_spike"
+  | "redundant_polling"
   | "container_crash"
   | "collector_offline"
   | "ssl_expiry"

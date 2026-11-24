@@ -120,9 +120,37 @@ def test_slow_cpu_memory_and_disk_faults_are_found_with_their_own_type():
     assert run("F06").ttd_s < 600 and run("F07").ttd_s < 600
 
 
-def test_a_fault_no_rule_covers_is_a_miss_not_a_crash():
+def test_a_fault_the_data_cannot_show_is_a_miss_not_a_crash():
+    # F09 has no access log, so there are no request counts for the polling rule to look at.
     score = run("F09")
     assert score.detected is False and score.ttd_s is None and score.false_alarms == 0
+
+
+def test_the_same_fault_with_an_access_log_is_found_in_every_run_and_closes():
+    for seed in SETTINGS.seeds:
+        score = run("F11", seed)
+        assert score.exact and score.false_alarms == 0 and score.flaps == 0, seed
+        assert score.ttd_s <= 4 * INTERVAL + INTERVAL and score.ttr_s is not None and score.ttr_s <= 4 * INTERVAL, seed
+
+
+def test_healthy_traffic_with_an_access_log_raises_no_alarm():
+    for seed in SETTINGS.seeds:
+        score = run("N06", seed)
+        assert score.false_alarms == 0 and score.events == [], seed
+
+
+def test_only_the_cases_with_an_access_log_have_request_counts():
+    from eval.faults.simulated import Fault as F, generate
+
+    def points(params):
+        return generate("redundant_polling", duration_s=3600, interval_s=INTERVAL, fault=F(1200, 2400), seed=1, params=params)
+
+    assert all(p.requests is None for p in points({}))
+    with_log = points({"access_log": True})
+    during = [p for p in with_log if 1200 <= p.t < 2400]
+    before = [p for p in with_log if p.t < 1200]
+    assert all(p.top_path == "/api/poll" and p.top_path_requests > 0.8 * p.requests for p in during)
+    assert all(p.top_path == "/" and p.top_path_requests * 60 / INTERVAL < 60 for p in before)
 
 
 def test_a_5xx_spike_is_found_as_an_error_spike_quickly_in_every_run():
@@ -150,9 +178,9 @@ def test_every_case_runs_with_every_seed_and_gives_the_same_answer_twice():
 def test_the_baseline_summary_adds_up():
     per_case = harness.run_rule_baseline(CASES, SETTINGS)
     summary = harness.overall(per_case)
-    assert summary["fault_cases"] == 10 and summary["fault_runs"] == 30
+    assert summary["fault_cases"] == 11 and summary["fault_runs"] == 33
     assert summary["missed_cases"] == ["F09"] and summary["normal_cases_with_false_alarms"] == []
-    assert summary["detected_runs"] == 27 and summary["exact_type_runs"] == 27
+    assert summary["detected_runs"] == 30 and summary["exact_type_runs"] == 30
 
 
 # ---- scoring rules (hand made events)

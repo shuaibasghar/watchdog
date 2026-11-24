@@ -87,6 +87,14 @@ class World:
 
     # ---- what one sample stores
 
+    def _traffic(self, point: Point) -> dict[str, Any]:
+        if point.requests is None:
+            return {}
+        return {
+            "requests": point.requests, "request_seconds": self.interval_s,
+            "top_path": point.top_path, "top_path_requests": point.top_path_requests,
+        }
+
     def _ingest(self, point: Point, now: datetime) -> None:
         stamp = now.isoformat()
         self.db.rows("metrics").append(
@@ -94,6 +102,8 @@ class World:
                 "site_id": str(SITE_ID), "tenant_id": str(TENANT_ID), "collected_at": stamp,
                 "cpu_percent": point.cpu, "ram_percent": point.ram, "disk_percent": point.disk,
                 "response_time_ms": point.response_ms, "http_status": point.http_status, "is_up": point.is_up,
+                # Only present when the case has an access log, as a collector without one sends nothing.
+                **self._traffic(point),
             }
         )
         self.db.table("site_status").upsert(

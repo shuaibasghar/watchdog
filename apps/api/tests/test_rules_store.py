@@ -152,3 +152,33 @@ def test_the_silence_check_survives_a_lost_race():
     db = silent_setup(minutes_ago=5)
     db.fail_inserts["incidents"] = APIError({"code": "23505", "message": "dup"})
     assert check_silent_collectors(db, NOW) == 0
+
+
+def test_the_traffic_columns_reach_the_rules():
+    from app.rules.store import SAMPLE_COLUMNS
+
+    for column in ("requests", "request_seconds", "top_path", "top_path_requests"):
+        assert column in SAMPLE_COLUMNS.split(",")
+
+
+def test_polling_rows_from_the_database_open_and_then_close_the_incident():
+    db = FakeDB()
+    add_samples(db, 4, is_up=True, requests=110, request_seconds=30, top_path="/api/poll", top_path_requests=100)
+    run_rules(db, TENANT, SITE)
+    [row] = incidents(db, "redundant_polling", "open")
+    assert row["evidence"]["path"] == "/api/poll" and row["severity"] == "warning"
+    add_samples(db, 3, start=4, is_up=True, requests=12, request_seconds=30, top_path="/", top_path_requests=3)
+    run_rules(db, TENANT, SITE)
+    assert incidents(db, "redundant_polling", "open") == [] and len(incidents(db, "redundant_polling", "resolved")) == 1
+
+
+def test_migration_0027_allows_the_new_type_and_keeps_the_old_ones():
+    from pathlib import Path
+
+    sql = (Path(__file__).resolve().parents[3] / "supabase" / "migrations" / "0027_incident_type_redundant_polling.sql").read_text(encoding="utf-8")
+    old = (Path(__file__).resolve().parents[3] / "supabase" / "migrations" / "0020_incident_types_and_severity.sql").read_text(encoding="utf-8")
+    import re
+
+    old_types = set(re.findall(r"'(\w+)'", old.split("add column severity")[0]))
+    new_types = set(re.findall(r"'(\w+)'", sql))
+    assert new_types == old_types | {"redundant_polling"}

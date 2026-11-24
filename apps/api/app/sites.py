@@ -290,3 +290,35 @@ def change_settings(site_id: UUID, body: SiteSettingsIn, user: CurrentUser = Dep
         details={"site": site.get("name"), "actions_enabled": settings.get("actions_enabled") is True, "allowed_targets": settings.get(key, [])},
     )
     return {"actions_enabled": settings.get("actions_enabled") is True, "allowed_targets": settings.get(key, [])}
+
+
+@router.post("/{site_id}/rotate-token")
+def rotate_token(site_id: UUID, user: CurrentUser = Depends(get_current_user)) -> dict:
+    """Issue a new collector token. The old one stops working at once, and the new one is shown once.
+
+    For a lost or leaked token: only the hash is stored, so a lost token cannot be shown again. The collector keeps
+    failing with 401 until COLLECTOR_TOKEN in its .env is replaced and it is restarted.
+    """
+    site = _own_site(site_id, user)
+    if site["status"] != "active":
+        # A pending site has no token yet; a suspended one gets a token when it is verified again.
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Verify the domain first.")
+
+    db = get_supabase()
+    new_token = generate_token()
+    rotated = (
+        db.table("sites")
+        .update({"collector_token_hash": hash_token(new_token)})
+        .eq("id", site["id"])
+        .eq("tenant_id", site["tenant_id"])
+        # Not if the site was suspended in the meantime.
+        .eq("status", "active")
+        .execute()
+        .data
+    )
+    if not rotated:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Verify the domain first.")
+
+    # The token itself is never written to the audit log.
+    audit.write(db, user.tenant_id, site["id"], "token_rotated", audit.owner(user.id), details={"site": site.get("hostname")})
+    return {"site_id": site["id"], "collector_token": new_token}

@@ -59,6 +59,16 @@ class Thresholds:
     disk_trend_eta_s: float = 6 * 3600
     disk_trend_min_rise: float = 0.5
 
+    # Redundant polling: one path takes most of the requests, at a rate no person browsing would reach. It needs the
+    # access log (traffic counts); without it the rule stays silent. The rate is requests per minute to that one path.
+    poll_window: int = 4
+    poll_min_rate: float = 120
+    poll_min_share: float = 0.8
+    # Closes when the busiest path is clearly calmer for `poll_clear_window` samples that have traffic.
+    poll_clear_rate: float = 60
+    poll_clear_share: float = 0.5
+    poll_clear_window: int = 3
+
     # A monitored container or process that is not running for this long is a crash (a restart that takes a few seconds is not).
     service_down_after_sec: int = 60
 

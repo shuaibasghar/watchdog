@@ -28,6 +28,22 @@ class Sample:
     response_time_ms: int | None = None
     http_status: int | None = None
     is_up: bool | None = None
+    # Traffic of the window this sample covers (from the access log); None when the collector has no access log.
+    requests: int | None = None
+    request_seconds: int | None = None
+    top_path: str | None = None
+    top_path_requests: int | None = None
+
+    def top_rate_per_min(self) -> float | None:
+        """Requests per minute to the busiest path, or None without traffic data."""
+        if self.top_path_requests is None or not self.request_seconds:
+            return None
+        return self.top_path_requests * 60 / self.request_seconds
+
+    def top_share(self) -> float | None:
+        if self.top_path_requests is None or not self.requests:
+            return None
+        return self.top_path_requests / self.requests
 
 
 @dataclass(frozen=True)
@@ -55,6 +71,7 @@ def evaluate(samples: Sequence[Sample], thresholds: Thresholds = DEFAULT_THRESHO
     _site_down(ordered, thresholds, result)
     _error_spike(ordered, thresholds, result)
     _slow_response(ordered, thresholds, result)
+    _redundant_polling(ordered, thresholds, result)
     _sustained(
         ordered, thresholds, result,
         type_="high_cpu", label="CPU", get=lambda s: s.cpu_percent,
@@ -112,6 +129,34 @@ def _error_spike(samples: Sequence[Sample], t: Thresholds, result: Evaluation) -
         )
     elif not any(up is False for up in window[-t.spike_clear_window:]):
         result.clear.add("error_spike")
+
+
+def _redundant_polling(samples: Sequence[Sample], t: Thresholds, result: Evaluation) -> None:
+    """One path is requested far too often: the same path in every one of the last `poll_window` samples, at a high rate,
+    and it takes most of the requests. Samples without traffic data are skipped, so a site without an access log never
+    fires or clears this."""
+    with_traffic = [s for s in samples if s.top_rate_per_min() is not None and s.top_path]
+    recent = with_traffic[-t.poll_window:]
+    if len(recent) == t.poll_window and len({s.top_path for s in recent}) == 1 and all(
+        s.top_rate_per_min() >= t.poll_min_rate and (s.top_share() or 0) >= t.poll_min_share for s in recent
+    ):
+        rate = round(min(s.top_rate_per_min() for s in recent))
+        share = min(s.top_share() or 0 for s in recent)
+        result.firing["redundant_polling"] = Finding(
+            type="redundant_polling",
+            severity="warning",
+            title=f"{recent[-1].top_path} is requested about {rate} times a minute ({round(share * 100)}% of all requests)",
+            evidence={
+                "path": recent[-1].top_path, "requests_per_minute": rate, "share_of_requests": round(share, 2),
+                "limit_per_minute": t.poll_min_rate, "checks": t.poll_window,
+            },
+        )
+        return
+    calm = with_traffic[-t.poll_clear_window:]
+    if len(calm) == t.poll_clear_window and all(
+        (s.top_rate_per_min() or 0) < t.poll_clear_rate or (s.top_share() or 0) < t.poll_clear_share for s in calm
+    ):
+        result.clear.add("redundant_polling")
 
 
 def _slow_response(samples: Sequence[Sample], t: Thresholds, result: Evaluation) -> None:

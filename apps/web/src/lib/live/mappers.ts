@@ -415,6 +415,10 @@ export function mapAudit(row: AuditRow, siteName: string): AuditEntry {
       event = "Settings changed";
       detail = `${siteName}: actions ${d.actions_enabled === true ? "on" : "off"}, allowed: ${Array.isArray(d.allowed_targets) && d.allowed_targets.length ? d.allowed_targets.join(", ") : "nothing"}.`;
       break;
+    case "token_rotated":
+      event = "Collector token replaced";
+      detail = `${siteName}: the old token no longer works. Update COLLECTOR_TOKEN on the server.`;
+      break;
     default:
       event = row.event.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
       detail = where;
