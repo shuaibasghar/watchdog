@@ -44,6 +44,7 @@ def ingest(
             "site_id": str(site.id),
             "tenant_id": str(site.tenant_id),
             "is_up": sample["is_up"],
+            "error_kind": sample["error_kind"],
             "cpu_percent": sample["cpu_percent"],
             "ram_percent": sample["ram_percent"],
             "disk_percent": sample["disk_percent"],

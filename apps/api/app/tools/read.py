@@ -88,7 +88,7 @@ def get_status(ctx: ToolContext, _args: NoArgs) -> tuple[dict[str, Any], str]:
     site = _site_row(ctx)
     status_row = _first(
         ctx.db.table("site_status")
-        .select("is_up,cpu_percent,ram_percent,disk_percent,response_time_ms,http_status,updated_at")
+        .select("is_up,error_kind,cpu_percent,ram_percent,disk_percent,response_time_ms,http_status,updated_at")
         .eq("site_id", str(ctx.site_id))
         .eq("tenant_id", str(ctx.tenant_id))
         .limit(1)
@@ -123,6 +123,7 @@ def get_status(ctx: ToolContext, _args: NoArgs) -> tuple[dict[str, Any], str]:
             "response_time_ms": status_row.get("response_time_ms"),
             "http_status": status_row.get("http_status"),
             "last_check_found_site_up": status_row.get("is_up"),
+            "last_check_failure": status_row.get("error_kind"),
         },
         "open_incidents": [
             {

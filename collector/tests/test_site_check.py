@@ -69,7 +69,11 @@ def test_redirect_is_followed(server):
 
 def test_redirect_loop_is_down_without_status(server):
     c = check_site(server + "/loop")
-    assert (c.is_up, c.http_status, c.response_time_ms) == (False, None, None)
+    assert (c.is_up, c.http_status, c.response_time_ms, c.error_kind) == (False, None, None, "redirects")
+
+
+def test_an_answer_has_no_error_kind(server):
+    assert check_site(server + "/status/503").error_kind is None
 
 
 def test_refused_connection_is_down():
@@ -77,13 +81,36 @@ def test_refused_connection_is_down():
     s.bind(("127.0.0.1", 0))
     port = s.getsockname()[1]
     s.close()
-    assert check_site(f"http://127.0.0.1:{port}/").is_up is False
+    c = check_site(f"http://127.0.0.1:{port}/")
+    assert (c.is_up, c.error_kind) == (False, "refused")
+
+
+def test_unresolvable_name_is_dns():
+    c = check_site("http://no-such-host.invalid/")
+    assert (c.is_up, c.error_kind) == (False, "dns")
+
+
+@pytest.mark.parametrize("url", ["", "not a url", "ftp://x/"])
+def test_an_unusable_address_is_unknown_not_down(url):
+    c = check_site(url)
+    assert (c.is_up, c.error_kind) == (None, "bad_url")
+
+
+def test_a_silent_server_is_a_timeout():
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    s.listen(5)  # accepts the connection at the OS level and never answers
+    try:
+        c = check_site(f"http://127.0.0.1:{s.getsockname()[1]}/", timeout_sec=0.5)
+    finally:
+        s.close()
+    assert (c.is_up, c.error_kind) == (False, "timeout")
 
 
 @pytest.mark.parametrize("url", ["", "not a url", "http://", "http://exa mple.com", "ftp://x/", "http://\u0000bad/"])
 def test_bad_addresses_never_raise(url):
     c = check_site(url)
-    assert c.is_up is False and c.http_status is None
+    assert c.http_status is None and c.is_up is not True and c.error_kind is not None
 
 
 def test_proxy_variables_are_ignored(server, monkeypatch):
@@ -99,6 +126,6 @@ def test_total_deadline_cuts_a_slow_drip(server, monkeypatch):
     started = time.perf_counter()
     c = check_site(server + "/drip", timeout_sec=5.0)
     took = time.perf_counter() - started
-    assert c.is_up is False and c.http_status is None
+    assert (c.is_up, c.http_status, c.error_kind) == (False, None, "deadline")
     # the drip would last 20 s and every step stays inside the 5 s step timeout; the deadline is 5 s (max of both)
     assert took < 8

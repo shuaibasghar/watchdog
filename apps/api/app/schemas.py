@@ -27,6 +27,9 @@ class ServiceIn(BaseModel):
     restarts: int = Field(0, ge=0, le=1_000_000)
 
 
+ERROR_KINDS = frozenset({"timeout", "dns", "refused", "tls", "redirects", "deadline", "bad_url", "other"})
+
+
 class MetricsIn(BaseModel):
     """One metrics sample sent by the collector. Every measurement is optional because
     a failed check (for example the site is down) can leave some values missing."""
@@ -41,11 +44,21 @@ class MetricsIn(BaseModel):
     response_time_ms: int | None = Field(None, ge=0)
     http_status: int | None = Field(None, ge=100, le=599)
     is_up: bool | None = None
+    # Why the check got no answer. A word this API does not know (from a newer collector) becomes "other" rather than
+    # costing the sample.
+    error_kind: str | None = None
     # Left out when the collector could not read Docker or PM2, so the API keeps what it knew. An empty list means
     # "I looked and found none".
     services: list[ServiceIn] | None = Field(None, max_length=MAX_SERVICES)
     # Error lines of the web server and the containers, already cleaned by the collector. Left out when there are none.
     logs: list[Any] | None = Field(None, max_length=MAX_LOG_LINES)
+
+    @field_validator("error_kind")
+    @classmethod
+    def known_error_kind(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return value if value in ERROR_KINDS else "other"
 
     @field_validator("services")
     @classmethod
