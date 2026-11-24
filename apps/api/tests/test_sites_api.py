@@ -174,6 +174,14 @@ def test_verifying_activates_the_site_and_shows_the_collector_token_once(client,
     assert challenge["verified_at"] is not None
 
 
+def test_verifying_a_suspended_site_again_starts_the_ownership_re_check_from_zero(client, db):
+    site = make_site(db)
+    site.update({"status": "suspended", "txt_missing_checks": 4, "txt_checked_at": "2020-01-01T00:00:00+00:00"})
+    make_challenge(db, site)
+    assert client.post(f"/sites/{site['id']}/verify").json()["verified"] is True
+    assert site["txt_missing_checks"] == 0 and site["txt_checked_at"] > "2020-01-02" and site["status"] == "active"
+
+
 def test_verifying_again_never_shows_the_token_again(client, db):
     site = make_site(db)
     make_challenge(db, site)

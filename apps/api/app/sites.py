@@ -225,6 +225,9 @@ def verify_site(site_id: UUID, user: CurrentUser = Depends(get_current_user)) ->
                 "verified_at": _now().isoformat(),
                 "verification_method": "dns_txt",
                 "collector_token_hash": hash_token(collector_token),
+                # A fresh proof: the re-check starts counting from zero.
+                "txt_missing_checks": 0,
+                "txt_checked_at": _now().isoformat(),
             })
             .eq("id", site["id"])
             # Only if still pending/suspended: a parallel verify must not issue a second token.

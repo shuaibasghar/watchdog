@@ -13,14 +13,15 @@ from app.db.client import get_supabase
 from app.domain_job import domain_loop
 from app.ingest import router as ingest_router
 from app.onboarding import router as onboarding_router
+from app.ownership_job import ownership_loop
 from app.rules.silence import silence_loop
 from app.sites import router as sites_router
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    """Start the timers (silent collectors, stuck commands, domain expiry), and stop them on shutdown."""
-    timers = [asyncio.create_task(silence_loop()), asyncio.create_task(sweep_loop()), asyncio.create_task(domain_loop())] if get_settings().supabase_url else []
+    """Start the timers (silent collectors, stuck commands, domain expiry, domain ownership), and stop them on shutdown."""
+    timers = [asyncio.create_task(silence_loop()), asyncio.create_task(sweep_loop()), asyncio.create_task(domain_loop()), asyncio.create_task(ownership_loop())] if get_settings().supabase_url else []
     yield
     for task in timers:
         task.cancel()
