@@ -10,6 +10,7 @@ from app.commands_api import router as commands_router
 from app.commands_api import sweep_loop
 from app.config import get_settings
 from app.db.client import get_supabase
+from app.domain_job import domain_loop
 from app.ingest import router as ingest_router
 from app.onboarding import router as onboarding_router
 from app.rules.silence import silence_loop
@@ -18,8 +19,8 @@ from app.sites import router as sites_router
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    """Start the timer that looks for silent collectors, and stop it on shutdown."""
-    timers = [asyncio.create_task(silence_loop()), asyncio.create_task(sweep_loop())] if get_settings().supabase_url else []
+    """Start the timers (silent collectors, stuck commands, domain expiry), and stop them on shutdown."""
+    timers = [asyncio.create_task(silence_loop()), asyncio.create_task(sweep_loop()), asyncio.create_task(domain_loop())] if get_settings().supabase_url else []
     yield
     for task in timers:
         task.cancel()

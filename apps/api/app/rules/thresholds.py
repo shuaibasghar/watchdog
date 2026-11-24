@@ -75,6 +75,11 @@ class Thresholds:
     ssl_critical_days: int = 3
     ssl_clear_days: int = 21
 
+    # Domain expiry (days before the registry date): a warning, critical close to the date, closes only after a renewal.
+    domain_warn_days: int = 30
+    domain_critical_days: int = 7
+    domain_clear_days: int = 45
+
     # A monitored container or process that is not running for this long is a crash (a restart that takes a few seconds is not).
     service_down_after_sec: int = 60
 
