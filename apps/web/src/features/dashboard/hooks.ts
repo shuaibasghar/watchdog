@@ -89,6 +89,14 @@ export function useSetActions() {
   });
 }
 
+export function useSetDeploys() {
+  const refresh = useRefreshAll();
+  return useMutation({
+    mutationFn: (input: { siteId: string; enabled: boolean }) => backend.setDeploysEnabled(input.siteId, input.enabled),
+    onSettled: refresh,
+  });
+}
+
 export function useAddSite() {
   const refresh = useRefreshAll();
   return useMutation({

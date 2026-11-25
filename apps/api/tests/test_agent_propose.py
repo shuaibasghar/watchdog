@@ -217,11 +217,19 @@ def test_the_wrong_kind_of_restart_for_the_site_is_refused():
     assert commands(db) == [] and db.rows("audit_log")[0]["details"]["code"] == "wrong_runtime"
 
 
-def test_redeploy_and_rollback_can_be_asked_for_too():
+def test_redeploy_and_rollback_can_be_asked_for_too_once_the_owner_turned_deploys_on():
     for name in ("redeploy", "rollback"):
         db = make_db()
+        db.rows("sites")[0]["settings"]["deploys_enabled"] = True
         chat(db, f"Please {name}", action_llm(action=name))
-        assert commands(db)[0]["action"] == name
+        assert commands(db)[0]["action"] == name and commands(db)[0]["status"] == "pending"
+
+
+def test_redeploy_and_rollback_are_refused_while_the_deploy_switch_is_off_even_with_actions_on():
+    for name in ("redeploy", "rollback"):
+        db = make_db(actions=True)
+        chat(db, f"Please {name}", action_llm(action=name))
+        assert commands(db) == [] and db.rows("audit_log")[0]["details"]["code"] == "deploys_off"
 
 
 def test_an_action_the_model_invents_is_dropped_and_the_owner_is_asked():

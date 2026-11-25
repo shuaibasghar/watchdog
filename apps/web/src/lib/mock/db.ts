@@ -67,6 +67,7 @@ function seedState(): State {
       runtime: "docker",
       proxy: "caddy",
       actionsEnabled: true,
+      deploysEnabled: false,
       latest: { cpu: 34, cpuSteal: 0.4, cpuIowait: 1.2, ram: 61, disk: 58, responseMs: 182, httpStatus: 200 },
       openIncidents: 0,
       collector: { online: true, lastReportAt: iso(now - 12_000) },
@@ -101,6 +102,7 @@ function seedState(): State {
       runtime: "pm2",
       proxy: "nginx",
       actionsEnabled: true,
+      deploysEnabled: false,
       latest: { cpu: 7, cpuSteal: 0.1, cpuIowait: 0.3, ram: 48, disk: 71, responseMs: null, httpStatus: null },
       openIncidents: 1,
       collector: { online: true, lastReportAt: iso(now - 15_000) },
@@ -129,6 +131,7 @@ function seedState(): State {
       runtime: "docker",
       proxy: "caddy",
       actionsEnabled: false,
+      deploysEnabled: false,
       latest: { cpu: 52, cpuSteal: 6.5, cpuIowait: 9.8, ram: 74, disk: 49, responseMs: 2410, httpStatus: 200 },
       openIncidents: 1,
       collector: { online: true, lastReportAt: iso(now - 8_000) },
@@ -157,6 +160,7 @@ function seedState(): State {
       runtime: "pm2",
       proxy: "nginx",
       actionsEnabled: false,
+      deploysEnabled: false,
       latest: { cpu: 18, cpuSteal: 0.2, cpuIowait: 0.5, ram: 39, disk: 33, responseMs: 210, httpStatus: 200 },
       openIncidents: 0,
       collector: { online: false, lastReportAt: iso(now - 9 * MINUTE) },
@@ -182,6 +186,7 @@ function seedState(): State {
       runtime: "docker",
       proxy: "none",
       actionsEnabled: false,
+      deploysEnabled: false,
       latest: null,
       openIncidents: 0,
       collector: { online: false, lastReportAt: null },
@@ -424,6 +429,7 @@ function toDetail(record: SiteRecord): SiteDetail {
     runtime: record.runtime,
     proxy: record.proxy,
     actionsEnabled: record.actionsEnabled,
+    deploysEnabled: record.deploysEnabled,
     latest: record.latest,
     openIncidents: openIncidentCount(record.id),
     collector: record.collector,
@@ -451,6 +457,7 @@ function toSite(record: SiteRecord): Site {
     runtime: detail.runtime,
     proxy: detail.proxy,
     actionsEnabled: detail.actionsEnabled,
+    deploysEnabled: detail.deploysEnabled,
     latest: detail.latest,
     openIncidents: detail.openIncidents,
     collector: detail.collector,
@@ -621,6 +628,9 @@ export async function requestAction(siteId: string, action: CommandAction, targe
   if (site.ownership !== "active") throw new Error("Verify the domain first.");
   if (!site.actionsEnabled) throw new Error("Actions are turned off for this site. Turn them on in Settings first.");
   if (!ALLOWED_ACTIONS.includes(action)) throw new Error("That action is not allowed.");
+  if ((action === "redeploy" || action === "rollback") && !site.deploysEnabled) {
+    throw new Error("Redeploy and rollback are off for this site. Turn them on in Settings first.");
+  }
   if (action === "restart_container" && site.runtime !== "docker") throw new Error("This site does not run in Docker.");
   if (action === "restart_pm2_process" && site.runtime !== "pm2") throw new Error("This site does not run under PM2.");
   if (!site.allowedTargets.includes(target)) throw new Error(`${target} is not on the allowed list for this site. Change it in Settings.`);
@@ -659,6 +669,15 @@ export async function setActionsEnabled(siteId: string, enabled: boolean): Promi
   return toSite(site);
 }
 
+export async function setDeploysEnabled(siteId: string, enabled: boolean): Promise<Site> {
+  await sleep(300);
+  const site = find(siteId);
+  if (site.ownership !== "active") throw new Error("Verify the domain before turning on redeploy and rollback.");
+  site.deploysEnabled = enabled;
+  log("Owner", enabled ? "Deploys turned on" : "Deploys turned off", `${site.name}: redeploy and rollback ${enabled ? "may" : "may not"} be requested.`);
+  return toSite(site);
+}
+
 export async function setAllowedTargets(siteId: string, targets: string[]): Promise<Site> {
   await sleep(250);
   const site = find(siteId);
@@ -689,6 +708,7 @@ export async function addSite(rawHostname: string, runtime: Runtime = "docker", 
     runtime,
     proxy,
     actionsEnabled: false,
+    deploysEnabled: false,
     latest: null,
     openIncidents: 0,
     collector: { online: false, lastReportAt: null },

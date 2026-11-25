@@ -65,7 +65,8 @@ def test_a_docker_action_is_refused_on_a_pm2_site_and_the_other_way_round():
     assert ask(action="restart_pm2_process", ctx=site(runtime="docker")).code == "wrong_runtime"
     assert ask(action="restart_pm2_process", ctx=site(runtime="pm2")).allowed
     # Redeploy and rollback work on either.
-    assert ask(action="redeploy", ctx=site(runtime="pm2")).allowed and ask(action="rollback").allowed
+    deploys = site(runtime="pm2", deploys_enabled=True)
+    assert ask(action="redeploy", ctx=deploys).allowed and ask(action="rollback", ctx=site(deploys_enabled=True)).allowed
 
 
 @pytest.mark.parametrize("params", [{"force": True}, {"flags": "-rf"}, {"path": "/etc"}, {"x": None}])
@@ -97,7 +98,7 @@ def test_a_request_already_waiting_is_a_duplicate():
     assert ask(past=[past(status="pending")]).code == "duplicate_pending"
     # A different target or action is a different request.
     assert ask(target="worker", past=[past(status="pending")]).allowed
-    assert ask(action="redeploy", past=[past(status="pending")]).allowed
+    assert ask(action="redeploy", ctx=site(deploys_enabled=True), past=[past(status="pending")]).allowed
 
 
 def test_an_action_that_is_running_cannot_be_asked_for_again():
@@ -115,7 +116,7 @@ def test_cooldown_after_an_action_finished():
 
 def test_cooldown_is_per_action_and_target():
     assert ask(target="worker", past=[past(target="web", minutes_ago=1)]).allowed
-    assert ask(action="redeploy", past=[past(minutes_ago=1)]).allowed
+    assert ask(action="redeploy", ctx=site(deploys_enabled=True), past=[past(minutes_ago=1)]).allowed
 
 
 def test_a_loop_of_restarts_hits_the_daily_limit():

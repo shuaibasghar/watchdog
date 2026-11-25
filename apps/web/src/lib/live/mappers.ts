@@ -121,13 +121,15 @@ const strings = (value: unknown): string[] =>
 
 // ---- sites
 
-export function readSettings(row: SiteRow): { runtime: Runtime; proxy: Proxy; actionsEnabled: boolean; allowedTargets: string[] } {
+export function readSettings(row: SiteRow): { runtime: Runtime; proxy: Proxy; actionsEnabled: boolean; deploysEnabled: boolean; allowedTargets: string[] } {
   const settings = isRecord(row.settings) ? row.settings : {};
   return {
     runtime: settings.runtime === "pm2" ? "pm2" : "docker",
     proxy: settings.proxy === "caddy" || settings.proxy === "nginx" ? settings.proxy : "none",
     // Actions stay off unless the owner turned them on.
     actionsEnabled: settings.actions_enabled === true,
+    // Its own switch: a real true only, and turning actions on does not turn it on.
+    deploysEnabled: settings.deploys_enabled === true,
     allowedTargets: [...strings(settings.containers), ...strings(settings.processes)],
   };
 }
@@ -192,6 +194,7 @@ export function mapSite(row: SiteRow, status: StatusRow | undefined, open: Incid
     runtime: settings.runtime,
     proxy: settings.proxy,
     actionsEnabled: settings.actionsEnabled,
+    deploysEnabled: settings.deploysEnabled,
     latest: status
       ? {
           cpu: status.cpu_percent ?? 0,

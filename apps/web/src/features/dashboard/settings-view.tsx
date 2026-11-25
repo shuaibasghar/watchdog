@@ -9,7 +9,7 @@ import { useToast } from "@/components/ui/toast";
 import { useSession } from "@/features/auth/use-session";
 import { useOnboarding } from "@/features/onboarding/use-onboarding";
 import type { Site } from "@/types/dashboard";
-import { usePeople, useRemoveSite, useRotateToken, useSetActions, useSites } from "./hooks";
+import { usePeople, useRemoveSite, useRotateToken, useSetActions, useSetDeploys, useSites } from "./hooks";
 import { LiveNotice } from "./live-notice";
 import { useRole } from "./role";
 import { VerifyPhone } from "./verify-phone";
@@ -87,6 +87,7 @@ export function SettingsView() {
 function SiteSettings({ site }: { site: Site }) {
   const toast = useToast();
   const setActions = useSetActions();
+  const setDeploys = useSetDeploys();
   const rotate = useRotateToken();
   const remove = useRemoveSite();
   const [token, setToken] = useState<string | null>(null);
@@ -98,6 +99,16 @@ function SiteSettings({ site }: { site: Site }) {
       { siteId: site.id, enabled: !site.actionsEnabled },
       {
         onSuccess: (updated) => toast.success(updated.actionsEnabled ? "Actions turned on." : "Actions turned off."),
+        onError: (error) => toast.error(error.message),
+      },
+    );
+  }
+
+  function toggleDeploys() {
+    setDeploys.mutate(
+      { siteId: site.id, enabled: !site.deploysEnabled },
+      {
+        onSuccess: (updated) => toast.success(updated.deploysEnabled ? "Redeploy and rollback turned on." : "Redeploy and rollback turned off."),
         onError: (error) => toast.error(error.message),
       },
     );
@@ -139,7 +150,7 @@ function SiteSettings({ site }: { site: Site }) {
       <div className="mt-4 flex items-center justify-between gap-4 border-t border-foreground/10 pt-4">
         <div className="text-sm">
           <p className="font-medium">Allow actions</p>
-          <p className="text-xs opacity-60">{verified ? "Let the agent ask to restart, redeploy or roll back." : "Verify the domain first."}</p>
+          <p className="text-xs opacity-60">{verified ? "Let WatchDog ask you to approve a restart. Redeploy and rollback have their own switch below." : "Verify the domain first."}</p>
         </div>
         <button
           type="button"
@@ -160,6 +171,35 @@ function SiteSettings({ site }: { site: Site }) {
           />
         </button>
       </div>
+
+      {verified && site.actionsEnabled && (
+        <div className="mt-4 flex items-center justify-between gap-4 border-t border-foreground/10 pt-4">
+          <div className="text-sm">
+            <p className="font-medium">Allow redeploy and rollback</p>
+            <p className="text-xs opacity-60">
+              Runs the commands you wrote in the collector&apos;s deploy file on your server. Off until you turn it on, and each one still needs your approval.
+            </p>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={site.deploysEnabled}
+            aria-label={`Allow redeploy and rollback on ${site.name}`}
+            disabled={setDeploys.isPending}
+            onClick={toggleDeploys}
+            className={`relative h-6 w-11 shrink-0 rounded-full transition-colors disabled:opacity-40 ${
+              site.deploysEnabled ? "bg-green-600" : "bg-foreground/30"
+            }`}
+          >
+            <span
+              aria-hidden
+              className={`absolute top-0.5 left-0.5 size-5 rounded-full bg-white transition-transform ${
+                site.deploysEnabled ? "translate-x-5" : ""
+              }`}
+            />
+          </button>
+        </div>
+      )}
 
       {verified && site.actionsEnabled && (
         <div className="mt-4 border-t border-foreground/10 pt-4">

@@ -28,6 +28,8 @@ def site_context_from_row(row: dict[str, Any]) -> SiteContext:
         # Off unless the owner switched it on: only a literal true counts.
         actions_enabled=settings.get("actions_enabled") is True,
         allowed_targets=tuple([*_strings(settings.get("containers")), *_strings(settings.get("processes"))]),
+        # Its own switch: only a literal true counts, and turning actions on does not turn this on.
+        deploys_enabled=settings.get("deploys_enabled") is True,
     )
 
 

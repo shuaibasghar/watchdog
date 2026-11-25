@@ -144,10 +144,10 @@ def test_an_action_that_is_not_one_of_the_four_is_refused(action):
 
 
 @pytest.mark.parametrize("action", ["redeploy", "rollback"])
-def test_redeploy_and_rollback_are_allowed_names_but_not_supported_here_yet(action):
+def test_redeploy_and_rollback_are_refused_when_the_collector_has_no_deploy_file(action):
     containers = FakeContainers(container())
     result = make(containers)[0].run(cmd(action))
-    assert not result.ok and "not supported by this collector yet" in result.error and containers.restarted == []
+    assert not result.ok and "no deploy file" in result.error and containers.restarted == []
 
 
 @pytest.mark.parametrize("params", [{"force": True}, {"flags": "-rf"}, {"unexpected": None}])

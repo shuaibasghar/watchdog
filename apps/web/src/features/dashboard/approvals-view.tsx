@@ -158,6 +158,11 @@ export function PendingCard({ command }: { command: Command }) {
           <>
             <span className="text-sm">
               Run <strong>{humanize(command.action).toLowerCase()}</strong> on <strong>{command.target}</strong> now?
+              {(command.action === "redeploy" || command.action === "rollback") && (
+                <span className="block text-xs opacity-70">
+                  This runs the deploy command you wrote on your server and can change what your site serves. It may take several minutes.
+                </span>
+              )}
             </span>
             <button type="button" disabled={decide.isPending} onClick={() => run("approve")} className={buttonClass}>
               {decide.isPending ? "Running..." : "Yes, run it"}

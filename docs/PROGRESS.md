@@ -91,7 +91,7 @@ Last updated: 5 Nov 2026.
 - [x] [Must] `commands` poller and restart executor in collector (Docker and PM2; redeploy and rollback are not implemented there yet)
 - [x] [Must] Result verification before reporting success (the collector checks the container or process and the site before saying done)
 - [x] [Must] Audit log: the API writes every request, decision, start, result and refusal, and the dashboard reads it
-- [ ] [Should] Redeploy and rollback
+- [x] [Should] Redeploy and rollback (owner-defined commands, see CONTEXT "Redeploy and rollback"): the collector runs only the commands in a JSON file on its own machine (checked on every command, no shell, clean environment, output redacted), after two separate opt-ins (`actions_enabled` and the new `deploys_enabled`), the container label or PM2 list, and the owner's approval; the same deploy waits 30 minutes, at most 3 a day, nothing else touches the target meanwhile; then the same verification as a restart (container, then site) with its own time; a failed redeploy points to a rollback, which is a new request (no automatic rollback); the API's lost-run timeout is 35 minutes for deploys. Dashboard: a second switch in Settings, the Redeploy and Roll back buttons appear only when it is on, the approval question explains what a deploy does. Tests: collector 295 (+60, 2 posix-only skipped on Windows), API 1004 (+31); 16 mutation checks, all caught except one that only a posix-only test covers (it runs in CI). **Never run against a real deploy script or a real Docker.** No migration
 
 ### Phase 4b: Accounts and site onboarding (multi-tenant, decided 5 Nov 2026)
 - [ ] [Must] Supabase Auth sign up and log in in the web app

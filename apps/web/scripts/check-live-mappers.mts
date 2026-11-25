@@ -82,6 +82,15 @@ check("no status row -> no latest, waiting for first report", () => {
   assert.equal(mapped.latest, null);
   assert.deepEqual(mapped.collector, { online: false, lastReportAt: null });
 });
+check("deploys are off by default and only a real true turns them on, whatever actions say", () => {
+  assert.equal(mapSite(site, status(), [], NOW).deploysEnabled, false);
+  assert.equal(mapSite({ ...site, settings: { actions_enabled: true } }, status(), [], NOW).deploysEnabled, false);
+  for (const value of ["true", "yes", 1, [true], null]) {
+    assert.equal(mapSite({ ...site, settings: { actions_enabled: true, deploys_enabled: value } }, status(), [], NOW).deploysEnabled, false);
+  }
+  const on = mapSite({ ...site, settings: { actions_enabled: false, deploys_enabled: true } }, status(), [], NOW);
+  assert.deepEqual([on.actionsEnabled, on.deploysEnabled], [false, true]);
+});
 check("settings: defaults are safe (actions off, docker, no proxy, no targets)", () => {
   const mapped = mapSite(site, status(), [], NOW);
   assert.deepEqual([mapped.actionsEnabled, mapped.runtime, mapped.proxy, mapped.allowedTargets], [false, "docker", "none", []]);

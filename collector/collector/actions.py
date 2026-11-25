@@ -30,13 +30,16 @@ from urllib.parse import quote
 
 import httpx
 
+from collector import deploy as deploys
+from collector.redact import clean_line
 from collector.site_check import SiteCheck, check_site
 
 log = logging.getLogger(__name__)
 
-# The only names an action can have. Only the first two are implemented in the collector so far.
+# The only names an action can have. Redeploy and rollback run the owner's own commands from the deploy file (deploy.py).
 ACTIONS = ("restart_container", "restart_pm2_process", "redeploy", "rollback")
-SUPPORTED = ("restart_container", "restart_pm2_process")
+SUPPORTED = ACTIONS
+DEPLOY_ACTIONS = ("redeploy", "rollback")
 
 # Letters, digits, underscore, dot and dash, starting with a letter or digit: never an option, a path or shell text.
 NAME_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$")
@@ -323,15 +326,21 @@ class Executor:
         site_check: Callable[[str], SiteCheck] = check_site,
         clock: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], None] = time.sleep,
+        deploy_config: str = "",
+        deploy_verify_sec: float = 180,
+        deploy_runner: Callable[[tuple[str, ...], float, dict[str, str]], tuple[int, str]] = deploys.run_command,
     ):
         self._containers, self._pm2, self._pm2_allowlist = containers, pm2, pm2_allowlist
         self._site_url, self._verify_sec = site_url, verify_sec
+        self._deploy_config, self._deploy_verify_sec, self._deploy_runner = deploy_config, deploy_verify_sec, deploy_runner
         self._site_check, self._clock, self._sleep = site_check, clock, sleep
 
     def run(self, command: Command) -> ActionResult:
         """Check, run and verify one command. Never raises: every outcome is an ActionResult."""
         try:
             self._validate(command)
+            if command.action in DEPLOY_ACTIONS:
+                return self._deploy(command)
             if command.action == "restart_container":
                 return self._restart_container(command.target)
             return self._restart_pm2(command.target)
@@ -360,16 +369,16 @@ class Executor:
 
     # ---- verification
 
-    def _verify(self, deadline: float, ready: Callable[[], bool], what: str) -> float:
+    def _verify(self, deadline: float, ready: Callable[[], bool], what: str, seconds: float | None = None) -> float:
         """Wait until `ready()` is true, up to the deadline. Returns how many seconds it took."""
         started = self._clock()
         while not ready():
             if self._clock() >= deadline:
-                raise ActionFailed(f"{what} within {self._verify_sec:.0f} s.")
+                raise ActionFailed(f"{what} within {(seconds or self._verify_sec):.0f} s.")
             self._sleep(1)
         return self._clock() - started
 
-    def _site_answers(self, deadline: float) -> SiteCheck:
+    def _site_answers(self, deadline: float, verb: str = "Restarted", seconds: float | None = None) -> SiteCheck:
         """Wait for the site to answer. Returns the answering check."""
         last: list[SiteCheck] = []
 
@@ -381,7 +390,7 @@ class Executor:
         try:
             self._verify(deadline, up, "The site did not answer")
         except ActionFailed as exc:
-            raise ActionFailed("Restarted and running, but the site is still not answering after " f"{self._verify_sec:.0f} s.") from exc
+            raise ActionFailed(f"{verb} and running, but the site is still not answering after {(seconds or self._verify_sec):.0f} s.") from exc
         return last[-1]
 
     # ---- the two actions
@@ -415,7 +424,69 @@ class Executor:
         took = self._verify(deadline, lambda: self._pm2.statuses().get(name) == "online", f"The process {name} did not come back online")
         return self._finish(f"Restarted PM2 process {name}; online again after {took:.0f} s", deadline)
 
-    def _finish(self, done: str, deadline: float) -> ActionResult:
-        check = self._site_answers(deadline)
+    # ---- redeploy and rollback: the owner's own command, then the same checks as a restart
+
+    def _deploy(self, command: Command) -> ActionResult:
+        kind, name = command.action, command.target
+        try:
+            config = deploys.load(self._deploy_config)
+        except deploys.DeployConfigError as exc:
+            raise ActionRefused(str(exc)) from exc
+        if name in config.problems:
+            raise ActionRefused(f"the deploy file entry for {name} cannot be used: {config.problems[name]}")
+        entry = config.entries.get(name)
+        argv = entry.command(kind) if entry else None
+        if entry is None or argv is None:
+            raise ActionRefused(f"the deploy file has no {kind} command for {name}")
+
+        runtime = self._deploy_runtime(name)
+        verb = "Redeployed" if kind == "redeploy" else "Rolled back"
+        # After a redeploy that did not work, the way back is the owner's rollback command, if there is one.
+        hint = " A rollback can be requested." if kind == "redeploy" and entry.rollback is not None else ""
+
+        log.info("running the %s command for %s", kind, name)
+        code, text = self._deploy_runner(argv, entry.timeout_sec, deploys.clean_env(kind, name))
+        if code != 0:
+            raise ActionFailed(f"The {kind} command failed (exit {code}): {self._tail(text)}.{hint}")
+
+        seconds = self._deploy_verify_sec
+        deadline = self._clock() + seconds
+        try:
+            if runtime == "docker":
+
+                def ready() -> bool:
+                    now = self._containers.inspect(name)
+                    return bool(now and now.running and not now.restarting and now.health in (None, "healthy"))
+
+                took = self._verify(deadline, ready, f"The container {name} did not come back up", seconds)
+            else:
+                took = self._verify(deadline, lambda: self._pm2.statuses().get(name) == "online", f"The process {name} did not come back online", seconds)
+            return self._finish(f"{verb} {name}; running again after {took:.0f} s", deadline, verb, seconds)
+        except ActionFailed as exc:
+            raise ActionFailed(f"{exc}{hint}") from exc
+
+    def _deploy_runtime(self, name: str) -> str:
+        """Docker or PM2, with the same opt-in as a restart: the label on the container, or the PM2 list on this collector."""
+        try:
+            info = self._containers.inspect(name)
+        except (ActionFailed, httpx.HTTPError, OSError):
+            info = None  # no Docker here: it may be a PM2 process
+        if info is not None:
+            if info.labels.get(ALLOW_LABEL) != "true":
+                raise ActionRefused(f"the container {name} does not carry the label {ALLOW_LABEL}=true")
+            return "docker"
+        if name in self._pm2_allowlist:
+            if name not in self._pm2.statuses():
+                raise ActionFailed(f"There is no PM2 process named {name}.")
+            return "pm2"
+        raise ActionFailed(f"There is no container named {name}, and it is not on this collector's PM2_ALLOWLIST.")
+
+    @staticmethod
+    def _tail(text: str) -> str:
+        """The end of a command's output (that is where the error is), cleaned of secrets, on one line."""
+        return clean_line(" ".join(str(text).split())[-deploys.OUTPUT_TAIL:], deploys.OUTPUT_TAIL + 20) or "no output"
+
+    def _finish(self, done: str, deadline: float, verb: str = "Restarted", seconds: float | None = None) -> ActionResult:
+        check = self._site_answers(deadline, verb, seconds)
         reply = f"HTTP {check.http_status}" + (f" in {check.response_time_ms} ms" if check.response_time_ms is not None else "")
         return ActionResult(True, output=f"{done}; the site answered with {reply}.")

@@ -35,6 +35,11 @@ class Settings(BaseSettings):
     command_poll_sec: float = Field(5, ge=1, le=300)
     # How long to wait, after a restart, for the container or process and then the site to be back.
     action_verify_sec: float = Field(60, ge=5, le=600)
+    # Redeploy and rollback run the owner's own commands, listed in a JSON file on THIS machine (see collector/deploy.py).
+    # Empty: the collector refuses them. The API only sends a name; it can never send a command.
+    deploy_config: str = ""
+    # How long to wait, after a deploy command finished, for the container or process and then the site to be back.
+    deploy_verify_sec: float = Field(180, ge=10, le=600)
     # Docker: an HTTP address (a docker-socket-proxy, ideally), else the local socket, else the `docker` program.
     docker_url: str = ""
     docker_socket: str = "/var/run/docker.sock"

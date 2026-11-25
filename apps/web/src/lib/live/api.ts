@@ -220,6 +220,12 @@ export async function setActionsEnabled(siteId: string, enabled: boolean): Promi
   return getSite(siteId);
 }
 
+/** The second switch, for redeploy and rollback only. */
+export async function setDeploysEnabled(siteId: string, enabled: boolean): Promise<Site> {
+  await apiFetch(`/sites/${siteId}/settings`, { method: "POST", body: { deploys_enabled: enabled } });
+  return getSite(siteId);
+}
+
 export async function setAllowedTargets(siteId: string, targets: string[]): Promise<Site> {
   await apiFetch(`/sites/${siteId}/settings`, { method: "POST", body: { allowed_targets: targets } });
   return getSite(siteId);

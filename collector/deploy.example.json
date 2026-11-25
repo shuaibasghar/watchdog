@@ -1,0 +1,10 @@
+{
+  "web": {
+    "redeploy": ["/srv/shop/deploy.sh"],
+    "rollback": ["/srv/shop/rollback.sh"],
+    "timeout_sec": 600
+  },
+  "worker": {
+    "redeploy": ["/srv/shop/deploy-worker.sh", "--quiet"]
+  }
+}

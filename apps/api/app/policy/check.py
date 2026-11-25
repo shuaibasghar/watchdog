@@ -24,6 +24,11 @@ ACTIONS: dict[str, str | None] = {
     "rollback": None,
 }
 
+# A redeploy or a rollback runs the owner's own deploy command on the server and can change what the site serves, so
+# it is held to more than a restart: its own switch (`deploys_enabled`, off by default), a longer wait before it is
+# asked for again, a smaller daily number, and nothing else may touch the target while it runs.
+DEPLOY_ACTIONS = frozenset({"redeploy", "rollback"})
+
 # Docker container names and PM2 process names: letters, digits, underscore, dot and dash. It must
 # start with a letter or digit, so a target can never look like a command line option ("-rf") or
 # contain a path, a space or a shell character.
@@ -43,8 +48,13 @@ EXECUTED_STATUSES = IN_PROGRESS | FINISHED
 class Limits:
     # The same action on the same target is not asked for again this soon after it ran.
     cooldown: timedelta = timedelta(minutes=10)
+    # The same for a redeploy or a rollback. A redeploy followed by a rollback is the normal way back, so this only
+    # applies to the SAME action on the same target.
+    deploy_cooldown: timedelta = timedelta(minutes=30)
     # Per site, over 24 hours: a loop of restarts is a sign something else is wrong.
     max_per_day: int = 5
+    # Redeploys and rollbacks that ran or were released in 24 hours, on top of the number above.
+    max_deploys_per_day: int = 3
 
 
 @dataclass(frozen=True)
@@ -60,6 +70,8 @@ class SiteContext:
     runtime: str  # docker or pm2
     actions_enabled: bool
     allowed_targets: tuple[str, ...]
+    # The owner's second switch, for redeploy and rollback only. Off unless the owner turned it on.
+    deploys_enabled: bool = False
 
 
 @dataclass(frozen=True)
@@ -96,6 +108,10 @@ def check_action(
     if not site.actions_enabled:
         return _no("actions_off", "Actions are switched off for this site. The owner has to turn them on first.")
 
+    is_deploy = request.action in DEPLOY_ACTIONS
+    if is_deploy and not site.deploys_enabled:
+        return _no("deploys_off", "Redeploy and rollback are switched off for this site. The owner has to turn them on first.")
+
     needed_runtime = ACTIONS[request.action]
     if needed_runtime is not None and site.runtime != needed_runtime:
         return _no("wrong_runtime", f"{request.action} works on {needed_runtime} sites, and this site runs on {site.runtime}.")
@@ -111,17 +127,27 @@ def check_action(
     if target not in site.allowed_targets:
         return _no("target_not_allowed", f"{target} is not on this site's allowed list.")
 
+    # While a deploy runs on a target, nothing else may touch it; and a deploy does not start while something else runs on it.
+    on_target = [c for c in past if c.target == target and c.status in IN_PROGRESS]
+    if any(c.action in DEPLOY_ACTIONS and c.action != request.action for c in on_target) or (
+        is_deploy and any(c.action != request.action for c in on_target)
+    ):
+        return _no("target_busy", f"Another action is running on {target}. Wait until it has finished.")
+
     same = [c for c in past if c.action == request.action and c.target == target]
     if any(c.status == WAITING for c in same):
         return _no("duplicate_pending", "The same request is already waiting for approval.")
     if any(c.status in IN_PROGRESS for c in same):
         return _no("already_in_progress", "The same action is already running.")
-    if any(c.status in FINISHED and now - c.at < limits.cooldown for c in same):
-        minutes = int(limits.cooldown.total_seconds() // 60)
+    wait = limits.deploy_cooldown if is_deploy else limits.cooldown
+    if any(c.status in FINISHED and now - c.at < wait for c in same):
+        minutes = int(wait.total_seconds() // 60)
         return _no("cooldown", f"The same action ran in the last {minutes} minutes. Wait before asking again.")
 
     today = [c for c in past if c.status in EXECUTED_STATUSES and now - c.at < timedelta(hours=24)]
     if len(today) >= limits.max_per_day:
         return _no("daily_limit", f"{limits.max_per_day} actions already ran on this site in the last 24 hours.")
+    if is_deploy and sum(1 for c in today if c.action in DEPLOY_ACTIONS) >= limits.max_deploys_per_day:
+        return _no("daily_deploy_limit", f"{limits.max_deploys_per_day} redeploys or rollbacks already ran on this site in the last 24 hours.")
 
     return PolicyDecision(True, "ok", "Allowed. It still needs the owner's approval.")

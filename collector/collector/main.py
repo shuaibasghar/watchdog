@@ -76,6 +76,7 @@ def build_executor(settings: Settings, containers=None, pm2: Pm2 | None = None) 
     return Executor(
         containers=containers or build_docker(settings), pm2=pm2 or Pm2(), pm2_allowlist=settings.pm2_names,
         site_url=settings.site_url, verify_sec=settings.action_verify_sec,
+        deploy_config=settings.deploy_config, deploy_verify_sec=settings.deploy_verify_sec,
     )
 
 

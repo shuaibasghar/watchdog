@@ -72,6 +72,8 @@ export type Site = {
   proxy: Proxy;
   /** Actions (restart, redeploy, rollback) are off until the owner turns them on. */
   actionsEnabled: boolean;
+  /** A second switch, only for redeploy and rollback (they run the owner's own deploy command). Off until turned on. */
+  deploysEnabled: boolean;
   latest: LatestMetrics | null;
   openIncidents: number;
   /** The collector on the server. Offline means the site status is "unknown". */

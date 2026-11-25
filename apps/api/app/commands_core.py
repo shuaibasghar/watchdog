@@ -23,7 +23,7 @@ from postgrest.exceptions import APIError
 
 from app import audit
 from app.deps import CurrentSite
-from app.policy.check import ActionRequest, Limits, PolicyDecision
+from app.policy.check import DEPLOY_ACTIONS, ActionRequest, Limits, PolicyDecision
 from app.policy.store import check_for_site
 from app.redact import redact
 from app.site_state import parse_timestamp
@@ -35,6 +35,9 @@ UNIQUE_VIOLATION = "23505"
 APPROVAL_WINDOW = timedelta(minutes=15)  # how long the owner has to answer
 EXECUTION_WINDOW = timedelta(minutes=10)  # how long an approved action may wait for the collector
 RUN_TIMEOUT = timedelta(minutes=5)  # how long a running action may take before it counts as failed
+# A redeploy or a rollback runs the owner's own command, which may take a while: the collector allows it up to 20 minutes
+# and then up to 10 more for the container and the site to be back, so 5 minutes would call a healthy deploy lost.
+DEPLOY_RUN_TIMEOUT = timedelta(minutes=35)
 MAX_REASON = 500
 MAX_OUTPUT = 2000
 SWEEP_BATCH = 200
@@ -336,6 +339,8 @@ def sweep(db: Any, now: datetime | None = None) -> dict[str, int]:
 
     stuck = db.table("commands").select("*").eq("status", "running").lt("started_at", _iso(now - RUN_TIMEOUT)).limit(SWEEP_BATCH).execute().data
     for command in stuck:
+        if command["action"] in DEPLOY_ACTIONS and parse_timestamp(command["started_at"]) > now - DEPLOY_RUN_TIMEOUT:
+            continue  # a deploy is allowed longer
         updated = (
             db.table("commands")
             .update({"status": "failed", "finished_at": _iso(now), "error": "The collector did not report a result in time."})

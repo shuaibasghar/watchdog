@@ -23,10 +23,15 @@ export function ActionsCard({ site }: { site: SiteDetail }) {
   const target = targets.includes(chosen) ? chosen : (targets[0] ?? "");
 
   const restart: CommandAction = site.runtime === "docker" ? "restart_container" : "restart_pm2_process";
+  // Redeploy and rollback run the owner's own deploy command, so they have their own switch in Settings.
   const buttons: { action: CommandAction; label: string }[] = [
     { action: restart, label: "Restart" },
-    { action: "redeploy", label: "Redeploy" },
-    { action: "rollback", label: "Roll back" },
+    ...(site.deploysEnabled
+      ? [
+          { action: "redeploy" as const, label: "Redeploy" },
+          { action: "rollback" as const, label: "Roll back" },
+        ]
+      : []),
   ];
 
   function ask(action: CommandAction) {
@@ -87,6 +92,14 @@ export function ActionsCard({ site }: { site: SiteDetail }) {
               </button>
             ))}
           </div>
+          {!site.deploysEnabled && (
+            <p className="text-xs opacity-60">
+              Redeploy and rollback are off.{" "}
+              <Link href="/settings" className="underline">
+                Turn them on in Settings
+              </Link>
+            </p>
+          )}
         </div>
       )}
     </Card>
