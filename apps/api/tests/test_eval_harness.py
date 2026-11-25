@@ -133,6 +133,41 @@ def test_the_same_fault_with_an_access_log_is_found_in_every_run_and_closes():
         assert score.ttd_s <= 4 * INTERVAL + INTERVAL and score.ttr_s is not None and score.ttr_s <= 4 * INTERVAL, seed
 
 
+def test_a_flood_over_many_pages_is_found_as_a_suspected_attack_in_every_run_and_closes():
+    for seed in SETTINGS.seeds:
+        score = run("F12", seed)
+        assert score.exact and score.false_alarms == 0 and score.flaps == 0, seed
+        assert score.ttd_s <= 4 * INTERVAL and score.ttr_s is not None and score.ttr_s <= 4 * INTERVAL, seed
+
+
+def test_a_busy_site_whose_traffic_climbs_slowly_raises_no_alarm():
+    for seed in SETTINGS.seeds:
+        score = run("N07", seed)
+        assert score.false_alarms == 0 and score.events == [], seed
+
+
+def test_the_flood_and_the_polling_case_are_told_apart_by_how_the_traffic_is_spread():
+    from eval.faults.simulated import Fault as F, generate
+
+    def during(scenario):
+        points = generate(scenario, duration_s=3600, interval_s=INTERVAL, fault=F(1200, 2400), seed=1, params={"access_log": True})
+        return [p for p in points if 1200 <= p.t < 2400]
+
+    flood, polling = during("traffic_flood"), during("redundant_polling")
+    assert all(p.top_path_requests < 0.3 * p.requests and p.requests * 60 / INTERVAL >= 600 for p in flood)
+    assert all(p.top_path_requests > 0.8 * p.requests for p in polling)
+
+
+def test_the_ramp_case_is_busy_all_the_time_and_never_jumps():
+    from eval.faults.simulated import Fault as F, generate
+
+    points = generate("traffic_ramp", duration_s=3600, interval_s=INTERVAL, fault=F(1200, 2400), seed=1, params={"access_log": True, "traffic_scale": 20, "ramp_to": 2.5})
+    rates = [p.requests * 60 / INTERVAL for p in points]
+    means = [sum(rates[i : i + 4]) / 4 for i in range(len(rates) - 3)]  # four samples is the rule's window
+    assert min(means) > 400 and max(means) < 2000  # busy, but nothing like the flood's 1500 on top of the usual
+    assert max(b / a for a, b in zip(means, means[1:], strict=False)) < 1.5  # no jump from one window to the next
+
+
 def test_healthy_traffic_with_an_access_log_raises_no_alarm():
     for seed in SETTINGS.seeds:
         score = run("N06", seed)
@@ -178,9 +213,9 @@ def test_every_case_runs_with_every_seed_and_gives_the_same_answer_twice():
 def test_the_baseline_summary_adds_up():
     per_case = harness.run_rule_baseline(CASES, SETTINGS)
     summary = harness.overall(per_case)
-    assert summary["fault_cases"] == 11 and summary["fault_runs"] == 33
+    assert summary["fault_cases"] == 12 and summary["fault_runs"] == 36
     assert summary["missed_cases"] == ["F09"] and summary["normal_cases_with_false_alarms"] == []
-    assert summary["detected_runs"] == 30 and summary["exact_type_runs"] == 30
+    assert summary["detected_runs"] == 33 and summary["exact_type_runs"] == 33
 
 
 # ---- scoring rules (hand made events)

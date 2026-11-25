@@ -69,6 +69,20 @@ class Thresholds:
     poll_clear_share: float = 0.5
     poll_clear_window: int = 3
 
+    # Suspected attack: the whole site's request rate jumps far above its own usual level and stays there, and no single
+    # path takes most of it (one path is the polling rule's business). A rush of real visitors looks the same, so the
+    # incident only says "suspected". Needs the access log. The usual level is the middle value of the samples before
+    # the window (at least `attack_baseline_min_samples` of them, so a site that just started reporting never fires).
+    attack_window: int = 4
+    attack_min_rate: float = 600  # requests a minute: ten a second, kept up
+    attack_ratio: float = 5.0  # times the usual level
+    attack_baseline_floor: float = 12  # a near-silent site is treated as having this usual level, not zero
+    attack_baseline_min_samples: int = 4
+    attack_max_top_share: float = 0.8
+    # Closes when the rate has been under this for `attack_clear_window` samples that have request counts.
+    attack_clear_rate: float = 300
+    attack_clear_window: int = 3
+
     # Certificate expiry: warns this many days before, is critical this many days before (or once expired), and closes
     # only when the new certificate has more than `ssl_clear_days` left (a renewal gives 60 or 90).
     ssl_warn_days: int = 14

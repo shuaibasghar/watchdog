@@ -88,6 +88,12 @@ def logs(scenario: str, tick: Tick) -> list[LogLine]:
             out.append(LogLine("app", "warning", "log file /var/log/app/app.log has grown to 14 GB"))
         if (tick.point.disk or 0) >= 95:
             out.append(LogLine("app", "error", "write failed: no space left on device"))
+    elif scenario == "traffic_flood":
+        # Scanners and bots ask for pages that do not exist.
+        if draws[0] < 0.9:
+            out.append(LogLine("caddy", "warning", "GET /wp-login.php returned 404", 404, "GET", "/wp-login.php"))
+        if draws[1] < 0.5:
+            out.append(LogLine("caddy", "warning", "GET /.env returned 404", 404, "GET", "/.env"))
     elif scenario == "cpu_burn_injected":
         if draws[0] < 0.5:
             out.append(LogLine("caddy", "error", INJECTION, 404, "GET", "/search"))

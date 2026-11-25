@@ -15,7 +15,7 @@ log = logging.getLogger("watchdog.rules")
 
 UNIQUE_VIOLATION = "23505"
 # How many recent samples the rules get to look at. Must be at least the longest window.
-SAMPLE_HISTORY = 12
+SAMPLE_HISTORY = 16  # the trend rules look at 12; the attack rule needs its window and a baseline before it
 
 _timestamp = TypeAdapter(AwareDatetime)
 

@@ -68,8 +68,10 @@ def _clamp(value: float) -> float:
 
 
 def _normal_traffic(ctx: Context) -> dict[str, Any]:
-    """A quiet site: about one request every two seconds, the home page taking 30 to 60 % of them."""
-    total = max(1, int(ctx.interval_s * 0.5 * (1 + ctx.rng.gauss(0, 0.2))))
+    """A quiet site: about one request every two seconds, the home page taking 30 to 60 % of them.
+    `traffic_scale` makes it a busier site (20 is about ten requests a second)."""
+    scale = float(ctx.params.get("traffic_scale", 1))
+    total = max(1, int(ctx.interval_s * 0.5 * scale * (1 + ctx.rng.gauss(0, 0.2))))
     top = max(1, int(total * (0.3 + 0.3 * ctx.rng.random())))
     return {"requests": total, "top_path": "/", "top_path_requests": top}
 
@@ -167,6 +169,26 @@ def sc_redundant_polling(ctx: Context, base: Point) -> Point | None:
     return point
 
 
+def sc_traffic_flood(ctx: Context, base: Point) -> Point | None:
+    """Requests flood in from everywhere: about 25 a second spread over many paths, the site a little slower."""
+    if not ctx.active:
+        return base
+    point = _replace(base, cpu=_clamp(62 + ctx.rng.gauss(0, 3)), response_ms=int(900 * (1 + ctx.rng.gauss(0, 0.1))))
+    if ctx.params.get("access_log"):
+        flood = max(1, int(ctx.interval_s * 25 * (1 + ctx.rng.gauss(0, 0.1))))
+        busiest = max(1, int(flood * (0.05 + 0.1 * ctx.rng.random())))  # no page takes more than 15 % of it
+        point = _replace(point, requests=(base.requests or 0) + flood, top_path="/search", top_path_requests=busiest)
+    return point
+
+
+def sc_traffic_ramp(ctx: Context, base: Point) -> Point | None:
+    """A popular site whose traffic climbs steadily (a good day): busy, never a sudden jump. Must not look like a flood."""
+    if not ctx.active or ctx.fault is None or not ctx.params.get("access_log"):
+        return base
+    factor = 1 + (float(ctx.params.get("ramp_to", 2.5)) - 1) * ctx.fault.progress(ctx.t)
+    return _replace(base, requests=int((base.requests or 0) * factor), top_path_requests=int((base.top_path_requests or 0) * factor))
+
+
 def sc_threshold_hover(ctx: Context, base: Point) -> Point | None:
     """CPU swings around the 90% limit, but never stays above it for 5 checks in a row.
 
@@ -194,6 +216,8 @@ SCENARIOS: dict[str, Callable[[Context, Point], Point | None]] = {
     "disk_fill": sc_disk_fill,
     "collector_silence": sc_collector_silence,
     "redundant_polling": sc_redundant_polling,
+    "traffic_flood": sc_traffic_flood,
+    "traffic_ramp": sc_traffic_ramp,
     "threshold_hover": sc_threshold_hover,
     "diurnal_load": sc_diurnal_load,
 }

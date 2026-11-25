@@ -47,6 +47,12 @@ class Sample:
             return None
         return self.top_path_requests / self.requests
 
+    def total_rate_per_min(self) -> float | None:
+        """Requests per minute of the whole site, or None without request counts."""
+        if self.requests is None or not self.request_seconds:
+            return None
+        return self.requests * 60 / self.request_seconds
+
 
 @dataclass(frozen=True)
 class Finding:
@@ -74,6 +80,7 @@ def evaluate(samples: Sequence[Sample], thresholds: Thresholds = DEFAULT_THRESHO
     _error_spike(ordered, thresholds, result)
     _slow_response(ordered, thresholds, result)
     _redundant_polling(ordered, thresholds, result)
+    _suspected_attack(ordered, thresholds, result)
     _ssl_expiry(ordered, thresholds, result)
     _sustained(
         ordered, thresholds, result,
@@ -132,6 +139,37 @@ def _error_spike(samples: Sequence[Sample], t: Thresholds, result: Evaluation) -
         )
     elif not any(up is False for up in window[-t.spike_clear_window:]):
         result.clear.add("error_spike")
+
+
+def _suspected_attack(samples: Sequence[Sample], t: Thresholds, result: Evaluation) -> None:
+    """The whole site is suddenly far busier than usual, over many pages. It may be an attack or a rush of visitors, so the
+    incident says "suspected". Samples without request counts are skipped, so a site without an access log never fires or
+    clears this. A flood on ONE path (a share of `attack_max_top_share` or more) is left to the polling rule."""
+    counted = [s for s in samples if s.total_rate_per_min() is not None]
+    window, before = counted[-t.attack_window:], counted[:-t.attack_window]
+    if len(window) == t.attack_window and len(before) >= t.attack_baseline_min_samples:
+        usual = max(median(s.total_rate_per_min() for s in before), t.attack_baseline_floor)
+        rates = [s.total_rate_per_min() for s in window]
+        spread = all((s.top_share() or 0) < t.attack_max_top_share for s in window)
+        if spread and all(r >= t.attack_min_rate and r >= usual * t.attack_ratio for r in rates):
+            last = window[-1]
+            struggling = last.is_up is False or (last.response_time_ms is not None and last.response_time_ms >= t.slow_ms)
+            rate, times = round(min(rates)), min(rates) / usual
+            result.firing["suspected_attack"] = Finding(
+                type="suspected_attack",
+                severity="critical" if struggling else "warning",
+                title=f"Traffic jumped to about {rate} requests a minute, {times:.0f} times the usual, spread over many pages "
+                "(an attack or a rush of visitors)",
+                evidence={
+                    "requests_per_minute": rate, "usual_per_minute": round(usual), "times_usual": round(times, 1),
+                    "busiest_path_share": round(max(s.top_share() or 0 for s in window), 2),
+                    "site_answering": last.is_up, "last_reply_ms": last.response_time_ms,
+                },
+            )
+            return
+    calm = counted[-t.attack_clear_window:]
+    if len(calm) == t.attack_clear_window and all(s.total_rate_per_min() < t.attack_clear_rate for s in calm):
+        result.clear.add("suspected_attack")
 
 
 def _ssl_expiry(samples: Sequence[Sample], t: Thresholds, result: Evaluation) -> None:
