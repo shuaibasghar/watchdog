@@ -462,7 +462,7 @@ Collector container (or host service for PM2 sites) + per-site token, outbound H
 - B1: single LLM given raw logs, one answer, no tool loop.
 - B2: rule-based alerts only.
 - B3: full WatchDog agent.
-- Ablations: remove verification step; remove confidence check.
+- Ablations (built): `b3_no_gate` removes the confidence check and `b3_no_verify` removes the collector's verification after a restart; both are run on the same cases as B3, see `eval/README.md` ("The ablations"). C08 measures the false success.
 
 **Tests:** at least 12 documented cases (input, expected behaviour, observed behaviour, outcome), each run 3 times.
 

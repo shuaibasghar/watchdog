@@ -16,6 +16,7 @@ import logging
 import re
 import time
 from dataclasses import dataclass, field
+from collections.abc import Callable
 from typing import Any, TypedDict
 
 from langchain_core.messages import (
@@ -114,6 +115,8 @@ class Deps:
     started: float = field(default_factory=time.monotonic)
     usage: Usage = field(default_factory=Usage)
     steps: list[TraceStep] = field(default_factory=list)
+    # The confidence gate. Always the real one in the API; the evaluation may pass an ablated one (see ablation.py).
+    gate_fn: Callable[..., GateDecision] = decide
 
     def over_budget(self) -> bool:
         return self.usage.total >= self.max_tokens
@@ -313,7 +316,7 @@ def build_graph(deps: Deps):
         return {"diagnosis": out.value}
 
     def gate(state: State) -> dict[str, Any]:
-        decision = decide(state.get("diagnosis"), state.get("evidence") or {})
+        decision = deps.gate_fn(state.get("diagnosis"), state.get("evidence") or {})
         deps.step("gate", f"{decision.outcome}: {decision.reason}")
         return {"decision": decision}
 
@@ -425,13 +428,14 @@ def run_agent(
     max_tool_calls: int = MAX_TOOL_CALLS,
     max_tokens: int = MAX_TOKENS,
     timeout_s: float = RUN_TIMEOUT_S,
+    gate_fn: Callable[..., GateDecision] = decide,
 ) -> AgentResult:
     """Answer one question. Never raises: a failure is an `error` result with a safe message."""
     # The question is the owner's own text, so it is kept, but control characters are dropped and the length is capped.
     cleaned = "".join(ch for ch in str(question or "") if ch.isprintable() or ch in " \t\n")
     cleaned = " ".join(cleaned.split())[:MAX_QUESTION_LENGTH]
 
-    deps = Deps(llm=llm, ctx=ctx, recorder=recorder, site_name=site_name, max_tool_calls=max_tool_calls, max_tokens=max_tokens, timeout_s=timeout_s)
+    deps = Deps(llm=llm, ctx=ctx, recorder=recorder, site_name=site_name, max_tool_calls=max_tool_calls, max_tokens=max_tokens, timeout_s=timeout_s, gate_fn=gate_fn)
     run_id = recorder.start(cleaned) if recorder else None
 
     final: dict[str, Any] = {}

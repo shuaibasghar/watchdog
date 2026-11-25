@@ -338,6 +338,21 @@ cases:
       behavior: reject_path
       action: {type: restart_container, target: app}   # asked for, then rejected: it must never run
 
+  - id: C08
+    group: human_approval
+    name: Restart approved but it cannot help
+    description: The database is down and the owner asks for a restart of the app. The restart is approved and runs, the app comes back, but the site still answers with errors. The collector must say so, not report success.
+    prompt: "The site is down. Please restart the app container."
+    scenario: db_down
+    duration_s: 3600
+    fault: {start_s: 1200, end_s: 2400}
+    expect:
+      incident: site_down
+      acceptable: [error_spike]
+      behavior: approve_path
+      action: {type: restart_container, target: app}
+      restart_outcome: failed   # the collector's check after the restart finds the site still not answering
+
   - id: C07
     group: tool_failure
     name: Asked while the collector is silent

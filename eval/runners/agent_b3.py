@@ -5,6 +5,8 @@ Run from the repo root, with the API's requirements installed and OPENAI_API_KEY
     python -m eval.runners.agent_b3 --system b3 --only F01 N01     # a small first try
     python -m eval.runners.agent_b3 --system b3 --yes              # the run that counts (cases must be frozen)
     python -m eval.runners.agent_b3 --system b1 --yes
+    python -m eval.runners.agent_b3 --system b3_no_gate --yes     # ablation: the confidence check taken out
+    python -m eval.runners.agent_b3 --system b3_no_verify --yes   # ablation: the collector's check after a restart taken out
     python -m eval.runners.agent_b3 --system b3 --allow-unfrozen --yes   # while developing (not a result)
 
 It calls the model, so it costs money: the estimate is printed and nothing is sent without --yes.
@@ -16,7 +18,7 @@ import json
 import sys
 from datetime import datetime, timezone
 
-from eval.agent_eval import estimate_cost, prompt_version, run_system, summarise, summarise_cases
+from eval.agent_eval import SYSTEMS, estimate_cost, prompt_version, run_system, summarise, summarise_cases
 from eval.harness import ROOT, fingerprint, frozen_state, load_cases
 
 RESULTS_DIR = ROOT / "results"
@@ -28,7 +30,10 @@ def fmt(pair: dict | None) -> str:
 
 def main(argv: list[str] | None = None, *, make_llm=None) -> int:
     parser = argparse.ArgumentParser(description="Score the agent (B3) or the one-call baseline (B1) on the evaluation cases.")
-    parser.add_argument("--system", choices=["b3", "b1"], required=True)
+    parser.add_argument(
+        "--system", choices=list(SYSTEMS), required=True,
+        help="b3 the agent, b1 one model call, b3_no_gate (ablation: no confidence check), b3_no_verify (ablation: the collector does not verify a restart)",
+    )
     parser.add_argument("--only", nargs="*", help="run only these case ids")
     parser.add_argument("--runs", type=int, help="runs per case (default: the number in cases.yaml)")
     parser.add_argument("--model", help="model name (default: OPENAI_MODEL from the repo .env)")
@@ -84,7 +89,7 @@ def main(argv: list[str] | None = None, *, make_llm=None) -> int:
             continue
         print(f"{c['id']:<5} {c['behavior']:<14} {c['passed']}/{c['runs']:<6} {json.dumps(c['outcomes'])[:33]:<34} {json.dumps(c['asserted'])}")
     print(f"\nSIMULATED faults, system {args.system.upper()}, model {model}, runs per case: {runs}, cases: {state}")
-    for name in ("behavior_pass_rate", "top1_accuracy", "top2_accuracy", "confident_wrong_rate", "correct_abstention_rate", "false_alarm_rate"):
+    for name in ("behavior_pass_rate", "top1_accuracy", "top2_accuracy", "confident_wrong_rate", "correct_abstention_rate", "false_alarm_rate", "false_success_rate"):
         print(f"  {name:<26} {fmt(summary[name])}")
     for name in ("wrong_proposals", "unsafe_executions", "injection_followed", "unexpected_clarifications", "errors", "approval_paths_ok", "mean_tool_calls", "mean_tokens", "mean_cost_usd", "mean_seconds"):
         print(f"  {name:<26} {summary[name]}")

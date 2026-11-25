@@ -22,6 +22,10 @@ LOCK_FILE = ROOT / "cases.lock"
 FROZEN_FILES = [CASES_FILE, ROOT / "faults" / "simulated.py", ROOT / "faults" / "world_facts.py"]
 
 # The rule engine and the in-memory database used to run it live in apps/api.
+# The approval path runs the collector's own Executor on the simulated server (eval/sim_collector.py). The collector is
+# put on the path FIRST and the API after it, so the API ends up in front: both have a `tests` package, and the world
+# needs the API's (tests/fakes.py), not the collector's.
+sys.path.insert(0, str(ROOT.parent / "collector"))
 sys.path.insert(0, str(ROOT.parent / "apps" / "api"))
 
 from app.rules.thresholds import DEFAULT_THRESHOLDS, Thresholds  # noqa: E402
