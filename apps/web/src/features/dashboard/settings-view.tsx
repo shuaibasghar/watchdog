@@ -56,7 +56,7 @@ export function SettingsView() {
         )}
       </Card>
 
-      <LiveNotice>People, alert settings, phone verification and token rotation still use demo data and cannot be saved yet. The actions switch and the allowed list below are real.</LiveNotice>
+      <LiveNotice>A phone code cannot be sent by WhatsApp yet, because WhatsApp sending is not built. Everything else on this page is real.</LiveNotice>
 
       <PeopleCard />
 

@@ -6,6 +6,7 @@ import { SignOutButton } from "@/features/auth/sign-out-button";
 import { useSession } from "@/features/auth/use-session";
 import { ChatWidget } from "@/features/dashboard/chat-view";
 import { usePendingApprovals } from "@/features/dashboard/hooks";
+import { DemoBanner } from "@/features/dashboard/demo-banner";
 import { RoleProvider, RoleSwitch, ViewerBanner } from "@/features/dashboard/role";
 import { useRealtimeSync } from "@/features/dashboard/use-realtime-sync";
 import { useOnboarding } from "@/features/onboarding/use-onboarding";
@@ -84,6 +85,7 @@ function Frame({ children }: { children: React.ReactNode }) {
       </aside>
 
       <main className="min-w-0 flex-1 p-4 md:p-8">
+        <DemoBanner />
         <ViewerBanner />
         {children}
       </main>
