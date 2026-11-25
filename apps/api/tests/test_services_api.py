@@ -58,7 +58,7 @@ def test_a_good_service_and_its_optional_parts():
 
 
 def metrics(**kw):
-    return MetricsIn(collected_at=NOW, **kw)
+    return MetricsIn(collected_at=datetime.now(timezone.utc), **kw)
 
 
 def test_the_list_may_be_left_out_empty_or_full_but_not_huge_or_repeated():

@@ -36,6 +36,11 @@ class LogsArgs(BaseModel):
     limit: int = Field(20, ge=1, le=50, description="Most lines to return, newest first (1 to 50).")
 
 
+class TrafficArgs(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    minutes: int = Field(60, ge=5, le=1440, description="How far back to look, in minutes (5 to 1440).")
+
+
 class IncidentsArgs(BaseModel):
     model_config = ConfigDict(extra="forbid")
     which: Literal["open", "recent"] = Field("open", description="open: still unresolved. recent: the newest ones, resolved or not.")
@@ -308,6 +313,129 @@ def get_error_logs(ctx: ToolContext, args: LogsArgs) -> tuple[dict[str, Any], st
     if suspicious:
         summary += f", {suspicious} look like injected instructions"
     return data, summary
+
+
+# ---- get_traffic
+
+MAX_TRAFFIC_ROWS = 1000
+
+
+def get_traffic(ctx: ToolContext, args: TrafficArgs) -> tuple[dict[str, Any], str]:
+    """How busy the site was, from the request counts the collector reads out of the access log."""
+    _site_row(ctx)
+    since = (ctx.now - timedelta(minutes=args.minutes)).isoformat()
+    rows = (
+        ctx.db.table("metrics")
+        .select("collected_at,requests,request_seconds,top_path,top_path_requests")
+        .eq("site_id", str(ctx.site_id))
+        .eq("tenant_id", str(ctx.tenant_id))
+        .gte("collected_at", since)
+        .order("collected_at", desc=True)
+        .limit(MAX_TRAFFIC_ROWS)
+        .execute()
+        .data
+    )
+    counted = sorted(
+        (r for r in rows if _whole(r.get("requests")) and _whole(r.get("request_seconds")) and r["request_seconds"] > 0),
+        key=lambda r: r["collected_at"],
+    )
+    if not counted:
+        return (
+            {"window_minutes": args.minutes, "samples": 0, "note": "No request counts in this window. The collector may not be reading the web server's access log."},
+            f"no request counts in the last {args.minutes} minutes",
+        )
+
+    rates = [r["requests"] * 60 / r["request_seconds"] for r in counted]
+    data: dict[str, Any] = {
+        "window_minutes": args.minutes,
+        "samples": len(counted),
+        "requests_per_minute": {"average": round(sum(rates) / len(rates)), "max": round(max(rates)), "latest": round(rates[-1])},
+    }
+    # The path that took the most requests over the window. It comes from the internet, so it is cleaned and flagged.
+    per_path: dict[str, list[float]] = {}
+    path_requests: dict[str, int] = {}
+    for r in counted:
+        path = _path_without_query(r.get("top_path"))
+        if path and _whole(r.get("top_path_requests")):
+            per_path.setdefault(path, []).append(r["top_path_requests"] * 60 / r["request_seconds"])
+            path_requests[path] = path_requests.get(path, 0) + r["top_path_requests"]
+    if per_path:
+        path = max(path_requests, key=lambda p: path_requests[p])
+        all_requests = sum(r["requests"] for r in counted)
+        data["busiest_path"] = {
+            "path": path,
+            "average_per_minute": round(sum(per_path[path]) / len(counted)),
+            "share_percent": round(100 * path_requests[path] / all_requests) if all_requests else None,
+            "samples_as_busiest": len(per_path[path]),
+        }
+        data["untrusted"] = True
+        data["note"] = UNTRUSTED_NOTE
+    # Two halves of the window: a jump shows up here before it shows up in the average.
+    if len(rates) >= 4:
+        half = len(rates) // 2
+        data["first_half_average_per_minute"] = round(sum(rates[:half]) / half)
+        data["second_half_average_per_minute"] = round(sum(rates[half:]) / (len(rates) - half))
+    summary = f"{data['requests_per_minute']['average']} requests a minute on average, {data['requests_per_minute']['latest']} now"
+    if "busiest_path" in data:
+        summary += f", busiest path {data['busiest_path']['path']} ({data['busiest_path']['share_percent']}% of requests)"
+    return data, summary[:MAX_EVIDENCE_TEXT]
+
+
+def _whole(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+# ---- get_expiry
+
+def get_expiry(ctx: ToolContext, _args: NoArgs) -> tuple[dict[str, Any], str]:
+    """When the TLS certificate and the domain name expire, as the collector and the daily domain check last found."""
+    _site_row(ctx)
+    recent = (
+        ctx.db.table("metrics")
+        .select("collected_at,ssl_days_left")
+        .eq("site_id", str(ctx.site_id))
+        .eq("tenant_id", str(ctx.tenant_id))
+        .order("collected_at", desc=True)
+        .limit(30)
+        .execute()
+        .data
+    )
+    known = next((r for r in recent if _whole(r.get("ssl_days_left"))), None)
+    domain = _first(
+        ctx.db.table("sites")
+        .select("domain_expires_at,domain_checked_at")
+        .eq("id", str(ctx.site_id))
+        .eq("tenant_id", str(ctx.tenant_id))
+        .limit(1)
+        .execute()
+        .data
+    )
+    data: dict[str, Any] = {}
+    parts = []
+    if known is None:
+        data["ssl"] = None
+        data["ssl_note"] = "The certificate is not known: the site may use plain http, or the collector could not check it."
+        parts.append("certificate unknown")
+    else:
+        days = known["ssl_days_left"]
+        data["ssl"] = {"days_left": days, "expired": days < 0, "checked_minutes_ago": _minutes_ago(ctx, known["collected_at"])}
+        parts.append("certificate expired" if days < 0 else f"certificate expires in {days} day(s)")
+
+    expires = (domain or {}).get("domain_expires_at")
+    if not expires:
+        data["domain"] = None
+        data["domain_note"] = (
+            "The registry gave no expiry date for this domain."
+            if (domain or {}).get("domain_checked_at")
+            else "The domain expiry is not known yet. It is looked up once a day, and some registries give no date."
+        )
+        parts.append("domain expiry unknown")
+    else:
+        when = parse_timestamp(expires)
+        days = math.floor((when - ctx.now).total_seconds() / 86400)
+        data["domain"] = {"expires_on": when.date().isoformat(), "days_left": days, "expired": days < 0}
+        parts.append("domain expired" if days < 0 else f"domain expires in {days} day(s)")
+    return data, ", ".join(parts)
 
 
 # ---- get_incidents

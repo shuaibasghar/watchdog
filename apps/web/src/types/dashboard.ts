@@ -58,6 +58,18 @@ export type IncidentSummary = {
   diagnosis: Diagnosis | null;
 };
 
+export type Detected = {
+  docker: boolean;
+  pm2: boolean;
+  /** Containers marked watchdog.monitor=true that are reported. */
+  monitoredContainers: number;
+  pm2Processes: number;
+  proxy: "caddy" | "nginx" | "none" | "unknown";
+  /** Things the collector could read but was not told to, in plain words. */
+  hints: string[];
+  seenAt: string | null;
+};
+
 export type Site = {
   id: string;
   name: string;
@@ -66,6 +78,8 @@ export type Site = {
   /** Ownership: a site is "pending" until its DNS TXT record is verified. */
   /** suspended: it was verified once, but the DNS record that proves ownership is gone. Monitoring is paused. */
   ownership: "pending" | "active" | "suspended";
+  /** What the collector found on the server (it looks at the machine and reports now and then). Null until it has reported. */
+  detected: Detected | null;
   status: SiteStatus;
   lastSeenAt: string | null;
   runtime: Runtime;

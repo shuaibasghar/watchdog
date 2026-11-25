@@ -12,6 +12,7 @@ from collector.actions import DockerApi, DockerCli, Executor, Pm2
 from collector.cert_check import CertWatcher
 from collector.commands import CommandApi, run_poller
 from collector.config import Settings, get_settings
+from collector.detect import EnvironmentReporter, Probe, detect
 from collector.logs import LogReader
 from collector.metrics import collect_system_metrics, prime
 from collector.sender import Sender, build_payload
@@ -22,7 +23,7 @@ log = logging.getLogger("collector")
 
 
 def collect_and_send(settings: Settings, sender: Sender, reader: ServiceReader | None = None, logs: LogReader | None = None,
-    certs: CertWatcher | None = None,
+    certs: CertWatcher | None = None, environment: EnvironmentReporter | None = None,
 ) -> None:
     """One cycle: measure the server, check the site, send the result."""
     # Taken before the measurements so a slow site check does not shift the sample time.
@@ -33,7 +34,7 @@ def collect_and_send(settings: Settings, sender: Sender, reader: ServiceReader |
     lines = _read_logs(logs)
     traffic = logs.traffic if logs is not None and lines is not None else None
     ssl_days_left = _read_certificate(certs)
-    sender.send(build_payload(collected_at, metrics, check, services, lines, traffic, ssl_days_left))
+    sender.send(build_payload(collected_at, metrics, check, services, lines, traffic, ssl_days_left, environment.read() if environment else None))
     # No response (site down) means no response time; show a dash instead of "Nonems".
     response = f"{check.response_time_ms}ms" if check.response_time_ms is not None else "-"
     log.info(
@@ -111,6 +112,11 @@ def run() -> int:
         containers=containers, docker=settings.logs_docker and settings.services_docker,
     )
     certs = CertWatcher(settings.site_url)
+    probe = Probe(
+        caddy_log_path=settings.caddy_log_path, nginx_access_log=settings.nginx_access_log,
+        services_docker=settings.services_docker, pm2_monitor_set=bool(settings.pm2_monitored or settings.pm2_names),
+    )
+    environment = EnvironmentReporter(lambda: detect(containers, pm2, probe), time.monotonic)
     commands = CommandApi(settings.api_url, settings.collector_token)
     poller = threading.Thread(
         target=run_poller, args=(commands, build_executor(settings, containers, pm2)), name="commands", daemon=True,
@@ -124,7 +130,7 @@ def run() -> int:
     next_run = time.monotonic()
     while not stop.is_set():
         try:
-            collect_and_send(settings, sender, reader, logs, certs)
+            collect_and_send(settings, sender, reader, logs, certs, environment)
         except Exception:
             # One bad cycle (a psutil error, a bug) must never stop the collector.
             log.exception("cycle failed, continuing")

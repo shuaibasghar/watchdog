@@ -9,7 +9,7 @@
  */
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { backend } from "@/lib/backend";
-import type { AlertSettings, CommandAction, MetricRange, Person, Proxy, Runtime } from "@/types/dashboard";
+import type { AlertSettings, CommandAction, MetricRange, Person, Proxy, Runtime, TraceStep } from "@/types/dashboard";
 
 const dash = ["dash"] as const;
 /** How often the live screens ask again. The real API will use Supabase Realtime instead. */
@@ -137,7 +137,10 @@ export function useRemoveSite() {
 }
 
 export function useAskAgent() {
-  return useMutation({ mutationFn: (input: { question: string; siteId?: string }) => backend.askAgent(input.question, input.siteId) });
+  return useMutation({
+    mutationFn: (input: { question: string; siteId?: string; onStep?: (step: TraceStep) => void }) =>
+      backend.askAgentStreaming(input.question, input.siteId, input.onStep),
+  });
 }
 
 export function useRequestAction() {

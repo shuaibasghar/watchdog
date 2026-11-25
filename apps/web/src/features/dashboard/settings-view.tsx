@@ -9,6 +9,7 @@ import { useToast } from "@/components/ui/toast";
 import { useSession } from "@/features/auth/use-session";
 import { useOnboarding } from "@/features/onboarding/use-onboarding";
 import type { Site } from "@/types/dashboard";
+import { describeDetected } from "@/lib/detected";
 import { usePeople, useRemoveSite, useRotateToken, useSetActions, useSetDeploys, useSites } from "./hooks";
 import { LiveNotice } from "./live-notice";
 import { useRole } from "./role";
@@ -84,6 +85,23 @@ export function SettingsView() {
   );
 }
 
+/** What the collector found on the server, and where that differs from what was chosen when the site was added. */
+function DetectedNote({ site }: { site: Site }) {
+  const { found, warnings } = describeDetected(site.detected, { runtime: site.runtime, proxy: site.proxy });
+  return (
+    <div className="mt-3 text-xs">
+      <p className="opacity-70">{found}</p>
+      {warnings.length > 0 && (
+        <ul className="mt-1 list-disc space-y-0.5 pl-4 text-amber-700 dark:text-amber-400">
+          {warnings.map((w) => (
+            <li key={w}>{w}</li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 function SiteSettings({ site }: { site: Site }) {
   const toast = useToast();
   const setActions = useSetActions();
@@ -146,6 +164,8 @@ function SiteSettings({ site }: { site: Site }) {
         </div>
         {!verified && <Badge tone="gray">Not verified</Badge>}
       </div>
+
+      {verified && <DetectedNote site={site} />}
 
       <div className="mt-4 flex items-center justify-between gap-4 border-t border-foreground/10 pt-4">
         <div className="text-sm">

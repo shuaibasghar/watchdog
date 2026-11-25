@@ -6,7 +6,7 @@
  * Anything without a real backend yet is either empty (approvals, audit log) or refuses with a
  * clear message (actions, scans). Each of those is replaced when its backend step is built.
  */
-import { ApiError, apiFetch } from "@/lib/api-client";
+import { ApiError, apiFetch, apiStream } from "@/lib/api-client";
 import { RANGE_SETTINGS } from "@/lib/ranges";
 import { getSupabase } from "@/lib/supabase/client";
 import type {
@@ -22,9 +22,11 @@ import type {
   Runtime,
   Site,
   SiteDetail,
+  TraceStep,
 } from "@/types/dashboard";
 import {
   mapAgentAnswer,
+  mapAgentStep,
   mapAudit,
   mapCommand,
   mapIncident,
@@ -45,7 +47,7 @@ import {
   type VerifyAnswer,
 } from "./mappers";
 
-const SITE_COLUMNS = "id,name,url,hostname,status,settings";
+const SITE_COLUMNS = "id,name,url,hostname,status,settings,environment";
 const STATUS_COLUMNS = "site_id,is_up,cpu_percent,ram_percent,disk_percent,response_time_ms,http_status,updated_at";
 const INCIDENT_COLUMNS = "id,site_id,type,severity,status,title,diagnosis,evidence,opened_at,resolved_at";
 const ERROR_LOG_LIMIT = 10;
@@ -240,6 +242,34 @@ export async function askAgent(question: string, siteId?: string): Promise<ChatA
     body: { question, ...(siteId ? { site_id: siteId } : {}) },
   });
   return mapAgentAnswer(response, new Date().toISOString());
+}
+
+/**
+ * Like `askAgent`, but `onStep` is called with each step as the agent takes it, so the chat can show progress.
+ * The answer is the one the server sends at the end; if the stream stops before it, that is an error, never a half answer.
+ */
+export async function askAgentStreaming(question: string, siteId: string | undefined, onStep?: (step: TraceStep) => void): Promise<ChatAnswer> {
+  let answer: ChatAnswer | null = null;
+  let failure: string | null = null;
+  await apiStream("/agent/ask/stream", { question, ...(siteId ? { site_id: siteId } : {}) }, (event) => {
+    let data: unknown;
+    try {
+      data = JSON.parse(event.data);
+    } catch {
+      return; // a line that is not JSON is skipped
+    }
+    if (event.event === "step") {
+      const step = mapAgentStep(data as AskResponse["steps"][number], new Date().toISOString());
+      if (step) onStep?.(step);
+    } else if (event.event === "done") {
+      answer = mapAgentAnswer(data as AskResponse, new Date().toISOString());
+    } else if (event.event === "error") {
+      failure = typeof (data as { message?: unknown }).message === "string" ? (data as { message: string }).message : "The assistant could not answer just now.";
+    }
+  });
+  if (failure) throw new Error(failure);
+  if (!answer) throw new Error("The answer was cut off. Please ask again.");
+  return answer;
 }
 
 const notConnected = (what: string) => async (): Promise<never> => {

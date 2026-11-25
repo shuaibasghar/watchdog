@@ -4,9 +4,11 @@ from fastapi import APIRouter, Depends
 
 from app.db.client import get_supabase
 from app.deps import CurrentSite, get_current_site
+from app.environment_store import store_environment
 from app.logs_store import store_logs
 from app.rules.store import run_rules
 from app.schemas import MetricsIn
+from app.site_state import parse_timestamp
 from app.services_store import sync_services
 from app.traffic_store import traffic_columns
 
@@ -26,7 +28,7 @@ def ingest(
     """
     db = get_supabase()
     # The containers and the log lines go to their own tables, not into the metrics row.
-    sample = payload.model_dump(mode="json", exclude={"services", "logs", "traffic"})
+    sample = payload.model_dump(mode="json", exclude={"services", "logs", "traffic", "environment"})
 
     # site_id and tenant_id come from the token lookup, not from the request body.
     row = {"site_id": str(site.id), "tenant_id": str(site.tenant_id), **sample, **traffic_columns(payload.traffic)}
@@ -41,6 +43,14 @@ def ingest(
     # Only a new sample refreshes the live status, so a retried duplicate does not
     # overwrite newer data. One row per site; Realtime pushes the change to the dashboard.
     if inserted.data:
+        # A sample can arrive late (it was held back while another one got through). It belongs in the history, but the
+        # live picture of the site must not go back to what it looked like earlier.
+        shown = (
+            db.table("site_status").select("last_collected_at").eq("site_id", str(site.id)).eq("tenant_id", str(site.tenant_id)).limit(1).execute().data
+        )
+        newest = parse_timestamp(shown[0]["last_collected_at"]) if shown and shown[0].get("last_collected_at") else None
+        fresh = newest is None or payload.collected_at > newest
+
         status_row = {
             "site_id": str(site.id),
             "tenant_id": str(site.tenant_id),
@@ -53,11 +63,12 @@ def ingest(
             "http_status": sample["http_status"],
             "last_collected_at": sample["collected_at"],
         }
-        db.table("site_status").upsert(status_row, on_conflict="site_id").execute()
+        if fresh:
+            db.table("site_status").upsert(status_row, on_conflict="site_id").execute()
 
         # None means the collector could not read Docker this time: keep what is known. A failure here must not
         # fail the request either, for the same reason as the rules below.
-        if payload.services is not None:
+        if fresh and payload.services is not None:
             try:
                 sync_services(db, site.tenant_id, site.id, payload.services)
             except Exception:
@@ -69,6 +80,13 @@ def ingest(
                 store_logs(db, site.tenant_id, site.id, payload.logs)
             except Exception:
                 log.exception("could not store the log lines of site %s", site.id)
+
+        # What the collector found on the server. Like the lines above, a failure here must not fail the request.
+        if fresh and payload.environment is not None:
+            try:
+                store_environment(db, site.tenant_id, site.id, payload.environment)
+            except Exception:
+                log.exception("could not store the environment of site %s", site.id)
 
         # Open or close incidents from the newest samples. The sample is already saved, so a
         # failure here is logged and must never turn into an error for the collector: it would

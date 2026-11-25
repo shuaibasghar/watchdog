@@ -12,6 +12,7 @@ import type {
   CommandAction,
   CommandStatus,
   Confidence,
+  Detected,
   Diagnosis,
   ErrorLogEntry,
   Service,
@@ -38,6 +39,8 @@ export type SiteRow = {
   /** pending_verification, active or suspended. */
   status: string;
   settings: Record<string, unknown> | null;
+  /** What the collector found on the server; written by the API. */
+  environment?: unknown;
 };
 
 export type StatusRow = {
@@ -134,6 +137,26 @@ export function readSettings(row: SiteRow): { runtime: Runtime; proxy: Proxy; ac
   };
 }
 
+/** The collector's report about the server, read defensively: anything that is not what it should be is "not reported". */
+export function mapDetected(value: unknown): Detected | null {
+  if (!isRecord(value)) return null;
+  const proxies = ["caddy", "nginx", "none", "unknown"];
+  const count = (v: unknown) => (typeof v === "number" && Number.isInteger(v) && v >= 0 ? v : null);
+  const containers = count(value.monitored_containers);
+  const processes = count(value.pm2_processes);
+  if (typeof value.docker !== "boolean" || typeof value.pm2 !== "boolean" || containers === null || processes === null) return null;
+  if (typeof value.proxy !== "string" || !proxies.includes(value.proxy)) return null;
+  return {
+    docker: value.docker,
+    pm2: value.pm2,
+    monitoredContainers: containers,
+    pm2Processes: processes,
+    proxy: value.proxy as Detected["proxy"],
+    hints: strings(value.hints).slice(0, 5),
+    seenAt: typeof value.seen_at === "string" ? value.seen_at : null,
+  };
+}
+
 /**
  * The state shown for a site. Order matters:
  * not verified, then silent collector (Unknown, never Down), then the incidents the rule engine
@@ -189,6 +212,7 @@ export function mapSite(row: SiteRow, status: StatusRow | undefined, open: Incid
     hostname: row.hostname,
     url: row.url,
     ownership: row.status === "active" ? "active" : row.status === "suspended" ? "suspended" : "pending",
+    detected: mapDetected(row.environment),
     status: deriveSiteStatus(row, status, open, now),
     lastSeenAt: status?.updated_at ?? null,
     runtime: settings.runtime,
@@ -263,34 +287,42 @@ export type AskResponse = {
 
 const TOOL_TITLES: Record<string, string> = {
   get_status: "Checked the site status",
+  get_container_status: "Checked the containers",
   get_metrics: "Read the metrics",
   get_error_logs: "Read the error logs",
   get_incidents: "Read the incidents",
+  get_traffic: "Read the traffic",
+  get_expiry: "Checked the certificate and domain expiry",
 };
 
 const OUTCOMES: AgentOutcome[] = ["answered", "unsure", "refused", "clarify", "report_limit", "action_proposed", "step_limit", "budget", "error"];
 
 /** Turn the API answer into what the chat shows. The "reply" step is skipped: it is the answer itself. */
+export function mapAgentStep(step: AskResponse["steps"][number], at: string): TraceStep | null {
+  if (step.type === "reply") return null;
+  const kind: TraceStep["kind"] = step.type === "tool" ? "tool" : step.type === "approval" ? "approval" : "decision";
+  const title =
+    step.type === "tool"
+      ? (step.tool && TOOL_TITLES[step.tool]) || step.tool || "Used a tool"
+      : step.type === "intent"
+        ? "Understood the question"
+        : step.type === "rank"
+          ? "Ranked the possible causes"
+          : step.type === "gate"
+            ? "Checked how sure it is"
+            : step.type === "policy"
+              ? "Checked the action rules"
+              : step.type === "verify"
+                ? "Checked the result"
+                : "Step";
+  return { id: `step-${step.index}`, at, kind, title, detail: step.summary };
+}
+
 export function mapAgentAnswer(response: AskResponse, at: string): ChatAnswer {
   const trace: TraceStep[] = [];
   for (const step of response.steps) {
-    if (step.type === "reply") continue;
-    const kind: TraceStep["kind"] = step.type === "tool" ? "tool" : step.type === "approval" ? "approval" : "decision";
-    const title =
-      step.type === "tool"
-        ? (step.tool && TOOL_TITLES[step.tool]) || step.tool || "Used a tool"
-        : step.type === "intent"
-          ? "Understood the question"
-          : step.type === "rank"
-            ? "Ranked the possible causes"
-            : step.type === "gate"
-              ? "Checked how sure it is"
-              : step.type === "policy"
-                ? "Checked the action rules"
-                : step.type === "verify"
-                  ? "Checked the result"
-                  : "Step";
-    trace.push({ id: `step-${step.index}`, at, kind, title, detail: step.summary });
+    const mapped = mapAgentStep(step, at);
+    if (mapped) trace.push(mapped);
   }
   const outcome = OUTCOMES.includes(response.outcome as AgentOutcome) ? (response.outcome as AgentOutcome) : "error";
   return {

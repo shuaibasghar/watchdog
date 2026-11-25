@@ -117,6 +117,8 @@ class Deps:
     steps: list[TraceStep] = field(default_factory=list)
     # The confidence gate. Always the real one in the API; the evaluation may pass an ablated one (see ablation.py).
     gate_fn: Callable[..., GateDecision] = decide
+    # Called with each step as it happens, so a caller can show progress (the streaming endpoint). Its failure is ignored.
+    on_step: Callable[[TraceStep], None] | None = None
 
     def over_budget(self) -> bool:
         return self.usage.total >= self.max_tokens
@@ -135,6 +137,11 @@ class Deps:
         self.steps.append(step)
         if self.recorder:
             self.recorder.step(step)
+        if self.on_step:
+            try:
+                self.on_step(step)
+            except Exception:
+                log.exception("a step listener failed")
 
 
 # ---- plain text the reply can fall back on when the model cannot be used
@@ -429,13 +436,14 @@ def run_agent(
     max_tokens: int = MAX_TOKENS,
     timeout_s: float = RUN_TIMEOUT_S,
     gate_fn: Callable[..., GateDecision] = decide,
+    on_step: Callable[[TraceStep], None] | None = None,
 ) -> AgentResult:
     """Answer one question. Never raises: a failure is an `error` result with a safe message."""
     # The question is the owner's own text, so it is kept, but control characters are dropped and the length is capped.
     cleaned = "".join(ch for ch in str(question or "") if ch.isprintable() or ch in " \t\n")
     cleaned = " ".join(cleaned.split())[:MAX_QUESTION_LENGTH]
 
-    deps = Deps(llm=llm, ctx=ctx, recorder=recorder, site_name=site_name, max_tool_calls=max_tool_calls, max_tokens=max_tokens, timeout_s=timeout_s, gate_fn=gate_fn)
+    deps = Deps(llm=llm, ctx=ctx, recorder=recorder, site_name=site_name, max_tool_calls=max_tool_calls, max_tokens=max_tokens, timeout_s=timeout_s, gate_fn=gate_fn, on_step=on_step)
     run_id = recorder.start(cleaned) if recorder else None
 
     final: dict[str, Any] = {}

@@ -31,7 +31,7 @@ jobs:
         run: |
           pip install -r apps/api/requirements-dev.txt -r collector/requirements-dev.txt
       - name: Lint (syntax errors, unused and undefined names)
-        run: ruff check apps collector eval
+        run: ruff check apps collector eval infra
       - name: Collector tests
         working-directory: collector
         run: pytest -q -p no:cacheprovider

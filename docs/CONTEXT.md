@@ -258,6 +258,17 @@ pending --approve--> approved --collector picks it up--> running --result--> don
 - **Where it runs:** the deploy command runs on the machine where the collector runs. A collector inside a container cannot run the host's scripts: for deploys run it as a service on the host (the compose file does not mount a deploy file).
 - **Not done:** the agent never proposes a redeploy or rollback by itself (only restarts); it only turns an owner's chat request into a pending request.
 
+### Streaming the chat (built: `apps/api/app/agent_api.py`, `apps/web/src/lib/sse.ts`)
+- `POST /agent/ask/stream` runs the same agent and sends events: `step` for each trace step as it happens, then `done` (exactly the body of `/agent/ask`) or `error`. The checks that can refuse (the site is the user's, the limits) happen before the stream opens. A step carries a type, a one line summary, a tool name and a duration, never raw tool data or arguments.
+- The browser uses `fetch` with a stream reader, not `EventSource`, because `EventSource` cannot send the `Authorization` header. If the stream ends without `done`, the chat says the answer was cut off; it never shows half an answer.
+
+### Real fault injection (built: `infra/faults/inject.py`)
+- Faults on the demo site are REAL (CPU, memory, errors, a stopped container, traffic) and are written down in `eval/real_runs/faults.jsonl` with the exact start and end time, so time to detect and time to clear can be measured against ground truth. Everything else in the evaluation is simulated and says so; these records say `simulated: false`.
+- The switch exists only when `FAULT_TOKEN` is set. The script refuses any target that is not your own machine, with no override, and has ceilings on rate, duration and load.
+
+### What the collector finds on the server (built: `collector/collector/detect.py`)
+- Docker or PM2, Caddy or Nginx, and hints about what it could read but was not told to. Words and counts only. Stored on the site, shown in Settings next to what the owner chose.
+
 ### Why a pull model for actions
 The collector connects outbound only, so the VPS needs no open inbound port for control. Backend never SSHes into the client. The collector holds only its per-site token, never a Supabase key: the service role key bypasses RLS, so a leak from a client VPS would expose every tenant. Because the API derives `site_id` and `tenant_id` from the token hash, a collector cannot spoof another tenant.
 

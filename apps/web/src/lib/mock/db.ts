@@ -62,6 +62,7 @@ function seedState(): State {
       hostname: "shop.acme-traders.pk",
       url: "https://shop.acme-traders.pk",
       ownership: "active",
+      detected: null,
       status: "up",
       lastSeenAt: iso(now - 12_000),
       runtime: "docker",
@@ -97,6 +98,7 @@ function seedState(): State {
       hostname: "api.acme-traders.pk",
       url: "https://api.acme-traders.pk",
       ownership: "active",
+      detected: null,
       status: "down",
       lastSeenAt: iso(now - 15_000),
       runtime: "pm2",
@@ -126,6 +128,7 @@ function seedState(): State {
       hostname: "docs.acme-traders.pk",
       url: "https://docs.acme-traders.pk",
       ownership: "active",
+      detected: null,
       status: "degraded",
       lastSeenAt: iso(now - 8_000),
       runtime: "docker",
@@ -155,6 +158,7 @@ function seedState(): State {
       hostname: "staging.acme-traders.pk",
       url: "https://staging.acme-traders.pk",
       ownership: "active",
+      detected: null,
       status: "unknown",
       lastSeenAt: iso(now - 9 * MINUTE),
       runtime: "pm2",
@@ -181,6 +185,7 @@ function seedState(): State {
       hostname: "blog.acme-traders.pk",
       url: "https://blog.acme-traders.pk",
       ownership: "pending",
+      detected: null,
       status: "unverified",
       lastSeenAt: null,
       runtime: "docker",
@@ -424,6 +429,7 @@ function toDetail(record: SiteRecord): SiteDetail {
     hostname: record.hostname,
     url: record.url,
     ownership: record.ownership,
+    detected: record.detected,
     status: record.status,
     lastSeenAt: record.lastSeenAt,
     runtime: record.runtime,
@@ -452,6 +458,7 @@ function toSite(record: SiteRecord): Site {
     hostname: detail.hostname,
     url: detail.url,
     ownership: detail.ownership,
+    detected: detail.detected,
     status: detail.status,
     lastSeenAt: detail.lastSeenAt,
     runtime: detail.runtime,
@@ -703,6 +710,7 @@ export async function addSite(rawHostname: string, runtime: Runtime = "docker", 
     hostname,
     url: `https://${hostname}`,
     ownership: "pending",
+    detected: null,
     status: "unverified",
     lastSeenAt: null,
     runtime,
@@ -855,6 +863,16 @@ export async function setPersonRole(personId: string, role: Person["role"]): Pro
   person.role = role;
   log("Owner", "Role changed", `${person.name} is now ${role === "owner" ? "an owner (can approve)" : "a viewer (alerts only)"}.`);
   return person;
+}
+
+/** The demo has no server to stream from: the steps of the canned answer are played one by one, then the answer. */
+export async function askAgentStreaming(question: string, siteId: string | undefined, onStep?: (step: TraceStep) => void): Promise<ChatAnswer> {
+  const answer = await askAgent(question, siteId);
+  for (const step of answer.trace) {
+    onStep?.(step);
+    await sleep(250);
+  }
+  return answer;
 }
 
 export async function askAgent(question: string, siteId?: string): Promise<ChatAnswer> {

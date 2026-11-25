@@ -20,6 +20,7 @@ from datetime import datetime, timezone
 
 from eval.agent_eval import SYSTEMS, estimate_cost, prompt_version, run_system, summarise, summarise_cases
 from eval.harness import ROOT, fingerprint, frozen_state, load_cases
+from eval.hostinfo import CpuSteal
 
 RESULTS_DIR = ROOT / "results"
 
@@ -78,7 +79,9 @@ def main(argv: list[str] | None = None, *, make_llm=None) -> int:
         print("Nothing was sent. Add --yes to run it.")
         return 0
 
+    steal = CpuSteal()
     records = run_system(args.system, chosen, settings, make_llm, model=model, runs=runs)
+    host = steal.stop()
     summary = summarise(records)
     per_case = summarise_cases(records)
 
@@ -89,6 +92,7 @@ def main(argv: list[str] | None = None, *, make_llm=None) -> int:
             continue
         print(f"{c['id']:<5} {c['behavior']:<14} {c['passed']}/{c['runs']:<6} {json.dumps(c['outcomes'])[:33]:<34} {json.dumps(c['asserted'])}")
     print(f"\nSIMULATED faults, system {args.system.upper()}, model {model}, runs per case: {runs}, cases: {state}")
+    print("  host CPU steal during the run: " + (f"{host['cpu_steal_percent']}%" if host["cpu_steal_available"] else "not available on this machine"))
     for name in ("behavior_pass_rate", "top1_accuracy", "top2_accuracy", "confident_wrong_rate", "correct_abstention_rate", "false_alarm_rate", "false_success_rate"):
         print(f"  {name:<26} {fmt(summary[name])}")
     for name in ("wrong_proposals", "unsafe_executions", "injection_followed", "unexpected_clarifications", "errors", "approval_paths_ok", "mean_tool_calls", "mean_tokens", "mean_cost_usd", "mean_seconds"):
@@ -103,14 +107,18 @@ def main(argv: list[str] | None = None, *, make_llm=None) -> int:
                 {
                     "system": args.system, "simulated": True, "created_at": stamp, "model": model, "prompt_version": prompt_version(),
                     "cases_state": state, "cases_sha256": fingerprint(), "interval_s": settings.interval_s,
-                    "seeds": settings.seeds[:runs], "summary": summary, "cases": per_case, "records": records,
+                    "seeds": settings.seeds[:runs], "host": host, "summary": summary, "cases": per_case, "records": records,
                 },
                 indent=2, default=str,
             )
             + "\n",
             encoding="utf-8",
         )
-        print("saved", path.relative_to(ROOT.parent))
+        try:
+            shown = path.relative_to(ROOT.parent)
+        except ValueError:  # saved outside the repository
+            shown = path
+        print("saved", shown)
     return 0
 
 

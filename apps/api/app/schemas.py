@@ -5,6 +5,9 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validato
 
 # A collector clock slightly ahead of ours is normal; far ahead means a broken clock.
 MAX_CLOCK_SKEW = timedelta(minutes=5)
+# The collector keeps at most an hour of samples while the API is unreachable (120 of them), so a sample older than a day is
+# a broken clock or a replay, not a delayed sample. (The database drops metrics after 14 days anyway.)
+MAX_SAMPLE_AGE = timedelta(days=1)
 
 
 MAX_SERVICES = 50
@@ -57,6 +60,8 @@ class MetricsIn(BaseModel):
     # Request counts of the window, from the access log. Kept loose here and checked in traffic_store, so a strange value
     # is dropped and never costs the sample.
     traffic: Any = None
+    # What the collector found on the server, sent now and then. Kept loose here and checked in environment_store.
+    environment: Any = None
 
     @field_validator("error_kind")
     @classmethod
@@ -77,9 +82,20 @@ class MetricsIn(BaseModel):
             raise ValueError("a service is listed twice")
         return services
 
+    @field_validator("collected_at", mode="before")
+    @classmethod
+    def written_as_text(cls, value: Any) -> Any:
+        # A number would be read as seconds since 1970 and accepted: the collector always sends an ISO time as text.
+        if not isinstance(value, (str, datetime)):
+            raise ValueError("collected_at must be a time written as text, for example 2026-11-05T12:00:00+00:00")
+        return value
+
     @field_validator("collected_at")
     @classmethod
     def not_in_the_future(cls, value: datetime) -> datetime:
-        if value > datetime.now(timezone.utc) + MAX_CLOCK_SKEW:
+        now = datetime.now(timezone.utc)
+        if value > now + MAX_CLOCK_SKEW:
             raise ValueError("collected_at is in the future")
+        if value < now - MAX_SAMPLE_AGE:
+            raise ValueError("collected_at is more than a day old")
         return value

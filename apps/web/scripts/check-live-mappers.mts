@@ -6,8 +6,10 @@ import {
   deriveSiteStatus,
   describeEvidence,
   mapAgentAnswer,
+  mapAgentStep,
   mapAudit,
   mapCommand,
+  mapDetected,
   mapDiagnosis,
   mapService,
   mapErrorLog,
@@ -19,6 +21,8 @@ import {
   tokenFromVerify,
   uptimePercent,
 } from "../src/lib/live/mappers.ts";
+import { describeDetected } from "../src/lib/detected.ts";
+import { MAX_PENDING_CHARS, SseParser } from "../src/lib/sse.ts";
 
 let failures = 0;
 function check(name: string, fn: () => void) {
@@ -315,6 +319,111 @@ check("service: the site detail carries them in order and defaults to none", () 
   const withServices = mapSiteDetail(site, status(), [], [], null, null, NOW, [svcRow({ name: "a" }), svcRow({ name: "b", state: "stopped" })]);
   assert.deepEqual(withServices.services.map((s) => [s.name, s.state]), [["a", "running"], ["b", "stopped"]]);
   assert.deepEqual(mapSiteDetail(site, status(), [], [], null, null, NOW).services, []);
+});
+
+// ---- server-sent events (the streamed chat)
+const feed = (...chunks: string[]) => {
+  const parser = new SseParser();
+  return chunks.flatMap((c) => parser.push(c));
+};
+check("sse: a whole event", () => assert.deepEqual(feed('event: step\ndata: {"a":1}\n\n'), [{ event: "step", data: '{"a":1}' }]));
+check("sse: an event cut in the middle of a line arrives when it is complete", () => {
+  const parser = new SseParser();
+  assert.deepEqual(parser.push("event: st"), []);
+  assert.deepEqual(parser.push("ep\ndata: {\"a\""), []);
+  assert.deepEqual(parser.push(":1}\n"), []);
+  assert.deepEqual(parser.push("\n"), [{ event: "step", data: '{"a":1}' }]);
+});
+check("sse: every way of ending a line, also split between two pieces", () => {
+  assert.deepEqual(feed("event: a\r\ndata: 1\r\n\r\n"), [{ event: "a", data: "1" }]);
+  assert.deepEqual(feed("event: a\rdata: 1\r\r"), [{ event: "a", data: "1" }]);
+  assert.deepEqual(feed("event: a\r", "\ndata: 1\r", "\n\r", "\n"), [{ event: "a", data: "1" }]);
+});
+check("sse: several events in one piece keep their order", () =>
+  assert.deepEqual(feed("event: step\ndata: 1\n\nevent: step\ndata: 2\n\nevent: done\ndata: 3\n\n").map((e) => e.event + e.data), ["step1", "step2", "done3"]));
+check("sse: an event without a name is a message, and several data lines are joined by a newline", () => {
+  assert.deepEqual(feed("data: one\ndata: two\n\n"), [{ event: "message", data: "one\ntwo" }]);
+  assert.deepEqual(feed("event:   padded\ndata:  x\n\n"), [{ event: "  padded", data: " x" }]);
+});
+check("sse: comments and keep-alives are skipped", () => {
+  assert.deepEqual(feed(": ping\n\n"), []);
+  assert.deepEqual(feed(": ping\nevent: step\ndata: 1\n\n"), [{ event: "step", data: "1" }]);
+});
+check("sse: fields it does not use and lines it does not understand never throw", () => {
+  assert.deepEqual(feed("id: 7\nretry: 100\nnonsense\n\n"), []);
+  assert.deepEqual(feed("id: 7\nevent: step\nfoo: bar\ndata: 1\n\n"), [{ event: "step", data: "1" }]);
+});
+check("sse: a name does not leak into the next event", () =>
+  assert.deepEqual(feed("event: step\ndata: 1\n\ndata: 2\n\n"), [{ event: "step", data: "1" }, { event: "message", data: "2" }]));
+check("sse: an event that was never closed is dropped at the end, not delivered half done", () => {
+  const parser = new SseParser();
+  assert.deepEqual(parser.push('event: done\ndata: {"half":'), []);
+  parser.end();
+  assert.deepEqual(parser.push("\n\n"), []);
+});
+check("sse: a server that never ends an event cannot fill the memory", () => {
+  const parser = new SseParser();
+  assert.throws(() => parser.push("data: " + "x".repeat(MAX_PENDING_CHARS + 10)), /too big/);
+});
+check("sse: data that holds text which looks like a field stays data", () =>
+  assert.deepEqual(feed('event: done\ndata: {"reply":"event: x\\ndata: y"}\n\n'), [{ event: "done", data: '{"reply":"event: x\\ndata: y"}' }]));
+
+// ---- one streamed step
+check("step: a tool step gets its readable name, also for the newer tools", () => {
+  const step = (tool: string) => mapAgentStep({ index: 2, type: "tool", summary: "s", tool, duration_ms: 5 }, "t");
+  assert.equal(step("get_traffic")?.title, "Read the traffic");
+  assert.equal(step("get_expiry")?.title, "Checked the certificate and domain expiry");
+  assert.equal(step("get_container_status")?.title, "Checked the containers");
+  assert.equal(step("get_new_thing")?.title, "get_new_thing");
+});
+check("step: the reply is not a step, because it is the answer", () => assert.equal(mapAgentStep({ index: 9, type: "reply", summary: "x", tool: null, duration_ms: 0 }, "t"), null));
+check("step: a streamed step looks exactly like the same step in the final answer", () => {
+  const steps = [
+    { index: 1, type: "intent", summary: "diagnose", tool: null, duration_ms: 1 },
+    { index: 2, type: "tool", summary: "status", tool: "get_status", duration_ms: 1 },
+    { index: 3, type: "gate", summary: "answered", tool: null, duration_ms: 1 },
+    { index: 4, type: "reply", summary: "text", tool: null, duration_ms: 1 },
+  ];
+  const streamed = steps.map((s) => mapAgentStep(s, "t")).filter((s) => s !== null);
+  assert.deepEqual(streamed, mapAgentAnswer({ outcome: "answered", reply: "text", confidence: null, steps }, "t").trace);
+});
+
+// ---- what the collector found on the server
+const report = { docker: true, pm2: false, monitored_containers: 2, pm2_processes: 0, proxy: "caddy", hints: ["A hint."], seen_at: "2026-11-05T12:00:00Z" };
+check("detected: a good report is read, anything else is not reported", () => {
+  assert.deepEqual(mapDetected(report), { docker: true, pm2: false, monitoredContainers: 2, pm2Processes: 0, proxy: "caddy", hints: ["A hint."], seenAt: "2026-11-05T12:00:00Z" });
+  for (const bad of [null, undefined, "x", 5, [], {}, { ...report, docker: "yes" }, { ...report, proxy: "apache" }, { ...report, monitored_containers: -1 }, { ...report, pm2_processes: 1.5 }]) {
+    assert.equal(mapDetected(bad), null);
+  }
+  assert.deepEqual(mapDetected({ ...report, hints: ["a", 5, null, "b"] })?.hints, ["a", "b"]);
+  assert.equal(mapDetected({ ...report, seen_at: 5 })?.seenAt, null);
+});
+check("detected: a site carries it, and a site the collector never described has none", () => {
+  assert.equal(mapSite({ ...site, environment: report } as typeof site, status(), [], NOW).detected?.proxy, "caddy");
+  assert.equal(mapSite(site, status(), [], NOW).detected, null);
+});
+check("detected: it says what was found and nothing when the collector has not reported", () => {
+  const found = describeDetected(mapDetected(report), { runtime: "docker", proxy: "caddy" });
+  assert.equal(found.found, "Found on the server: Docker (2 containers reported), Caddy.");
+  assert.deepEqual(found.warnings, ["A hint."]);
+  assert.deepEqual(describeDetected(null, { runtime: "docker", proxy: "caddy" }), { found: "The collector has not described the server yet.", warnings: [] });
+});
+check("detected: a choice that does not match what was found is a warning, in both directions", () => {
+  const d = mapDetected({ ...report, docker: false, pm2: true, pm2_processes: 1, hints: [], proxy: "nginx" });
+  const w = describeDetected(d, { runtime: "docker", proxy: "caddy" }).warnings;
+  assert.deepEqual(w, ["You set this site to Docker, but the collector found PM2 instead.", "You set this site to Caddy, but the collector found Nginx."]);
+  assert.deepEqual(describeDetected(d, { runtime: "pm2", proxy: "nginx" }).warnings, []);
+  const none = mapDetected({ ...report, docker: false, hints: [], proxy: "none" });
+  assert.deepEqual(describeDetected(none, { runtime: "docker", proxy: "caddy" }).warnings, ["You set this site to Docker, but the collector could not find Docker on the server.", "You set this site to Caddy, but the collector found no log of it."]);
+});
+check("detected: an unknown web server and a site with no proxy chosen never warn about the proxy", () => {
+  assert.deepEqual(describeDetected(mapDetected({ ...report, proxy: "unknown", hints: [] }), { runtime: "docker", proxy: "caddy" }).warnings, []);
+  assert.deepEqual(describeDetected(mapDetected({ ...report, proxy: "nginx", hints: [] }), { runtime: "docker", proxy: "none" }).warnings, []);
+});
+check("detected: singular and plural", () => {
+  assert.match(describeDetected(mapDetected({ ...report, monitored_containers: 1, hints: [] }), { runtime: "docker", proxy: "caddy" }).found, /Docker \(1 container reported\)/);
+  assert.match(describeDetected(mapDetected({ ...report, docker: true, pm2: true, pm2_processes: 1, hints: [] }), { runtime: "docker", proxy: "caddy" }).found, /Docker .* and PM2 \(1 process\)/);
+  assert.match(describeDetected(mapDetected({ ...report, docker: false, hints: [] }), { runtime: "pm2", proxy: "none" }).found, /neither Docker nor PM2/);
 });
 
 console.log(failures === 0 ? "\nall passed" : `\n${failures} FAILED`);

@@ -66,7 +66,7 @@ def test_unknown_check_is_stored_as_unknown_not_down(client):
 
 
 def test_the_schema_default_is_none():
-    assert MetricsIn(collected_at=NOW).error_kind is None
+    assert MetricsIn(collected_at=datetime.now(timezone.utc)).error_kind is None
 
 
 def test_the_database_allows_exactly_the_words_the_api_does():

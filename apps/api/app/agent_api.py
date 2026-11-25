@@ -1,18 +1,26 @@
 """POST /agent/ask: the owner asks the agent a question about one of their sites (the web chat)."""
 
+import asyncio
+import json
+import logging
+from typing import Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, ConfigDict, Field
+from sse_starlette.sse import EventSourceResponse
 
 from app.agent.graph import MAX_QUESTION_LENGTH, run_agent
 from app.agent.limits import check_quota
 from app.agent.llm import AgentLLM, LLMNotConfigured, OpenAILLM, estimate_cost_usd
 from app.agent.recorder import RunRecorder
+from app.agent.schemas import AgentResult, TraceStep
 from app.config import get_settings
 from app.db.client import get_supabase
 from app.deps import CurrentUser, get_current_user
 from app.tools.base import ToolContext
+
+log = logging.getLogger("watchdog.agent")
 
 router = APIRouter(prefix="/agent", tags=["agent"])
 
@@ -55,16 +63,15 @@ def _pick_site(user: CurrentUser, site_id: UUID | None) -> dict:
     return sites[0]
 
 
-@router.post("/ask")
-def ask(body: AskIn, user: CurrentUser = Depends(get_current_user), llm: AgentLLM = Depends(get_llm)) -> dict:
-    """Run the agent on one question and return the answer with how it was reached.
+def _step_payload(s: TraceStep) -> dict[str, Any]:
+    # The trace shows what was done, never the raw tool data (logs can contain other people's text).
+    return {"index": s.index, "type": s.type, "summary": s.summary, "tool": s.tool, "duration_ms": s.duration_ms}
 
-    The site and tenant come from the database, never from the question. The answer is saved like any run
-    (agent_runs and agent_steps), and counts towards the account's limits.
-    """
+
+def _prepare(body: AskIn, user: CurrentUser) -> tuple[Any, dict]:
+    """Everything that can be refused is refused BEFORE the agent starts (and before a stream opens): the site, the limits."""
     db = get_supabase()
     site = _pick_site(user, body.site_id)
-
     decision = check_quota(db, user.tenant_id)
     if not decision.allowed:
         raise HTTPException(
@@ -72,17 +79,75 @@ def ask(body: AskIn, user: CurrentUser = Depends(get_current_user), llm: AgentLL
             detail=decision.message,
             headers={"Retry-After": str(max(1, decision.retry_after_s))},
         )
+    return db, site
 
-    site_id = UUID(site["id"])
-    model = get_settings().openai_model
-    result = run_agent(
+
+def _run(body: AskIn, user: CurrentUser, llm: AgentLLM, db: Any, site: dict, on_step=None) -> AgentResult:
+    return run_agent(
         body.question,
-        ToolContext(db=db, tenant_id=user.tenant_id, site_id=site_id),
+        ToolContext(db=db, tenant_id=user.tenant_id, site_id=UUID(site["id"])),
         llm,
-        recorder=RunRecorder(db, user.tenant_id, site_id, channel="web"),
+        recorder=RunRecorder(db, user.tenant_id, UUID(site["id"]), channel="web"),
         site_name=site["name"],
-        model=model,
+        model=get_settings().openai_model,
+        on_step=on_step,
     )
+
+
+@router.post("/ask")
+def ask(body: AskIn, user: CurrentUser = Depends(get_current_user), llm: AgentLLM = Depends(get_llm)) -> dict:
+    """Run the agent on one question and return the answer with how it was reached.
+
+    The site and tenant come from the database, never from the question. The answer is saved like any run
+    (agent_runs and agent_steps), and counts towards the account's limits.
+    """
+    db, site = _prepare(body, user)
+    return _answer(_run(body, user, llm, db, site), site)
+
+
+@router.post("/ask/stream")
+async def ask_stream(body: AskIn, user: CurrentUser = Depends(get_current_user), llm: AgentLLM = Depends(get_llm)) -> EventSourceResponse:
+    """The same as /agent/ask, but the steps are sent as they happen (server-sent events), then the whole answer.
+
+    Events: `step` (one trace step), then `done` (the same body as /agent/ask) or `error`. A site that is not the user's
+    and a used-up limit are refused with the usual status BEFORE the stream opens, so nothing starts for them. If the
+    browser goes away the run still finishes and is recorded, because it cannot be called back.
+    """
+    db, site = _prepare(body, user)
+    queue: asyncio.Queue[tuple[str, Any]] = asyncio.Queue()
+    loop = asyncio.get_running_loop()
+
+    def push(kind: str, data: Any) -> None:
+        loop.call_soon_threadsafe(queue.put_nowait, (kind, data))
+
+    def work() -> None:
+        try:
+            result = _run(body, user, llm, db, site, on_step=lambda step: push("step", _step_payload(step)))
+            push("done", _answer(result, site))
+        except Exception:
+            # `run_agent` does not raise, but the stream must always end properly.
+            log.exception("the streamed agent run failed")
+            push("error", {"message": "The assistant could not answer just now."})
+        finally:
+            push("end", None)
+
+    async def events():
+        task = asyncio.create_task(asyncio.to_thread(work))
+        try:
+            while True:
+                kind, data = await queue.get()
+                if kind == "end":
+                    break
+                yield {"event": kind, "data": json.dumps(data)}
+        finally:
+            # Keep a reference until the run is over, so it is not collected half way.
+            task.add_done_callback(lambda _: None)
+
+    return EventSourceResponse(events(), headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
+
+
+def _answer(result: AgentResult, site: dict) -> dict:
+    model = get_settings().openai_model
     decision_made = result.decision
     return {
         "run_id": result.run_id,
@@ -95,7 +160,7 @@ def ask(body: AskIn, user: CurrentUser = Depends(get_current_user), llm: AgentLL
             for c in (decision_made.causes if decision_made else ())
         ],
         # The trace shows what was done, never the raw tool data (logs can contain other people's text).
-        "steps": [{"index": s.index, "type": s.type, "summary": s.summary, "tool": s.tool, "duration_ms": s.duration_ms} for s in result.steps],
+        "steps": [_step_payload(s) for s in result.steps],
         "evidence": [{"id": eid, "tool": e["tool"], "ok": e["ok"], "summary": e["summary"]} for eid, e in result.evidence.items()],
         "usage": {
             "prompt_tokens": result.usage.prompt_tokens,

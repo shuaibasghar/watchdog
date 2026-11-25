@@ -62,12 +62,14 @@ export function ChatWidget() {
   const [messages, setMessages] = useState<Message[]>([]);
   const [text, setText] = useState("");
   const [showSteps, setShowSteps] = useState<number | null>(null);
+  // The steps of the question being answered now, as they arrive.
+  const [liveSteps, setLiveSteps] = useState<TraceStep[]>([]);
   const nextId = useRef(0);
   const bottom = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (open) bottom.current?.scrollIntoView({ block: "end" });
-  }, [open, messages, showSteps, ask.isPending]);
+  }, [open, messages, showSteps, ask.isPending, liveSteps]);
 
   useEffect(() => {
     if (!open) return;
@@ -81,14 +83,19 @@ export function ChatWidget() {
     if (!clean || ask.isPending) return;
     setMessages((current) => [...current, { id: nextId.current++, role: "user", text: clean }]);
     setText("");
-    ask.mutate({ question: clean, siteId: siteName ? (siteId ?? undefined) : undefined }, {
+    setLiveSteps([]);
+    ask.mutate({ question: clean, siteId: siteName ? (siteId ?? undefined) : undefined, onStep: (step) => setLiveSteps((current) => [...current, step]) }, {
       onSuccess: (reply) => {
+        setLiveSteps([]);
         setMessages((current) => [
           ...current,
           { id: nextId.current++, role: "agent", text: reply.answer, trace: reply.trace, outcome: reply.outcome, confidence: reply.confidence },
         ]);
       },
-      onError: (error) => toast.error(error.message),
+      onError: (error) => {
+        setLiveSteps([]);
+        toast.error(error.message);
+      },
     });
   }
 
@@ -174,7 +181,21 @@ export function ChatWidget() {
             ),
           )}
 
-          {ask.isPending && <p className="text-sm opacity-60">Looking into it...</p>}
+          {ask.isPending && (
+            <div className="text-sm opacity-70" role="status">
+              <p>Looking into it...</p>
+              {liveSteps.length > 0 && (
+                <ul className="mt-1 space-y-0.5 text-xs">
+                  {liveSteps.map((step) => (
+                    <li key={step.id}>
+                      <span aria-hidden>&#10003; </span>
+                      {step.title}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
           <div ref={bottom} />
         </div>
 
