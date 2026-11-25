@@ -22,6 +22,7 @@ from uuid import UUID
 from postgrest.exceptions import APIError
 
 from app import audit
+from app.alert_settings import approval_window_for
 from app.deps import CurrentSite
 from app.policy.check import DEPLOY_ACTIONS, ActionRequest, Limits, PolicyDecision
 from app.policy.store import check_for_site
@@ -136,7 +137,7 @@ def create_command(
         "reason": redact(reason)[:MAX_REASON],
         "requested_by": requested_by,
         "requested_at": _iso(now),
-        "expires_at": _iso(now + APPROVAL_WINDOW),
+        "expires_at": _iso(now + approval_window_for(db, tenant_id)),
     }
     try:
         command = db.table("commands").insert(row).execute().data[0]

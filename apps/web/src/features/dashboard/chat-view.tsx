@@ -1,12 +1,15 @@
 "use client";
 
+import { useQueryClient } from "@tanstack/react-query";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { buttonClass } from "@/components/ui/card";
 import { useToast } from "@/components/ui/toast";
 import { Badge } from "@/components/ui/status-badge";
-import type { AgentOutcome, TraceStep } from "@/types/dashboard";
-import { useAskAgent, useSite } from "./hooks";
+import type { AgentOutcome, PendingRequest, TraceStep } from "@/types/dashboard";
+import { useAskAgent, useCommands, useIncidents, usePendingApprovals, useSite } from "./hooks";
+import { useNow } from "@/lib/use-now";
+import { RequestCard } from "./request-card";
 import { TraceList } from "./trace-list";
 
 type Message = {
@@ -14,6 +17,7 @@ type Message = {
   role: "user" | "agent";
   text: string;
   trace?: TraceStep[];
+  requests?: PendingRequest[];
   outcome?: AgentOutcome;
   confidence?: "high" | "medium" | null;
 };
@@ -39,6 +43,43 @@ function AnswerLabel({ outcome, confidence }: { outcome?: AgentOutcome; confiden
 }
 
 const GENERAL_SUGGESTIONS = ["Is any of my sites down?", "Errors in the last hour", "How are CPU, memory and disk?"];
+/** Typed commands that work the same way on WhatsApp. They are answered by the server without the assistant. */
+const COMMAND_CHIPS = ["status", "pending", "help"];
+
+/** What needs the owner right now: requests waiting for an answer and incidents that are open, as WhatsApp alerts would show them. */
+function NeedsYou({ onAsk }: { onAsk: (question: string) => void }) {
+  const commands = useCommands();
+  const incidents = useIncidents();
+  const now = useNow(15_000);
+  const waiting = (commands.data ?? []).filter((c) => c.status === "pending_approval" && Date.parse(c.expiresAt) > now).slice(0, 3);
+  const open = (incidents.data ?? []).filter((i) => i.status === "open").slice(0, 3);
+  if (waiting.length === 0 && open.length === 0) return null;
+  return (
+    <section aria-label="Needs you" className="space-y-2 rounded-xl border border-foreground/20 bg-foreground/5 p-3">
+      <h3 className="text-xs font-semibold uppercase tracking-wide opacity-70">Needs you</h3>
+      {waiting.map((c) => (
+        <RequestCard
+          key={c.id}
+          compact
+          request={{ id: c.id, site: c.siteName, action: c.action, target: c.target, minutesLeft: Math.max(0, Math.round((Date.parse(c.expiresAt) - now) / 60_000)) }}
+        />
+      ))}
+      {open.map((i) => (
+        <div key={i.id} className="rounded-xl border border-foreground/20 p-2.5 text-sm">
+          <p className="font-medium">{i.summary}</p>
+          <p className="text-xs opacity-60">{i.siteName}</p>
+          <button
+            type="button"
+            onClick={() => onAsk(`Why is ${i.siteName} having this problem: ${i.summary}`.slice(0, MAX_QUESTION_LENGTH))}
+            className="mt-2 text-xs underline"
+          >
+            Ask why
+          </button>
+        </div>
+      ))}
+    </section>
+  );
+}
 
 /** The site id when the user is on a site page, so questions can be about that site. */
 function siteIdFromPath(pathname: string): string | null {
@@ -54,6 +95,8 @@ const MAX_QUESTION_LENGTH = 500;
 export function ChatWidget() {
   const toast = useToast();
   const ask = useAskAgent();
+  const queryClient = useQueryClient();
+  const pending = usePendingApprovals();
   const siteId = siteIdFromPath(usePathname());
   const site = useSite(siteId ?? "", Boolean(siteId));
   const siteName = siteId ? site.data?.name : undefined;
@@ -89,8 +132,10 @@ export function ChatWidget() {
         setLiveSteps([]);
         setMessages((current) => [
           ...current,
-          { id: nextId.current++, role: "agent", text: reply.answer, trace: reply.trace, outcome: reply.outcome, confidence: reply.confidence },
+          { id: nextId.current++, role: "agent", text: reply.answer, trace: reply.trace, requests: reply.requests, outcome: reply.outcome, confidence: reply.confidence },
         ]);
+        // An approval typed in the chat changes what the Approvals page shows: every screen is refreshed.
+        if (reply.outcome === "command") queryClient.invalidateQueries({ queryKey: ["dash"] });
       },
       onError: (error) => {
         setLiveSteps([]);
@@ -125,11 +170,12 @@ export function ChatWidget() {
         </header>
 
         <div className="flex-1 space-y-3 overflow-y-auto p-4" aria-live="polite">
+          <NeedsYou onAsk={send} />
           {messages.length === 0 && (
             <div className="space-y-3 text-sm">
               <p className="opacity-70">Try one of these:</p>
               <div className="flex flex-wrap gap-2">
-                {suggestions.map((s) => (
+                {[...suggestions, ...COMMAND_CHIPS].map((s) => (
                   <button
                     key={s}
                     type="button"
@@ -150,7 +196,14 @@ export function ChatWidget() {
               </div>
             ) : (
               <div key={m.id} className="max-w-[92%] rounded-2xl border border-foreground/20 px-4 py-2 text-sm">
-                <p>{m.text}</p>
+                <p className="whitespace-pre-line">{m.text}</p>
+                {m.requests && m.requests.length > 0 && (
+                  <div className="mt-2 space-y-2">
+                    {m.requests.map((r) => (
+                      <RequestCard key={r.id} compact request={{ id: r.id, site: r.siteName, action: r.action, target: r.target, minutesLeft: r.minutesLeft, code: r.code }} />
+                    ))}
+                  </div>
+                )}
                 <div className="mt-2 empty:hidden">
                   <AnswerLabel outcome={m.outcome} confidence={m.confidence} />
                 </div>
@@ -208,7 +261,7 @@ export function ChatWidget() {
             value={text}
             onChange={(e) => setText(e.target.value)}
             maxLength={MAX_QUESTION_LENGTH}
-            placeholder="Ask about your sites..."
+            placeholder="Ask, or type status, pending, approve CODE..."
             autoComplete="off"
             className="min-w-0 flex-1 rounded-lg border border-foreground/25 bg-transparent px-3 py-2 text-sm outline-none focus:border-foreground"
           />
@@ -226,6 +279,11 @@ export function ChatWidget() {
         className="rounded-full bg-foreground px-5 py-3 text-sm font-medium text-background shadow-lg hover:opacity-90"
       >
         {open ? "Close chat" : "Ask WatchDog"}
+        {!open && pending > 0 && (
+          <span className="ml-2 rounded-full bg-red-600 px-1.5 text-xs font-medium text-white" aria-label={`${pending} waiting for you`}>
+            {pending}
+          </span>
+        )}
       </button>
     </div>
   );

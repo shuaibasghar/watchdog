@@ -9,7 +9,12 @@ import {
   mapAgentStep,
   mapAudit,
   mapCommand,
+  alertSettingsBody,
+  mapAlertSettings,
   mapDetected,
+  mapPendingRequest,
+  mapPerson,
+  mapScan,
   mapDiagnosis,
   mapService,
   mapErrorLog,
@@ -22,6 +27,7 @@ import {
   uptimePercent,
 } from "../src/lib/live/mappers.ts";
 import { describeDetected } from "../src/lib/detected.ts";
+import { signupOutcome, validateSignup } from "../src/features/auth/signup-rules.ts";
 import { MAX_PENDING_CHARS, SseParser } from "../src/lib/sse.ts";
 
 let failures = 0;
@@ -424,6 +430,73 @@ check("detected: singular and plural", () => {
   assert.match(describeDetected(mapDetected({ ...report, monitored_containers: 1, hints: [] }), { runtime: "docker", proxy: "caddy" }).found, /Docker \(1 container reported\)/);
   assert.match(describeDetected(mapDetected({ ...report, docker: true, pm2: true, pm2_processes: 1, hints: [] }), { runtime: "docker", proxy: "caddy" }).found, /Docker .* and PM2 \(1 process\)/);
   assert.match(describeDetected(mapDetected({ ...report, docker: false, hints: [] }), { runtime: "pm2", proxy: "none" }).found, /neither Docker nor PM2/);
+});
+
+// ---- requests waiting for the owner (the buttons in the chat)
+const requestRow = { id: "a1b2c3d4-0000-0000-0000-000000000001", code: "a1b2c3", site_id: "s1", site_name: "Acme", action: "restart_container", target: "web", reason: "It crashed.", minutes_left: 9.6, expires_at: "2026-11-05T12:10:00Z" };
+check("request: a good row is read, minutes are whole numbers", () => {
+  assert.deepEqual(mapPendingRequest(requestRow), { id: requestRow.id, code: "a1b2c3", siteId: "s1", siteName: "Acme", action: "restart_container", target: "web", reason: "It crashed.", minutesLeft: 10, expiresAt: "2026-11-05T12:10:00Z" });
+});
+check("request: an action this dashboard does not know is never shown half understood", () => {
+  for (const action of ["delete_server", "", "RESTART_CONTAINER", "restart"]) assert.equal(mapPendingRequest({ ...requestRow, action }), null);
+  assert.equal(mapPendingRequest(null as never), null);
+  assert.equal(mapPendingRequest({ ...requestRow, id: 5 as never }), null);
+});
+check("request: missing or odd parts get safe values, never undefined", () => {
+  const odd = mapPendingRequest({ ...requestRow, code: undefined as never, site_name: undefined as never, reason: 7 as never, minutes_left: -3 })!;
+  assert.deepEqual([odd.code, odd.siteName, odd.reason, odd.minutesLeft], ["a1b2c3", "Unknown site", null, 0]);
+});
+check("answer: the requests of an answer are carried and the unknown ones dropped", () => {
+  const answer = mapAgentAnswer({ outcome: "command", reply: "Waiting for you", confidence: null, steps: [], requests: [requestRow, { ...requestRow, action: "nope" }] }, "t");
+  assert.equal(answer.outcome, "command");
+  assert.deepEqual(answer.requests?.map((r) => r.code), ["a1b2c3"]);
+  assert.deepEqual(mapAgentAnswer({ outcome: "answered", reply: "x", confidence: null, steps: [] }, "t").requests, []);
+  assert.deepEqual(mapAgentAnswer({ outcome: "answered", reply: "x", confidence: null, steps: [], requests: "nope" as never }, "t").requests, []);
+});
+
+// ---- people
+check("person: roles and the verified flag are read strictly", () => {
+  const row = { id: "p1", name: "Ali", phone: "+923001234567", role: "owner", verified: true, is_self: true, is_member: true };
+  assert.deepEqual(mapPerson(row), { id: "p1", name: "Ali", phone: "+923001234567", role: "owner", verified: true, isSelf: true });
+  assert.deepEqual(mapPerson({ ...row, role: "root", verified: "yes" as never, is_self: false }), { id: "p1", name: "Ali", phone: "+923001234567", role: "viewer", verified: false });
+});
+
+// ---- alert settings
+const settingsRow = { approval_timeout_minutes: 30, cpu_percent: 80, ram_percent: 85, disk_percent: 70, slow_response_ms: 800, quiet_hours: { enabled: true, from: "23:00", to: "06:30" } };
+check("settings: the server's names become the screen's and back", () => {
+  const read = mapAlertSettings(settingsRow);
+  assert.deepEqual(read, { approvalTimeoutMinutes: 30, cpuPercent: 80, ramPercent: 85, diskPercent: 70, slowResponseMs: 800, quietHours: { enabled: true, from: "23:00", to: "06:30" } });
+  assert.deepEqual(alertSettingsBody(read), settingsRow);
+});
+check("settings: a half filled number is refused before it is sent, never sent as null", () => {
+  const read = mapAlertSettings(settingsRow);
+  for (const key of ["approvalTimeoutMinutes", "cpuPercent", "ramPercent", "diskPercent", "slowResponseMs"] as const) {
+    assert.throws(() => alertSettingsBody({ ...read, [key]: Number.NaN }), /whole number/);
+    assert.throws(() => alertSettingsBody({ ...read, [key]: 12.5 }), /whole number/);
+  }
+});
+
+// ---- a scan
+check("scan: the status is one of the four words, anything else is unknown", () => {
+  assert.deepEqual(mapScan({ site_id: "s", site_name: "A", status: "degraded", response_ms: 1800 }), { siteId: "s", siteName: "A", status: "degraded", responseMs: 1800 });
+  assert.equal(mapScan({ site_id: "s", site_name: "A", status: "on fire", response_ms: null }).status, "unknown");
+  assert.equal(mapScan({ site_id: "s", site_name: "A", status: "down", response_ms: "fast" as never }).responseMs, null);
+});
+
+// ---- signing up
+check("signup: what is checked before the form is sent", () => {
+  assert.equal(validateSignup("ali@example.com", "correct horse", "correct horse"), null);
+  for (const email of ["", "ali", "ali@", "ali@example", "a b@example.com", "x".repeat(250) + "@example.com"]) assert.match(validateSignup(email, "correct horse", "correct horse") ?? "", /valid email/);
+  assert.match(validateSignup("ali@example.com", "short", "short") ?? "", /at least 8/);
+  assert.match(validateSignup("ali@example.com", "x".repeat(73), "x".repeat(73)) ?? "", /at most 72/);
+  assert.match(validateSignup("ali@example.com", "        ", "        ") ?? "", /only spaces/);
+  assert.match(validateSignup("ali@example.com", "ALI@example.com", "ALI@example.com") ?? "", /same as the email/);
+  assert.match(validateSignup("ali@example.com", "correct horse", "correct horsE") ?? "", /not the same/);
+});
+check("signup: the words after sign-up do not say whether the address was already used", () => {
+  assert.equal(signupOutcome(true).kind, "in");
+  assert.equal(signupOutcome(false).kind, "check_email");
+  assert.doesNotMatch(signupOutcome(false).message, /already|exists|taken/i);
 });
 
 console.log(failures === 0 ? "\nall passed" : `\n${failures} FAILED`);

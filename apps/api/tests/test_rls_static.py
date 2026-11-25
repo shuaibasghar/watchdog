@@ -34,7 +34,19 @@ def test_every_table_has_row_level_security_switched_on(table):
     assert f"alter table public.{table} enable row level security" in ALL
 
 
-@pytest.mark.parametrize("table", TABLES)
+# Tables that hold secrets and that no browser may read at all: RLS is on and there is deliberately NO policy, so only the API
+# (service role) can touch them. A phone code is one of these: even its salted hash must not reach a browser.
+SECRET_TABLES = {"phone_codes"}
+
+
+@pytest.mark.parametrize("table", sorted(SECRET_TABLES))
+def test_a_table_of_secrets_has_row_level_security_on_and_no_policy_at_all(table):
+    assert f"alter table public.{table} enable row level security" in ALL
+    assert [p for p in POLICIES if p[1] == table] == []
+    assert not re.search(rf"grant [^;]* on public\.{table} to (?:anon|authenticated)", ALL)
+
+
+@pytest.mark.parametrize("table", [t for t in TABLES if t not in SECRET_TABLES])
 def test_every_table_has_a_read_policy_for_members_and_no_other_kind(table):
     policies = [p for p in POLICIES if p[1] == table]
     assert policies, f"{table} has RLS on and no policy: nobody could read it, not even its owner"

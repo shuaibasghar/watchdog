@@ -18,6 +18,7 @@ import ipaddress
 import json
 import socket
 import time
+from dataclasses import dataclass
 from collections.abc import Callable
 from typing import Any
 from urllib.parse import urljoin, urlsplit
@@ -34,6 +35,10 @@ Resolver = Callable[[str], list[str]]
 
 class UnsafeAddress(Exception):
     """The address must not be fetched. The message says why, without echoing the address."""
+
+
+class NameNotResolved(UnsafeAddress):
+    """The name has no address (DNS says it does not exist, or could not be asked)."""
 
 
 def is_public_ip(value: str) -> bool:
@@ -58,7 +63,7 @@ def system_resolver(host: str) -> list[str]:
     try:
         return sorted({info[4][0] for info in socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)})
     except (socket.gaierror, UnicodeError, OSError) as exc:
-        raise UnsafeAddress("the name does not resolve") from exc
+        raise NameNotResolved("the name does not resolve") from exc
 
 
 def public_addresses(host: str, resolver: Resolver = system_resolver) -> list[str]:
@@ -73,30 +78,36 @@ def public_addresses(host: str, resolver: Resolver = system_resolver) -> list[st
     else:
         addresses = [str(literal)]
     if not addresses:
-        raise UnsafeAddress("the name does not resolve")
+        raise NameNotResolved("the name does not resolve")
     if not all(is_public_ip(a) for a in addresses):
         raise UnsafeAddress("the name points to an address that is not on the public internet")
     return addresses
 
 
-def _check_url(url: str, resolver: Resolver) -> tuple[str, str, str]:
-    """(host, path with query, address to connect to) for an address that may be fetched."""
+def _check_target(url: str, resolver: Resolver, allow_http: bool = False) -> tuple[str, str, str, str]:
+    """(scheme, host, path with query, address to connect to) for an address that may be fetched."""
     try:
         parts = urlsplit(url)
         port = parts.port
     except ValueError as exc:
         raise UnsafeAddress("not a valid address") from exc
-    if parts.scheme != "https":
+    if parts.scheme not in ("https", "http") or (parts.scheme == "http" and not allow_http):
         raise UnsafeAddress("only https addresses are fetched")
     if parts.username is not None or parts.password is not None:
         raise UnsafeAddress("an address with a user name is not fetched")
-    if port not in (None, 443):
+    if port not in (None, 443 if parts.scheme == "https" else 80):
         raise UnsafeAddress("only the default port is used")
     if not parts.hostname:
         raise UnsafeAddress("no host")
     address = public_addresses(parts.hostname, resolver)[0]
     path = (parts.path or "/") + (f"?{parts.query}" if parts.query else "")
-    return parts.hostname, path, address
+    return parts.scheme, parts.hostname, path, address
+
+
+def _check_url(url: str, resolver: Resolver) -> tuple[str, str, str]:
+    """(host, path with query, address to connect to) for an https address that may be fetched."""
+    _, host, path, address = _check_target(url, resolver)
+    return host, path, address
 
 
 def fetch_json(
@@ -132,3 +143,55 @@ def fetch_json(
                 except ValueError:
                     return response.status_code, None
     raise UnsafeAddress("too many redirects")
+
+
+# ---- looking at a site from outside
+
+@dataclass(frozen=True)
+class Probe:
+    """What a plain GET to a site gave, as a visitor would meet it. `error_kind` is a fixed word, never an error text."""
+
+    status: int | None
+    elapsed_ms: int | None
+    error_kind: str | None  # dns, blocked, refused, tls, timeout, redirects, other
+
+
+def probe(
+    url: str,
+    *,
+    resolver: Resolver = system_resolver,
+    transport: httpx.BaseTransport | None = None,
+    clock: Callable[[], float] = time.monotonic,
+    allow_http: bool = False,
+) -> Probe:
+    """GET an address once (redirects followed by hand and checked again) and say how it answered. Never raises.
+
+    The body is not read: only the time until the headers arrive counts. The same rules as `fetch_json` apply (public
+    addresses only, the checked address is the one connected to), with one difference the caller asks for: `allow_http`
+    lets a plain http address through on port 80, for a site that has no certificate."""
+    started = clock()
+    current = url
+    try:
+        with httpx.Client(transport=transport, timeout=DEADLINE_SEC, trust_env=False, follow_redirects=False) as client:
+            for _ in range(MAX_REDIRECTS + 1):
+                scheme, host, path, address = _check_target(current, resolver, allow_http)
+                shown = f"[{address}]" if ":" in address else address
+                headers = {"Host": host, "User-Agent": USER_AGENT}
+                extensions = {"sni_hostname": host} if scheme == "https" else {}
+                with client.stream("GET", f"{scheme}://{shown}{path}", headers=headers, extensions=extensions) as response:
+                    if response.is_redirect and response.headers.get("location"):
+                        current = urljoin(current, response.headers["location"])
+                        continue
+                    return Probe(response.status_code, round((clock() - started) * 1000), None)
+    except NameNotResolved:
+        return Probe(None, None, "dns")
+    except UnsafeAddress:
+        return Probe(None, None, "blocked")
+    except httpx.TimeoutException:
+        return Probe(None, None, "timeout")
+    except httpx.ConnectError as exc:
+        text = str(exc).lower()
+        return Probe(None, None, "tls" if "certificate" in text or "ssl" in text or "tls" in text else "refused")
+    except httpx.HTTPError:
+        return Probe(None, None, "other")
+    return Probe(None, None, "redirects")

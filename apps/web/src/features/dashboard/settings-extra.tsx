@@ -127,12 +127,13 @@ export function PeopleCard() {
 }
 
 type NumberKey = "approvalTimeoutMinutes" | "cpuPercent" | "ramPercent" | "diskPercent" | "slowResponseMs";
-const FIELDS: { key: NumberKey; label: string; unit: string; hint: string }[] = [
-  { key: "approvalTimeoutMinutes", label: "Approval timeout", unit: "minutes", hint: "A request nobody answers expires after this long." },
-  { key: "cpuPercent", label: "CPU alert at", unit: "%", hint: "Alert when CPU stays above this." },
-  { key: "ramPercent", label: "Memory alert at", unit: "%", hint: "Alert when memory stays above this." },
-  { key: "diskPercent", label: "Disk alert at", unit: "%", hint: "Alert when the disk is fuller than this." },
-  { key: "slowResponseMs", label: "Slow response", unit: "ms", hint: "A site slower than this is marked Degraded." },
+// The ranges are the ones the server accepts (apps/api/app/alert_settings.py).
+const FIELDS: { key: NumberKey; label: string; unit: string; hint: string; min: number; max: number }[] = [
+  { key: "approvalTimeoutMinutes", label: "Approval timeout", unit: "minutes", hint: "A request nobody answers expires after this long (1 to 120).", min: 1, max: 120 },
+  { key: "cpuPercent", label: "CPU alert at", unit: "%", hint: "Alert when CPU stays above this (50 to 100).", min: 50, max: 100 },
+  { key: "ramPercent", label: "Memory alert at", unit: "%", hint: "Alert when memory stays above this (50 to 100).", min: 50, max: 100 },
+  { key: "diskPercent", label: "Disk alert at", unit: "%", hint: "Alert when the disk is fuller than this (50 to 100).", min: 50, max: 100 },
+  { key: "slowResponseMs", label: "Slow response", unit: "ms", hint: "A site slower than this is marked Degraded (200 to 60000).", min: 200, max: 60_000 },
 ];
 
 /** Alert limits, approval timeout and quiet hours. */
@@ -174,7 +175,8 @@ function AlertForm({ initial }: { initial: AlertSettings }) {
               id={f.key}
               type="number"
               inputMode="numeric"
-              min={1}
+              min={f.min}
+              max={f.max}
               value={Number.isNaN(draft[f.key]) ? "" : draft[f.key]}
               onChange={(e) => setDraft({ ...draft, [f.key]: e.target.valueAsNumber })}
               className={inputClass}
@@ -193,7 +195,7 @@ function AlertForm({ initial }: { initial: AlertSettings }) {
             onChange={(e) => setDraft({ ...draft, quietHours: { ...draft.quietHours, enabled: e.target.checked } })}
             className="size-4"
           />
-          Do not send warnings at night
+          Do not send WhatsApp warnings at night
         </label>
         <div className="flex flex-wrap items-center gap-2 text-sm">
           <label htmlFor="quiet-from">From</label>

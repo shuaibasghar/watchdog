@@ -2,7 +2,9 @@ from datetime import datetime, timedelta, timezone
 from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, status
+import logging
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from postgrest.exceptions import APIError
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator
 
@@ -13,6 +15,8 @@ from app.dns_verify import DnsResult, check_txt, txt_record_name, txt_record_val
 from app.hostnames import normalize_hostname
 from app.policy.check import TARGET_PATTERN
 from app.security import generate_token, generate_verification_token, hash_token
+
+log = logging.getLogger("watchdog.sites")
 
 router = APIRouter(prefix="/sites", tags=["sites"])
 
@@ -336,3 +340,18 @@ def rotate_token(site_id: UUID, user: CurrentUser = Depends(get_current_user)) -
     # The token itself is never written to the audit log.
     audit.write(db, user.tenant_id, site["id"], "token_rotated", audit.owner(user.id), details={"site": site.get("hostname")})
     return {"site_id": site["id"], "collector_token": new_token}
+
+
+@router.delete("/{site_id}", status_code=status.HTTP_204_NO_CONTENT)
+def remove_site(site_id: UUID, confirm: str = Query(..., max_length=253, description="The host name of the site, typed out."), user: CurrentUser = Depends(get_current_user)) -> None:
+    """Delete a site and everything stored for it (samples, incidents, logs, requests, the audit trail of the site).
+
+    It cannot be undone, so the caller must type the host name of the site: a stray request, or one for the wrong site, does
+    nothing. The collector's token stops working at once because its row is gone. Only the owner of the account can do it
+    (another account's site and a missing site both give 404)."""
+    site = _own_site(site_id, user)
+    if confirm.strip().lower().rstrip(".") != site["hostname"].lower():
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Type the host name of the site to confirm that it should be deleted.")
+    get_supabase().table("sites").delete().eq("id", site["id"]).eq("tenant_id", site["tenant_id"]).execute()
+    # The audit rows of the site go with it (they belong to it), so this line in the server log is the record.
+    log.warning("site %s (%s) of tenant %s was removed by user %s", site["id"], site["hostname"], site["tenant_id"], user.id)

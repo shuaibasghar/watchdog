@@ -269,6 +269,17 @@ pending --approve--> approved --collector picks it up--> running --result--> don
 ### What the collector finds on the server (built: `collector/collector/detect.py`)
 - Docker or PM2, Caddy or Nginx, and hints about what it could read but was not told to. Words and counts only. Stored on the site, shown in Settings next to what the owner chose.
 
+### One set of owner actions for the chat and for WhatsApp (built: `apps/api/app/owner_commands.py`)
+- The owner can do the same from the web chat and, when it is built, from WhatsApp: ask how the sites are (`status`), see what waits (`pending`), approve or reject a request (`approve CODE`, `reject CODE`, or a button), and ask anything else in their own words (the assistant). The first group is plain code, the second is the model.
+- **The model never decides.** A message is a command only when the whole message is one; it is then answered before any model call. A request is approved by the same `decide` the Approvals page uses, from the owner's own message or button, and only for a waiting request of the owner's account.
+- Alerts: in the dashboard they are always visible (the "Needs you" box of the chat and the badge). The WhatsApp alert, with quiet hours and its template, is the part still to be built.
+
+### Alert settings (built: `apps/api/app/alert_settings.py`)
+- Stored on the account and read on every use. They set the limits of the rule engine for that account's sites (the gap between open and close, the windows and the trends stay as they are), the time a request waits for the owner, and the slow limit of Scan now. Quiet hours are for the WhatsApp sender.
+
+### Scan now (built: `apps/api/app/scan_api.py`)
+- A look from outside, made by the API server for a verified host name only, through the SSRF guard. It complements the collector, which looks from inside every 30 seconds, and it never opens an incident.
+
 ### Why a pull model for actions
 The collector connects outbound only, so the VPS needs no open inbound port for control. Backend never SSHes into the client. The collector holds only its per-site token, never a Supabase key: the service role key bypasses RLS, so a leak from a client VPS would expose every tenant. Because the API derives `site_id` and `tenant_id` from the token hash, a collector cannot spoof another tenant.
 

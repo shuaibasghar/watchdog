@@ -1,5 +1,6 @@
 "use client";
 
+import { isLive } from "@/lib/data-source";
 import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
 
 export type Role = "owner" | "viewer";
@@ -15,6 +16,8 @@ const RoleContext = createContext<RoleApi | null>(null);
 const STORAGE_KEY = "watchdog-demo-role";
 
 function readStoredRole(): Role {
+  // The real dashboard has only owners (they are the ones with a login): there is nothing to switch.
+  if (isLive) return "owner";
   try {
     return sessionStorage.getItem(STORAGE_KEY) === "viewer" ? "viewer" : "owner";
   } catch {
@@ -37,6 +40,7 @@ export function RoleProvider({ children }: { children: ReactNode }) {
       role,
       isOwner: role === "owner",
       setRole: (next) => {
+        if (isLive) return;
         setRoleState(next);
         try {
           sessionStorage.setItem(STORAGE_KEY, next);
@@ -60,6 +64,7 @@ export function useRole(): RoleApi {
 /** A small demo switch for the side menu: look at the dashboard as an owner or as a viewer. */
 export function RoleSwitch() {
   const { role, setRole } = useRole();
+  if (isLive) return null;
   return (
     <div className="space-y-1">
       <p className="text-xs font-medium uppercase tracking-wide opacity-60">Demo: view as</p>

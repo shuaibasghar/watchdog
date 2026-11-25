@@ -5,6 +5,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.agent_api import router as agent_router
+from app.alert_settings import router as alert_settings_router
 from app.commands_api import collector_router as collector_commands_router
 from app.commands_api import router as commands_router
 from app.commands_api import sweep_loop
@@ -13,8 +14,10 @@ from app.db.client import get_supabase
 from app.domain_job import domain_loop
 from app.ingest import router as ingest_router
 from app.onboarding import router as onboarding_router
+from app.people_api import router as people_router
 from app.ownership_job import ownership_loop
 from app.rules.silence import silence_loop
+from app.scan_api import router as scan_router
 from app.sites import router as sites_router
 
 
@@ -41,8 +44,11 @@ app.add_middleware(
 )
 
 app.include_router(ingest_router)
+app.include_router(scan_router)
+app.include_router(alert_settings_router)
 app.include_router(sites_router)
 app.include_router(onboarding_router)
+app.include_router(people_router)
 app.include_router(agent_router)
 app.include_router(commands_router)
 app.include_router(collector_commands_router)

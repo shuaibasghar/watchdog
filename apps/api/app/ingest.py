@@ -3,6 +3,7 @@ import logging
 from fastapi import APIRouter, Depends
 
 from app.db.client import get_supabase
+from app.alert_settings import thresholds_for
 from app.deps import CurrentSite, get_current_site
 from app.environment_store import store_environment
 from app.logs_store import store_logs
@@ -92,7 +93,7 @@ def ingest(
         # failure here is logged and must never turn into an error for the collector: it would
         # retry a sample that was stored fine.
         try:
-            run_rules(db, site.tenant_id, site.id)
+            run_rules(db, site.tenant_id, site.id, thresholds_for(db, site.tenant_id))
         except Exception:
             log.exception("rule engine failed for site %s", site.id)
 

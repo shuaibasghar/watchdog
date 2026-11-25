@@ -25,6 +25,10 @@ class Settings(BaseSettings):
     # The one browser origin allowed to call the API (the dashboard). No trailing slash.
     web_origin: str = "http://localhost:3000"
 
+    # DEVELOPMENT ONLY: answer a request for a phone code with the code itself, because WhatsApp sending is not built yet.
+    # Never set this on a server that real people use: anyone who can call the API could then verify any number.
+    dev_show_phone_codes: bool = False
+
     collector_token: str = ""
     site_url: str = ""
     collect_interval_sec: int = 30

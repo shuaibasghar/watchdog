@@ -1,6 +1,7 @@
 "use client";
 
 import { useMutation } from "@tanstack/react-query";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
 import { getSupabase } from "@/lib/supabase/client";
@@ -86,6 +87,13 @@ export function LoginForm() {
       >
         {login.isPending ? "Logging in..." : "Log in"}
       </button>
+
+      <p className="text-center text-sm">
+        New here?{" "}
+        <Link href="/signup" className="underline">
+          Create an account
+        </Link>
+      </p>
     </form>
   );
 }

@@ -6,11 +6,15 @@ import logging
 from typing import Any
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from collections.abc import Callable
+from datetime import datetime, timezone
+
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, ConfigDict, Field
 from sse_starlette.sse import EventSourceResponse
 
 from app.agent.graph import MAX_QUESTION_LENGTH, run_agent
+from app import owner_commands
 from app.agent.limits import check_quota
 from app.agent.llm import AgentLLM, LLMNotConfigured, OpenAILLM, estimate_cost_usd
 from app.agent.recorder import RunRecorder
@@ -43,6 +47,23 @@ def get_llm() -> AgentLLM:
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="The assistant is not set up on this server (no OPENAI_API_KEY).",
         )
+
+
+def llm_provider(request: Request) -> Callable[[], AgentLLM]:
+    """The way to get the model, WITHOUT getting it yet.
+
+    A message that is only an owner command (approve, reject, pending, status, help) needs no model, so it must work on a
+    server that has no OpenAI key and must not cost a call. The model is fetched, and `get_llm` may refuse with 503, only
+    when the message really is a question. A test that replaces `get_llm` still works, because its replacement is used."""
+    return request.app.dependency_overrides.get(get_llm, get_llm)
+
+
+def _command_answer(reply: owner_commands.OwnerReply) -> dict:
+    """The answer to an owner command, in the same shape as an answer of the assistant (and with the waiting requests)."""
+    return {
+        "run_id": None, "site_id": None, "outcome": "command", "reply": reply.text, "confidence": None, "causes": [], "steps": [], "evidence": [],
+        "requests": reply.requests, "usage": {"prompt_tokens": 0, "completion_tokens": 0, "approx_cost_usd": 0.0},
+    }
 
 
 def _pick_site(user: CurrentUser, site_id: UUID | None) -> dict:
@@ -95,24 +116,36 @@ def _run(body: AskIn, user: CurrentUser, llm: AgentLLM, db: Any, site: dict, on_
 
 
 @router.post("/ask")
-def ask(body: AskIn, user: CurrentUser = Depends(get_current_user), llm: AgentLLM = Depends(get_llm)) -> dict:
+def ask(body: AskIn, user: CurrentUser = Depends(get_current_user), provider: Callable[[], AgentLLM] = Depends(llm_provider)) -> dict:
     """Run the agent on one question and return the answer with how it was reached.
 
     The site and tenant come from the database, never from the question. The answer is saved like any run
     (agent_runs and agent_steps), and counts towards the account's limits.
     """
+    handled = owner_commands.handle(get_supabase(), user, body.question)
+    if handled is not None:
+        return _command_answer(handled)
+    llm = provider()
     db, site = _prepare(body, user)
-    return _answer(_run(body, user, llm, db, site), site)
+    return _answer(_run(body, user, llm, db, site), site, db, user)
 
 
 @router.post("/ask/stream")
-async def ask_stream(body: AskIn, user: CurrentUser = Depends(get_current_user), llm: AgentLLM = Depends(get_llm)) -> EventSourceResponse:
+async def ask_stream(body: AskIn, user: CurrentUser = Depends(get_current_user), provider: Callable[[], AgentLLM] = Depends(llm_provider)) -> EventSourceResponse:
     """The same as /agent/ask, but the steps are sent as they happen (server-sent events), then the whole answer.
 
     Events: `step` (one trace step), then `done` (the same body as /agent/ask) or `error`. A site that is not the user's
     and a used-up limit are refused with the usual status BEFORE the stream opens, so nothing starts for them. If the
     browser goes away the run still finishes and is recorded, because it cannot be called back.
     """
+    handled = owner_commands.handle(get_supabase(), user, body.question)
+    if handled is not None:
+        # A command needs no model and no steps: the one `done` event is the whole answer.
+        async def only_answer():
+            yield {"event": "done", "data": json.dumps(_command_answer(handled))}
+
+        return EventSourceResponse(only_answer(), headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
+    llm = provider()
     db, site = _prepare(body, user)
     queue: asyncio.Queue[tuple[str, Any]] = asyncio.Queue()
     loop = asyncio.get_running_loop()
@@ -123,7 +156,7 @@ async def ask_stream(body: AskIn, user: CurrentUser = Depends(get_current_user),
     def work() -> None:
         try:
             result = _run(body, user, llm, db, site, on_step=lambda step: push("step", _step_payload(step)))
-            push("done", _answer(result, site))
+            push("done", _answer(result, site, db, user))
         except Exception:
             # `run_agent` does not raise, but the stream must always end properly.
             log.exception("the streamed agent run failed")
@@ -146,10 +179,18 @@ async def ask_stream(body: AskIn, user: CurrentUser = Depends(get_current_user),
     return EventSourceResponse(events(), headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
 
 
-def _answer(result: AgentResult, site: dict) -> dict:
+def _answer(result: AgentResult, site: dict, db: Any = None, user: CurrentUser | None = None) -> dict:
     model = get_settings().openai_model
     decision_made = result.decision
+    # The requests this run asked for, so the chat can show the same Approve and Reject buttons WhatsApp would.
+    requests: list[dict] = []
+    if result.outcome == "action_proposed" and result.run_id and db is not None and user is not None:
+        try:
+            requests = owner_commands.waiting(db, user.tenant_id, datetime.now(timezone.utc), run_id=result.run_id)
+        except Exception:  # noqa: BLE001 - the answer is still good without the buttons
+            log.exception("could not list the requests of a run")
     return {
+        "requests": requests,
         "run_id": result.run_id,
         "site_id": site["id"],
         "outcome": result.outcome,

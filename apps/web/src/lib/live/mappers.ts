@@ -13,6 +13,10 @@ import type {
   CommandStatus,
   Confidence,
   Detected,
+  PendingRequest,
+  Person,
+  AlertSettings,
+  ScanResult,
   Diagnosis,
   ErrorLogEntry,
   Service,
@@ -278,10 +282,24 @@ export function mapSiteDetail(
 // ---- the agent's answer
 
 /** What `POST /agent/ask` answers (the parts the chat uses). */
+export type RequestRow = {
+  id: string;
+  code: string;
+  site_id: string;
+  site_name: string;
+  action: string;
+  target: string;
+  reason: string | null;
+  minutes_left: number;
+  expires_at: string;
+};
+
 export type AskResponse = {
   outcome: string;
   reply: string;
   confidence: string | null;
+  /** Requests waiting for the owner that this answer is about. Older servers do not send it. */
+  requests?: RequestRow[];
   steps: { index: number; type: string; summary: string; tool: string | null; duration_ms: number }[];
 };
 
@@ -295,7 +313,8 @@ const TOOL_TITLES: Record<string, string> = {
   get_expiry: "Checked the certificate and domain expiry",
 };
 
-const OUTCOMES: AgentOutcome[] = ["answered", "unsure", "refused", "clarify", "report_limit", "action_proposed", "step_limit", "budget", "error"];
+const OUTCOMES: AgentOutcome[] = ["answered", "unsure", "refused", "clarify", "report_limit", "action_proposed", "command", "step_limit", "budget", "error"];
+const ACTION_NAMES: CommandAction[] = ["restart_container", "restart_pm2_process", "redeploy", "rollback"];
 
 /** Turn the API answer into what the chat shows. The "reply" step is skipped: it is the answer itself. */
 export function mapAgentStep(step: AskResponse["steps"][number], at: string): TraceStep | null {
@@ -318,6 +337,22 @@ export function mapAgentStep(step: AskResponse["steps"][number], at: string): Tr
   return { id: `step-${step.index}`, at, kind, title, detail: step.summary };
 }
 
+/** A request waiting for the owner. A row with an action this dashboard does not know is left out, never shown half understood. */
+export function mapPendingRequest(row: RequestRow): PendingRequest | null {
+  if (!row || typeof row.id !== "string" || !ACTION_NAMES.includes(row.action as CommandAction)) return null;
+  return {
+    id: row.id,
+    code: typeof row.code === "string" ? row.code : row.id.replace(/-/g, "").slice(0, 6),
+    siteId: row.site_id,
+    siteName: typeof row.site_name === "string" ? row.site_name : "Unknown site",
+    action: row.action as CommandAction,
+    target: String(row.target),
+    reason: typeof row.reason === "string" ? row.reason : null,
+    minutesLeft: typeof row.minutes_left === "number" ? Math.max(0, Math.round(row.minutes_left)) : 0,
+    expiresAt: row.expires_at,
+  };
+}
+
 export function mapAgentAnswer(response: AskResponse, at: string): ChatAnswer {
   const trace: TraceStep[] = [];
   for (const step of response.steps) {
@@ -325,9 +360,11 @@ export function mapAgentAnswer(response: AskResponse, at: string): ChatAnswer {
     if (mapped) trace.push(mapped);
   }
   const outcome = OUTCOMES.includes(response.outcome as AgentOutcome) ? (response.outcome as AgentOutcome) : "error";
+  const requests = (Array.isArray(response.requests) ? response.requests : []).map(mapPendingRequest).filter((r): r is PendingRequest => r !== null);
   return {
     answer: response.reply,
     trace,
+    requests,
     outcome,
     confidence: response.confidence === "high" || response.confidence === "medium" ? response.confidence : null,
   };
@@ -547,5 +584,77 @@ export function mapIncident(row: IncidentRow, siteName: string): Incident {
     summary: row.title,
     diagnosis: mapDiagnosis(row.diagnosis),
     steps,
+  };
+}
+
+// ---- people
+
+export type PersonRow = { id: string; name: string; phone: string; role: string; verified: boolean; is_self: boolean; is_member: boolean };
+
+export function mapPerson(row: PersonRow): Person {
+  return {
+    id: row.id,
+    name: row.name,
+    phone: row.phone,
+    role: row.role === "owner" ? "owner" : "viewer",
+    verified: row.verified === true,
+    ...(row.is_self === true ? { isSelf: true } : {}),
+  };
+}
+
+// ---- alert settings
+
+export type AlertSettingsRow = {
+  approval_timeout_minutes: number;
+  cpu_percent: number;
+  ram_percent: number;
+  disk_percent: number;
+  slow_response_ms: number;
+  quiet_hours: { enabled: boolean; from: string; to: string };
+};
+
+export function mapAlertSettings(row: AlertSettingsRow): AlertSettings {
+  return {
+    approvalTimeoutMinutes: row.approval_timeout_minutes,
+    cpuPercent: row.cpu_percent,
+    ramPercent: row.ram_percent,
+    diskPercent: row.disk_percent,
+    slowResponseMs: row.slow_response_ms,
+    quietHours: { enabled: row.quiet_hours.enabled, from: row.quiet_hours.from, to: row.quiet_hours.to },
+  };
+}
+
+/** What is sent to the API. Every value is a whole number: a half filled field (NaN) is refused here, not sent as null. */
+export function alertSettingsBody(next: AlertSettings): AlertSettingsRow {
+  for (const [label, value] of [
+    ["The approval time", next.approvalTimeoutMinutes],
+    ["The CPU limit", next.cpuPercent],
+    ["The memory limit", next.ramPercent],
+    ["The disk limit", next.diskPercent],
+    ["The slow reply limit", next.slowResponseMs],
+  ] as const) {
+    if (!Number.isInteger(value)) throw new Error(`${label} must be a whole number.`);
+  }
+  return {
+    approval_timeout_minutes: next.approvalTimeoutMinutes,
+    cpu_percent: next.cpuPercent,
+    ram_percent: next.ramPercent,
+    disk_percent: next.diskPercent,
+    slow_response_ms: next.slowResponseMs,
+    quiet_hours: { enabled: next.quietHours.enabled, from: next.quietHours.from, to: next.quietHours.to },
+  };
+}
+
+// ---- a scan
+
+export type ScanRow = { site_id: string; site_name: string; status: string; response_ms: number | null };
+
+export function mapScan(row: ScanRow): ScanResult {
+  const known = ["up", "down", "degraded", "unknown"] as const;
+  return {
+    siteId: row.site_id,
+    siteName: row.site_name,
+    status: (known as readonly string[]).includes(row.status) ? (row.status as ScanResult["status"]) : "unknown",
+    responseMs: typeof row.response_ms === "number" ? row.response_ms : null,
   };
 }

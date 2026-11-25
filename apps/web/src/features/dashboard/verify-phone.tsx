@@ -32,7 +32,7 @@ export function VerifyPhone({ personId, label = "Verify number" }: { personId: s
         setSentAt(Date.now());
         // A new code means a fresh, empty box.
         setCode("");
-        setDemoCode(result.demoCode);
+        setDemoCode(result.demoCode ?? null);
         toast.success(`Code sent on WhatsApp. It works for ${result.expiresInMinutes} minutes.`);
       },
       onError: (error) => toast.error(error.message),

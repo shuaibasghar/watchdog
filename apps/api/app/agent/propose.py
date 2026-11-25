@@ -15,6 +15,7 @@ from typing import Any
 from app import audit
 from app.commands_core import APPROVAL_WINDOW, CommandError, Denied, create_command
 from app.policy.check import ActionRequest
+from app.site_state import parse_timestamp
 from app.tools.base import ToolContext
 
 log = logging.getLogger("watchdog.agent")
@@ -113,7 +114,13 @@ def ask_for_action(
     except Exception:
         log.exception("could not create an action request")
         return Refusal("error", "I could not create the request just now.")
-    return Proposal(command["id"], action, target, int(APPROVAL_WINDOW.total_seconds() // 60))
+    # The time the account allows for an answer is on the request itself.
+    try:
+        waits = parse_timestamp(command["expires_at"]) - parse_timestamp(command["requested_at"])
+        minutes = max(1, round(waits.total_seconds() / 60))
+    except Exception:  # noqa: BLE001
+        minutes = int(APPROVAL_WINDOW.total_seconds() // 60)
+    return Proposal(command["id"], action, target, minutes)
 
 
 def note_for(proposal: Proposal | None, refusal: Refusal | None) -> str:

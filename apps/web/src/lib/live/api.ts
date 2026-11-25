@@ -10,6 +10,7 @@ import { ApiError, apiFetch, apiStream } from "@/lib/api-client";
 import { RANGE_SETTINGS } from "@/lib/ranges";
 import { getSupabase } from "@/lib/supabase/client";
 import type {
+  AlertSettings,
   AuditEntry,
   CommandAction,
   ChatAnswer,
@@ -18,7 +19,10 @@ import type {
   Incident,
   MetricPoint,
   MetricRange,
+  Person,
+  PhoneCodeSent,
   Proxy,
+  ScanResult,
   Runtime,
   Site,
   SiteDetail,
@@ -27,8 +31,12 @@ import type {
 import {
   mapAgentAnswer,
   mapAgentStep,
+  alertSettingsBody,
+  mapAlertSettings,
   mapAudit,
   mapCommand,
+  mapPerson,
+  mapScan,
   mapIncident,
   mapSeries,
   mapSite,
@@ -39,8 +47,11 @@ import {
   type ServiceRow,
   type IncidentRow,
   type SeriesRow,
+  type AlertSettingsRow,
   type AskResponse,
   type AuditRow,
+  type PersonRow,
+  type ScanRow,
   type CommandRow,
   type SiteRow,
   type StatusRow,
@@ -272,15 +283,69 @@ export async function askAgentStreaming(question: string, siteId: string | undef
   return answer;
 }
 
-const notConnected = (what: string) => async (): Promise<never> => {
-  throw new Error(`${what} is not connected to the real backend yet.`);
-};
-
 /** A new collector token. The old one stops working at once; the new one is shown once and cannot be shown again. */
 export async function rotateToken(siteId: string): Promise<CollectorToken> {
   const answer = await apiFetch<{ collector_token: string }>(`/sites/${siteId}/rotate-token`, { method: "POST" });
   return { token: answer.collector_token };
 }
-export const scanSite = notConnected("Scanning");
-export const scanAll = notConnected("Scanning");
-export const removeSite = notConnected("Removing a site");
+
+// ---- looking at a site now
+
+/** One site, looked at from outside by the WatchDog server (the collector looks from inside every 30 seconds). */
+export async function scanSite(siteId: string): Promise<ScanResult> {
+  return mapScan(await apiFetch<ScanRow>(`/sites/${siteId}/scan`, { method: "POST" }));
+}
+
+export async function scanAll(): Promise<ScanResult[]> {
+  const answer = await apiFetch<{ results: ScanRow[] }>("/sites/scan", { method: "POST" });
+  return answer.results.map(mapScan);
+}
+
+// ---- removing a site
+
+/** Delete a site and everything stored for it. The API wants the host name typed out, so the right one is sent with the id. */
+export async function removeSite(siteId: string): Promise<void> {
+  const found = await getSupabase().from("sites").select("hostname").eq("id", siteId).maybeSingle();
+  if (found.error) throw new Error(found.error.message);
+  if (!found.data) throw new Error("Site not found");
+  const hostname = (found.data as { hostname: string }).hostname;
+  await apiFetch(`/sites/${siteId}?confirm=${encodeURIComponent(hostname)}`, { method: "DELETE" });
+}
+
+// ---- alert settings
+
+export async function getSettings(): Promise<AlertSettings> {
+  return mapAlertSettings(await apiFetch<AlertSettingsRow>("/settings/alerts"));
+}
+
+export async function saveSettings(next: AlertSettings): Promise<AlertSettings> {
+  return mapAlertSettings(await apiFetch<AlertSettingsRow>("/settings/alerts", { method: "PUT", body: alertSettingsBody(next) }));
+}
+
+// ---- people and their WhatsApp numbers
+
+export async function listPeople(): Promise<Person[]> {
+  return (await apiFetch<PersonRow[]>("/people")).map(mapPerson);
+}
+
+export async function addPerson(input: { name: string; phone: string; role: Person["role"] }): Promise<Person> {
+  return mapPerson(await apiFetch<PersonRow>("/people", { method: "POST", body: input }));
+}
+
+export async function removePerson(personId: string): Promise<void> {
+  await apiFetch(`/people/${personId}`, { method: "DELETE" });
+}
+
+export async function setPersonRole(personId: string, role: Person["role"]): Promise<Person> {
+  return mapPerson(await apiFetch<PersonRow>(`/people/${personId}`, { method: "PATCH", body: { role } }));
+}
+
+/** Ask for a code on WhatsApp. `demoCode` is only there when the server was started for development. */
+export async function sendPhoneCode(personId: string): Promise<PhoneCodeSent> {
+  const answer = await apiFetch<{ expires_in_minutes: number; demo_code?: string }>(`/people/${personId}/phone-code`, { method: "POST" });
+  return { expiresInMinutes: answer.expires_in_minutes, ...(typeof answer.demo_code === "string" ? { demoCode: answer.demo_code } : {}) };
+}
+
+export async function confirmPhoneCode(personId: string, code: string): Promise<Person> {
+  return mapPerson(await apiFetch<PersonRow>(`/people/${personId}/phone-confirm`, { method: "POST", body: { code } }));
+}

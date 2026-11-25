@@ -197,13 +197,30 @@ export type AgentOutcome =
   | "clarify"
   | "report_limit"
   | "action_proposed"
+  | "command"
   | "step_limit"
   | "budget"
   | "error";
 
+/** A request for an action that waits for the owner: the chat shows it with an Approve and a Reject button, like WhatsApp would. */
+export type PendingRequest = {
+  id: string;
+  /** The first characters of the id: what the owner can type, as in `approve a1b2c3`. */
+  code: string;
+  siteId: string;
+  siteName: string;
+  action: CommandAction;
+  target: string;
+  reason: string | null;
+  minutesLeft: number;
+  expiresAt: string;
+};
+
 export type ChatAnswer = {
   answer: string;
   trace: TraceStep[];
+  /** The requests this answer is about (a proposal of the assistant, or the list `pending` gives). */
+  requests?: PendingRequest[];
   /** How the run ended. Absent for the demo chat. */
   outcome?: AgentOutcome;
   /** How sure the agent is, only when it named a cause. */
@@ -236,8 +253,8 @@ export type Person = {
 
 /** The result of asking for a phone verification code. */
 export type PhoneCodeSent = {
-  /** Only the dummy backend returns this, so the demo works without WhatsApp. */
-  demoCode: string;
+  /** Only the dummy backend, or a server started for development, returns this. A real code arrives on WhatsApp. */
+  demoCode?: string;
   expiresInMinutes: number;
 };
 
