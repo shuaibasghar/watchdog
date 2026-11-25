@@ -124,7 +124,7 @@ export function OnboardingForm({ needsOrganization }: { needsOrganization: boole
       <button
         type="submit"
         disabled={submit.isPending || !ready}
-        className="w-full rounded-lg bg-foreground px-4 py-2.5 font-medium text-background disabled:opacity-60"
+        className="w-full rounded-[10px] border border-cyan/40 bg-gradient-to-br from-cyan/20 to-cyan/10 px-4 py-2.5 font-semibold text-cyan shadow-[0_0_20px_rgba(0,240,255,0.15)] transition hover:bg-cyan/25 disabled:opacity-60"
       >
         {submit.isPending ? "Saving..." : "Continue"}
       </button>

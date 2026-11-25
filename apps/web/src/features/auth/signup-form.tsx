@@ -92,7 +92,7 @@ export function SignupForm() {
         </p>
       )}
 
-      <button type="submit" disabled={signup.isPending} className="w-full rounded-lg bg-foreground px-4 py-2.5 font-medium text-background disabled:opacity-60">
+      <button type="submit" disabled={signup.isPending} className="w-full rounded-[10px] border border-cyan/40 bg-gradient-to-br from-cyan/20 to-cyan/10 px-4 py-2.5 font-semibold text-cyan shadow-[0_0_20px_rgba(0,240,255,0.15)] transition hover:bg-cyan/25 disabled:opacity-60">
         {signup.isPending ? "Creating..." : "Create account"}
       </button>
 

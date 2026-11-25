@@ -58,8 +58,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 }
 
 const styles: Record<ToastKind, string> = {
-  success: "border-green-600/40 bg-green-50 text-green-900 dark:bg-green-950 dark:text-green-100",
-  error: "border-red-600/40 bg-red-50 text-red-900 dark:bg-red-950 dark:text-red-100",
+  success: "border-neon-green/40 bg-[rgba(0,40,28,0.92)] text-neon-green shadow-[0_0_24px_rgba(0,255,157,0.15)]",
+  error: "border-neon-red/40 bg-[rgba(48,8,16,0.92)] text-neon-red shadow-[0_0_24px_rgba(255,59,92,0.18)]",
 };
 
 function ToastBox({ toast, onClose }: { toast: ToastItem; onClose: (id: number) => void }) {

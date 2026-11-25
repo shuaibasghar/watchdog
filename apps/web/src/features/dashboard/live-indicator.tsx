@@ -24,9 +24,14 @@ export function LiveIndicator({
   return (
     <p
       role="status"
-      className={`inline-flex items-center gap-2 text-xs ${lost ? "font-medium text-red-600 dark:text-red-400" : "opacity-70"}`}
+      className={`inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-[13px] ${
+        lost ? "border-neon-red/30 bg-neon-red/10 font-medium text-neon-red" : "border-neon-green/25 bg-neon-green/10 text-neon-green"
+      }`}
     >
-      <span aria-hidden className={`size-2 rounded-full ${lost ? "bg-red-600" : "animate-pulse bg-green-600"}`} />
+      <span
+        aria-hidden
+        className={`size-2 rounded-full ${lost ? "bg-neon-red shadow-[0_0_10px_var(--red)]" : "pulse-dot bg-neon-green shadow-[0_0_10px_var(--green)]"}`}
+      />
       {lost ? "Connection lost" : "Live"}
       {age && <span className="opacity-70">· {lost ? `showing data from ${age}` : `Updated ${age}`}</span>}
     </p>

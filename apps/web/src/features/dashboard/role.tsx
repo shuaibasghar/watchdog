@@ -67,8 +67,8 @@ export function RoleSwitch() {
   if (isLive) return null;
   return (
     <div className="space-y-1">
-      <p className="text-xs font-medium uppercase tracking-wide opacity-60">Demo: view as</p>
-      <div role="group" aria-label="View as" className="flex rounded-lg border border-foreground/25 p-0.5">
+      <p className="text-[11px] font-semibold uppercase tracking-wide text-cyan/80">Demo: view as</p>
+      <div role="group" aria-label="View as" className="flex rounded-lg border border-edge p-0.5">
         {(["owner", "viewer"] as const).map((r) => (
           <button
             key={r}
@@ -76,7 +76,7 @@ export function RoleSwitch() {
             aria-pressed={role === r}
             onClick={() => setRole(r)}
             className={`flex-1 rounded-md px-2 py-1 text-xs font-medium ${
-              role === r ? "bg-foreground text-background" : "hover:bg-foreground/10"
+              role === r ? "bg-cyan/15 text-cyan shadow-[inset_0_0_0_1px_rgba(0,240,255,0.35)]" : "text-dim hover:bg-cyan/5"
             }`}
           >
             {r === "owner" ? "Owner" : "Viewer"}

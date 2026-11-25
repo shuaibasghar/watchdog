@@ -50,7 +50,7 @@ export function AuditView() {
               aria-pressed={filter === f.value}
               onClick={() => setFilter(f.value)}
               className={`rounded-md px-3 py-1 text-xs font-medium ${
-                filter === f.value ? "bg-foreground text-background" : "hover:bg-foreground/10"
+                filter === f.value ? "bg-cyan/15 text-cyan shadow-[inset_0_0_0_1px_rgba(0,240,255,0.35)]" : "text-dim hover:bg-cyan/5"
               }`}
             >
               {f.label}

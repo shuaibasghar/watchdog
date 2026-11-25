@@ -11,21 +11,21 @@ const CHARTS: { title: string; unit: string; max?: number; series: Series[] }[] 
     unit: "%",
     max: 100,
     series: [
-      { key: "cpu", label: "CPU", color: "#2563eb" },
-      { key: "cpuSteal", label: "Steal", color: "#d97706" },
-      { key: "cpuIowait", label: "I/O wait", color: "#9333ea" },
+      { key: "cpu", label: "CPU", color: "#3b82f6" },
+      { key: "cpuSteal", label: "Steal", color: "#ffb020" },
+      { key: "cpuIowait", label: "I/O wait", color: "#a78bfa" },
     ],
   },
-  { title: "Memory", unit: "%", max: 100, series: [{ key: "ram", label: "RAM", color: "#16a34a" }] },
-  { title: "Disk", unit: "%", max: 100, series: [{ key: "disk", label: "Disk", color: "#0891b2" }] },
-  { title: "Response time", unit: " ms", series: [{ key: "responseMs", label: "Reply", color: "#db2777" }] },
+  { title: "Memory", unit: "%", max: 100, series: [{ key: "ram", label: "RAM", color: "#ff2d95" }] },
+  { title: "Disk", unit: "%", max: 100, series: [{ key: "disk", label: "Disk", color: "#00f0ff" }] },
+  { title: "Response time", unit: " ms", series: [{ key: "responseMs", label: "Reply", color: "#00f0ff" }] },
   {
     title: "Requests per minute",
     unit: " /min",
     // One path taking nearly all of the requests, at a high rate, is what polling looks like.
     series: [
-      { key: "requestsPerMin", label: "All requests", color: "#0ea5e9" },
-      { key: "topPathPerMin", label: "Busiest path", color: "#f97316" },
+      { key: "requestsPerMin", label: "All requests", color: "#00f0ff" },
+      { key: "topPathPerMin", label: "Busiest path", color: "#ffb020" },
     ],
   },
 ];
@@ -39,7 +39,7 @@ function tickLabel(range: MetricRange) {
 /** When an incident was open. `resolvedAt` is null while it is still open. */
 export type IncidentSpan = { id: string; openedAt: string; resolvedAt: string | null };
 
-const axisTick = { fontSize: 11, fill: "currentColor", opacity: 0.6 };
+const axisTick = { fontSize: 11, fill: "#8b9bb4" };
 
 const REQUEST_KEYS: (keyof MetricPoint)[] = ["requestsPerMin", "topPathPerMin"];
 
@@ -77,12 +77,12 @@ export function MetricCharts({
   return (
     <div className="grid gap-4 lg:grid-cols-2">
       {CHARTS.filter((chart) => hasData(chart, points)).map((chart) => (
-        <section key={chart.title} className="rounded-2xl border border-foreground/15 p-4">
-          <h3 className="mb-2 text-sm font-medium">{chart.title}</h3>
+        <section key={chart.title} className="panel p-5">
+          <h3 className="mb-2 text-[13px] font-semibold text-dim">{chart.title}</h3>
           <div className="h-52">
             <ResponsiveContainer width="100%" height="100%">
               <LineChart data={points} margin={{ top: 4, right: 8, bottom: 0, left: -16 }}>
-                <CartesianGrid stroke="currentColor" strokeOpacity={0.1} vertical={false} />
+                <CartesianGrid stroke="rgba(0,240,255,0.08)" vertical={false} />
                 <XAxis
                   dataKey="at"
                   type="number"
@@ -90,15 +90,13 @@ export function MetricCharts({
                   domain={["dataMin", "dataMax"]}
                   tickFormatter={tickLabel(range)}
                   tick={axisTick}
-                  stroke="currentColor"
-                  strokeOpacity={0.2}
+                  stroke="rgba(0,240,255,0.18)"
                   minTickGap={40}
                 />
                 <YAxis
                   domain={chart.max ? [0, chart.max] : [0, "auto"]}
                   tick={axisTick}
-                  stroke="currentColor"
-                  strokeOpacity={0.2}
+                  stroke="rgba(0,240,255,0.18)"
                 />
                 <Tooltip
                   labelFormatter={(at) => new Date(Number(at)).toLocaleString()}
@@ -107,10 +105,11 @@ export function MetricCharts({
                     name,
                   ]}
                   contentStyle={{
-                    background: "var(--background)",
-                    border: "1px solid rgba(128,128,128,0.3)",
-                    borderRadius: 8,
+                    background: "rgba(8,13,22,0.96)",
+                    border: "1px solid rgba(0,240,255,0.25)",
+                    borderRadius: 10,
                     fontSize: 12,
+                    color: "#e8f0ff",
                   }}
                 />
                 {spans.map((span) => (
@@ -133,7 +132,7 @@ export function MetricCharts({
                     name={s.label}
                     stroke={s.color}
                     dot={false}
-                    strokeWidth={1.75}
+                    strokeWidth={2.25}
                     isAnimationActive={false}
                     connectNulls={false}
                   />

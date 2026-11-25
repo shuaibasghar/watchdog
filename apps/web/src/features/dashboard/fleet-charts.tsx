@@ -6,13 +6,14 @@ import { backend } from "@/lib/backend";
 import { LoadError, Loading } from "@/components/ui/query-state";
 import { useIncidents, useSites } from "./hooks";
 
-const COLORS = ["#2563eb", "#db2777", "#16a34a", "#d97706", "#9333ea"];
-const axisTick = { fontSize: 11, fill: "currentColor", opacity: 0.6 };
+const COLORS = ["#00f0ff", "#ff2d95", "#ffb020", "#00ff9d", "#a78bfa"];
+const axisTick = { fontSize: 11, fill: "#8b9bb4" };
 const tooltipStyle = {
-  background: "var(--background)",
-  border: "1px solid rgba(128,128,128,0.3)",
-  borderRadius: 8,
+  background: "rgba(8,13,22,0.96)",
+  border: "1px solid rgba(0,240,255,0.25)",
+  borderRadius: 10,
   fontSize: 12,
+  color: "#e8f0ff",
 };
 const DAY_MS = 86_400_000;
 const DAYS_SHOWN = 7;
@@ -22,9 +23,9 @@ type ChartState = { loading: boolean; error: boolean; empty: boolean; onRetry: (
 /** A chart tile that shows its own loading, error and empty message instead of an empty box. */
 function ChartCard({ title, note, state, children }: { title: string; note?: string; state: ChartState; children: React.ReactNode }) {
   return (
-    <section className="rounded-2xl border border-foreground/15 p-4">
-      <h3 className="text-sm font-medium">{title}</h3>
-      {note && <p className="mb-2 text-xs opacity-60">{note}</p>}
+    <section className="panel p-5">
+      <h3 className="text-[13px] font-semibold text-dim">{title}</h3>
+      {note && <p className="mb-2 text-xs text-slate-500">{note}</p>}
       <div className="mt-2 h-56">
         {state.loading ? (
           <Loading label="Loading chart..." />
@@ -110,7 +111,7 @@ export function FleetCharts() {
       >
         <ResponsiveContainer width="100%" height="100%">
           <LineChart data={responseRows} margin={{ top: 4, right: 8, bottom: 0, left: -16 }}>
-            <CartesianGrid stroke="currentColor" strokeOpacity={0.1} vertical={false} />
+            <CartesianGrid stroke="rgba(0,240,255,0.08)" vertical={false} />
             <XAxis
               dataKey="at"
               type="number"
@@ -122,13 +123,13 @@ export function FleetCharts() {
               strokeOpacity={0.2}
               minTickGap={40}
             />
-            <YAxis tick={axisTick} stroke="currentColor" strokeOpacity={0.2} unit=" ms" width={56} />
+            <YAxis tick={axisTick} stroke="rgba(0,240,255,0.18)" unit=" ms" width={56} />
             <Tooltip
               labelFormatter={(at) => new Date(Number(at)).toLocaleString()}
               formatter={(value, name) => [value == null ? "no answer" : `${Math.round(Number(value))} ms`, name]}
               contentStyle={tooltipStyle}
             />
-            <Legend wrapperStyle={{ fontSize: 12 }} />
+            <Legend wrapperStyle={{ fontSize: 11, color: "#8b9bb4" }} />
             {verified.map((site, index) => (
               <Line
                 key={site.id}
@@ -136,7 +137,7 @@ export function FleetCharts() {
                 dataKey={site.name}
                 stroke={COLORS[index % COLORS.length]}
                 dot={false}
-                strokeWidth={1.75}
+                strokeWidth={2.25}
                 isAnimationActive={false}
                 connectNulls={false}
               />
@@ -152,14 +153,14 @@ export function FleetCharts() {
       >
         <ResponsiveContainer width="100%" height="100%">
           <BarChart data={load} margin={{ top: 4, right: 8, bottom: 0, left: -16 }}>
-            <CartesianGrid stroke="currentColor" strokeOpacity={0.1} vertical={false} />
-            <XAxis dataKey="name" tick={axisTick} stroke="currentColor" strokeOpacity={0.2} />
-            <YAxis domain={[0, 100]} tick={axisTick} stroke="currentColor" strokeOpacity={0.2} unit="%" width={48} />
-            <Tooltip formatter={(value) => `${Math.round(Number(value))}%`} contentStyle={tooltipStyle} cursor={{ fill: "rgba(128,128,128,0.1)" }} />
-            <Legend wrapperStyle={{ fontSize: 12 }} />
-            <Bar dataKey="CPU" fill="#2563eb" radius={[3, 3, 0, 0]} isAnimationActive={false} />
-            <Bar dataKey="Memory" fill="#16a34a" radius={[3, 3, 0, 0]} isAnimationActive={false} />
-            <Bar dataKey="Disk" fill="#0891b2" radius={[3, 3, 0, 0]} isAnimationActive={false} />
+            <CartesianGrid stroke="rgba(0,240,255,0.08)" vertical={false} />
+            <XAxis dataKey="name" tick={axisTick} stroke="rgba(0,240,255,0.18)" />
+            <YAxis domain={[0, 100]} tick={axisTick} stroke="rgba(0,240,255,0.18)" unit="%" width={48} />
+            <Tooltip formatter={(value) => `${Math.round(Number(value))}%`} contentStyle={tooltipStyle} cursor={{ fill: "rgba(0,240,255,0.06)" }} />
+            <Legend wrapperStyle={{ fontSize: 11, color: "#8b9bb4" }} />
+            <Bar dataKey="CPU" fill="#3b82f6" radius={[6, 6, 2, 2]} isAnimationActive={false} />
+            <Bar dataKey="Memory" fill="#ff2d95" radius={[6, 6, 2, 2]} isAnimationActive={false} />
+            <Bar dataKey="Disk" fill="#00f0ff" radius={[6, 6, 2, 2]} isAnimationActive={false} />
           </BarChart>
         </ResponsiveContainer>
       </ChartCard>
@@ -171,13 +172,13 @@ export function FleetCharts() {
       >
         <ResponsiveContainer width="100%" height="100%">
           <BarChart data={perDay} margin={{ top: 4, right: 8, bottom: 0, left: -16 }}>
-            <CartesianGrid stroke="currentColor" strokeOpacity={0.1} vertical={false} />
-            <XAxis dataKey="day" tick={axisTick} stroke="currentColor" strokeOpacity={0.2} />
-            <YAxis allowDecimals={false} tick={axisTick} stroke="currentColor" strokeOpacity={0.2} />
-            <Tooltip contentStyle={tooltipStyle} cursor={{ fill: "rgba(128,128,128,0.1)" }} />
-            <Legend wrapperStyle={{ fontSize: 12 }} />
-            <Bar dataKey="Critical" stackId="a" fill="#dc2626" isAnimationActive={false} />
-            <Bar dataKey="Warning" stackId="a" fill="#d97706" radius={[3, 3, 0, 0]} isAnimationActive={false} />
+            <CartesianGrid stroke="rgba(0,240,255,0.08)" vertical={false} />
+            <XAxis dataKey="day" tick={axisTick} stroke="rgba(0,240,255,0.18)" />
+            <YAxis allowDecimals={false} tick={axisTick} stroke="rgba(0,240,255,0.18)" />
+            <Tooltip contentStyle={tooltipStyle} cursor={{ fill: "rgba(0,240,255,0.06)" }} />
+            <Legend wrapperStyle={{ fontSize: 11, color: "#8b9bb4" }} />
+            <Bar dataKey="Critical" stackId="a" fill="#ff3b5c" isAnimationActive={false} />
+            <Bar dataKey="Warning" stackId="a" fill="#ffb020" radius={[6, 6, 0, 0]} isAnimationActive={false} />
           </BarChart>
         </ResponsiveContainer>
       </ChartCard>

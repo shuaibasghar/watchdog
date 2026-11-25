@@ -80,7 +80,7 @@ function Steps({ current }: { current: number }) {
             aria-current={state === "current" ? "step" : undefined}
             className={`rounded-full border px-3 py-1 ${
               state === "current"
-                ? "border-foreground bg-foreground text-background"
+                ? "border-cyan bg-cyan/15 text-cyan"
                 : state === "done"
                   ? "border-foreground/40"
                   : "border-foreground/15 opacity-60"

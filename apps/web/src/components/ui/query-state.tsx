@@ -15,7 +15,7 @@ export function LoadError({ message, onRetry }: { message?: string; onRetry?: ()
         <button
           type="button"
           onClick={onRetry}
-          className="rounded-lg border border-foreground/25 px-3 py-1.5 text-sm hover:bg-foreground/10"
+          className="rounded-lg border border-edge px-3 py-1.5 text-sm text-dim transition hover:border-cyan/40 hover:text-foreground"
         >
           Try again
         </button>

@@ -155,7 +155,7 @@ export function ChatWidget() {
         id="chat-panel"
         aria-label="Chat"
         hidden={!open}
-        className="flex h-[min(34rem,calc(100vh-6rem))] w-[calc(100vw-2rem)] max-w-sm flex-col rounded-2xl border border-foreground/20 bg-background shadow-2xl"
+        className="panel flex h-[min(34rem,calc(100vh-6rem))] w-[calc(100vw-2rem)] max-w-sm flex-col bg-[rgba(8,13,22,0.96)] shadow-2xl"
       >
         <header className="flex items-center justify-between border-b border-foreground/15 px-4 py-3">
           <div>
@@ -191,7 +191,7 @@ export function ChatWidget() {
 
           {messages.map((m) =>
             m.role === "user" ? (
-              <div key={m.id} className="ml-auto w-fit max-w-[85%] rounded-2xl bg-foreground px-4 py-2 text-sm text-background">
+              <div key={m.id} className="ml-auto w-fit max-w-[85%] rounded-2xl border border-cyan/30 bg-cyan/15 px-4 py-2 text-sm text-foreground">
                 {m.text}
               </div>
             ) : (
@@ -276,7 +276,7 @@ export function ChatWidget() {
         aria-expanded={open}
         aria-controls="chat-panel"
         onClick={() => setOpen((value) => !value)}
-        className="rounded-full bg-foreground px-5 py-3 text-sm font-medium text-background shadow-lg hover:opacity-90"
+        className="rounded-full border border-cyan/40 bg-gradient-to-br from-cyan/25 to-cyan/10 px-5 py-3 text-sm font-semibold text-cyan shadow-[0_0_28px_rgba(0,240,255,0.3)] backdrop-blur transition hover:bg-cyan/25"
       >
         {open ? "Close chat" : "Ask WatchDog"}
         {!open && pending > 0 && (

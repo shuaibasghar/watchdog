@@ -1,26 +1,162 @@
 @import "tailwindcss";
 
+/* The `dark:` variants of every component are always on: this dashboard has one look, a dark cyber-ops one. */
+@custom-variant dark (&:where(.dark, .dark *));
+
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  color-scheme: dark;
+  --background: #05070b;
+  --foreground: #e8f0ff;
+  --card: rgba(12, 18, 28, 0.72);
+  --edge: rgba(0, 240, 255, 0.12);
+  --cyan: #00f0ff;
+  --magenta: #ff2d95;
+  --amber: #ffb020;
+  --red: #ff3b5c;
+  --green: #00ff9d;
+  --dim: #8b9bb4;
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+  --color-card: var(--card);
+  --color-edge: var(--edge);
+  --color-cyan: var(--cyan);
+  --color-magenta: var(--magenta);
+  --color-neon-amber: var(--amber);
+  --color-neon-red: var(--red);
+  --color-neon-green: var(--green);
+  --color-dim: var(--dim);
+  --font-sans: var(--font-inter), system-ui, sans-serif;
+  --font-mono: var(--font-jetbrains), ui-monospace, monospace;
 }
 
 body {
-  background: var(--background);
+  background-color: var(--background);
+  background-image:
+    radial-gradient(ellipse at 20% 20%, rgba(0, 240, 255, 0.06) 0%, transparent 50%),
+    radial-gradient(ellipse at 80% 60%, rgba(255, 45, 149, 0.05) 0%, transparent 45%),
+    linear-gradient(180deg, #05070b 0%, #0a1018 100%);
+  background-attachment: fixed;
   color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: var(--font-sans);
+  overflow-x: hidden;
+}
+
+/* A faint grid under everything. */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  background-image:
+    linear-gradient(rgba(0, 240, 255, 0.03) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(0, 240, 255, 0.03) 1px, transparent 1px);
+  background-size: 48px 48px;
+  pointer-events: none;
+  z-index: 0;
+}
+
+::selection {
+  background: rgba(0, 240, 255, 0.3);
+}
+
+/* A glass panel: every card, chart and list sits on one. A thin light runs along its top edge. */
+.panel {
+  position: relative;
+  background: var(--card);
+  border: 1px solid var(--edge);
+  border-radius: 18px;
+  backdrop-filter: blur(14px);
+}
+
+.panel::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 12px;
+  right: 12px;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(0, 240, 255, 0.4), transparent);
+  pointer-events: none;
+}
+
+/* Something that needs attention glows slowly. */
+@keyframes critical-glow {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(255, 59, 92, 0);
+    border-color: rgba(255, 59, 92, 0.25);
+  }
+  50% {
+    box-shadow: 0 0 30px rgba(255, 59, 92, 0.25);
+    border-color: rgba(255, 59, 92, 0.5);
+  }
+}
+
+.glow-critical {
+  animation: critical-glow 2.6s ease-in-out infinite;
+}
+
+@keyframes pulse-dot {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.5;
+    transform: scale(0.85);
+  }
+}
+
+.pulse-dot {
+  animation: pulse-dot 1.6s ease-in-out infinite;
+}
+
+@keyframes drift {
+  0% {
+    transform: translateY(100vh) translateX(0);
+    opacity: 0;
+  }
+  10% {
+    opacity: 0.5;
+  }
+  90% {
+    opacity: 0.3;
+  }
+  100% {
+    transform: translateY(-20vh) translateX(40px);
+    opacity: 0;
+  }
+}
+
+.particle {
+  position: fixed;
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: var(--cyan);
+  opacity: 0.4;
+  pointer-events: none;
+  animation: drift 12s linear infinite;
+  z-index: 0;
+}
+
+/* People who ask their system for less motion get none of it. */
+@media (prefers-reduced-motion: reduce) {
+  .glow-critical,
+  .pulse-dot,
+  .particle {
+    animation: none;
+  }
+  .particle {
+    display: none;
+  }
+}
+
+/* The dark scroll bars of a control room. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(0, 240, 255, 0.25) transparent;
 }

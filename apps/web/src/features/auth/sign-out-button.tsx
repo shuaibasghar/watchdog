@@ -19,7 +19,7 @@ export function SignOutButton() {
     <button
       type="button"
       onClick={signOut}
-      className="rounded-lg border border-foreground/25 px-3 py-1.5 text-sm hover:bg-foreground/10"
+      className="w-full rounded-lg border border-edge bg-transparent px-3 py-2 text-[13px] text-dim transition hover:border-neon-red hover:text-neon-red"
     >
       Log out
     </button>
