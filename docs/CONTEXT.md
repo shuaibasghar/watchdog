@@ -626,3 +626,9 @@ Open: API host (VPS / Render Free / Render Starter), Supabase local vs cloud, fi
 - Keep local mode working: every feature must run under Docker Compose without WhatsApp or a VPS.
 - Use typed schemas (Pydantic) for tool arguments and outputs.
 - Prefer small, reviewable commits; do not push to `main` directly.
+
+
+## WhatsApp without templates (added later)
+- WatchDog never sends a template. Plain text and buttons are allowed by WhatsApp only within 24 hours of the person's last message (the window), so a demo starts with the owner writing to the WatchDog number. Outside the window an alert is kept as "not sent" (table `wa_messages`, `is_template` is always false).
+- The webhook trusts nothing unsigned. The sender's number comes from WhatsApp, so writing VERIFY from a number confirms it; only a confirmed OWNER may ask questions or approve, a confirmed contact only receives alerts.
+- The agent has one more intent, `explain`, for general questions with no live data. The conversation history is shown to the model only; the screen for destructive requests, the saved question and the limits use the new message alone.

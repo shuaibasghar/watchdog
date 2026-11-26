@@ -3,7 +3,7 @@
 import asyncio
 import json
 import logging
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 from collections.abc import Callable
@@ -29,12 +29,22 @@ log = logging.getLogger("watchdog.agent")
 router = APIRouter(prefix="/agent", tags=["agent"])
 
 
+class Turn(BaseModel):
+    """One earlier message of the chat, so a follow-up such as "and the memory?" can be understood."""
+
+    model_config = ConfigDict(extra="forbid")
+    role: Literal["owner", "assistant"]
+    text: str = Field(max_length=1000)
+
+
 class AskIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     # A little more than the agent keeps, so a long paste is cut by the agent, not rejected.
     question: str = Field(min_length=1, max_length=MAX_QUESTION_LENGTH * 2)
     # Which site the question is about. Left out: the account's only active site.
     site_id: UUID | None = None
+    # The last turns of the conversation, oldest first. The agent keeps only the last few and cuts long ones.
+    history: list[Turn] = Field(default_factory=list, max_length=12)
 
 
 def get_llm() -> AgentLLM:
@@ -112,6 +122,7 @@ def _run(body: AskIn, user: CurrentUser, llm: AgentLLM, db: Any, site: dict, on_
         site_name=site["name"],
         model=get_settings().openai_model,
         on_step=on_step,
+        history=[(turn.role, turn.text) for turn in body.history],
     )
 
 

@@ -1,0 +1,170 @@
+"""One incoming WhatsApp message: who wrote, what they want, and the answer sent back.
+
+The same things as the web chat, through the same code: the owner commands (status, pending, approve CODE, reject CODE) are
+handled in plain code first (`owner_commands`, with the approval checked again by `commands_core.decide`), and everything else
+is a question for the agent, in the owner's own words, with the last few turns of the conversation as context. An Approve or
+Reject BUTTON is nothing more than the typed command with its code.
+
+Every reply here is plain text or buttons sent inside the 24 hour window the owner's message just opened: no template.
+"""
+
+import logging
+import re
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from typing import Any
+from uuid import UUID
+
+from fastapi import HTTPException
+
+from app import owner_commands
+from app.agent.limits import check_quota
+from app.agent.llm import AgentLLM
+from app.agent.recorder import RunRecorder
+from app.agent.graph import run_agent
+from app.config import get_settings
+from app.deps import CurrentUser
+from app.tools.base import ToolContext
+from app.whatsapp import identity, store
+from app.whatsapp.client import WhatsAppClient
+
+log = logging.getLogger("watchdog.whatsapp")
+
+MAX_BUTTON_REQUESTS = 3
+BUTTON_ID = re.compile(r"^(approve|reject):([0-9a-f]{4,32})$")
+VERIFY_WORDS = {"verify", "confirm", "verify me", "confirm me"}
+
+UNKNOWN = "I do not know this number yet. Add it in WatchDog under Settings (Your account or People), then write to me again."
+NOT_CONFIRMED = "This number is added to a WatchDog account, but it is not confirmed yet. Reply VERIFY to confirm that it is yours."
+CONFIRMED = "Your number is confirmed. You can ask me about your site in your own words, or type help."
+TAKEN = "I cannot confirm this number: it is already confirmed on another WatchDog account."
+CONTACT_NOTE = "Your number is set up to receive alerts from WatchDog. Only an owner of the account can ask questions or approve actions here."
+OTHER_TYPE = "I can read text messages and the Approve and Reject buttons. Please type your question."
+NO_ASSISTANT = "The assistant is not set up on this server (no OPENAI_API_KEY), but you can still type status, pending, approve CODE or reject CODE."
+
+
+@dataclass(frozen=True)
+class Inbound:
+    wa_message_id: str
+    phone: str  # international form, with the plus sign
+    kind: str  # "text", "button" or "other"
+    text: str = ""
+    button_id: str | None = None
+
+
+class Say:
+    """Sends to one number and keeps a copy of everything sent."""
+
+    def __init__(self, db: Any, client: WhatsAppClient, tenant_id: UUID | None, phone: str, now: datetime):
+        self.db, self.client, self.tenant_id, self.phone, self.now = db, client, tenant_id, phone, now
+
+    def text(self, body: str) -> None:
+        result = self.client.send_text(self.phone, body)
+        self._keep(result, body, "text")
+
+    def request_buttons(self, requests: list[dict[str, Any]]) -> None:
+        for request in requests[:MAX_BUTTON_REQUESTS]:
+            body = f"{owner_commands.describe(request['action'], request['target'])} on {request['site_name']}? About {request['minutes_left']} min left."
+            result = self.client.send_buttons(self.phone, body, [(f"approve:{request['code']}", "Approve"), (f"reject:{request['code']}", "Reject")])
+            self._keep(result, body, "interactive")
+
+    def _keep(self, result: Any, body: str, kind: str) -> None:
+        if not result.ok:
+            log.warning("a reply could not be sent: %s", result.error)
+        store.record(self.db, wa_message_id=result.wa_message_id, tenant_id=self.tenant_id, phone=self.phone, direction="out", body=body,
+                     message_type=kind, status="sent" if result.ok else f"failed: {result.error}", now=self.now)
+
+
+def _pick_site(db: Any, tenant_id: UUID, text: str) -> tuple[dict | None, str]:
+    sites = db.table("sites").select("id,name,hostname").eq("tenant_id", str(tenant_id)).eq("status", "active").order("created_at").execute().data
+    if not sites:
+        return None, "You have no verified site yet. Add one in the dashboard first."
+    if len(sites) == 1:
+        return sites[0], ""
+    lowered = text.lower()
+    named = [s for s in sites if s["name"].lower() in lowered or s["hostname"].lower() in lowered]
+    if len(named) == 1:
+        return named[0], ""
+    return None, "Which site do you mean? " + ", ".join(s["name"] for s in sites[:8])
+
+
+def _ask_agent(db: Any, provider: Callable[[], AgentLLM], user: CurrentUser, text: str, prior: list[tuple[str, str]], say: Say, now: datetime) -> None:
+    site, problem = _pick_site(db, user.tenant_id, text)
+    if site is None:
+        say.text(problem)
+        return
+    decision = check_quota(db, user.tenant_id, now)
+    if not decision.allowed:
+        say.text(decision.message)
+        return
+    try:
+        llm = provider()
+    except HTTPException:
+        say.text(NO_ASSISTANT)
+        return
+    site_id = UUID(site["id"])
+    result = run_agent(
+        text, ToolContext(db=db, tenant_id=user.tenant_id, site_id=site_id), llm,
+        recorder=RunRecorder(db, user.tenant_id, site_id, channel="whatsapp"), site_name=site["name"], model=get_settings().openai_model, history=prior,
+    )
+    say.text(result.reply)
+    if result.outcome == "action_proposed" and result.run_id:
+        say.request_buttons(owner_commands.waiting(db, user.tenant_id, now, run_id=result.run_id))
+
+
+def _unconfirmed(db: Any, sender: identity.Sender, text: str, say: Say, now: datetime) -> None:
+    if " ".join(text.lower().split()).strip(" .!") not in VERIFY_WORDS:
+        say.text(NOT_CONFIRMED)
+        return
+    if identity.verified_elsewhere(db, sender):
+        say.text(TAKEN)
+        return
+    identity.confirm(db, sender, now)
+    say.text(CONFIRMED if sender.kind == "owner" else "Your number is confirmed. WatchDog will send you alerts here.")
+
+
+def handle_inbound(db: Any, client: WhatsAppClient, provider: Callable[[], AgentLLM], inbound: Inbound, now: datetime | None = None) -> None:
+    """Handle one message. Never raises: a failure is logged and the person gets a short apology."""
+    now = now or datetime.now(timezone.utc)
+    phone = inbound.phone
+    try:
+        if store.seen_before(db, inbound.wa_message_id):
+            return
+        prior = store.history(db, phone, now)  # before this message is saved, so it is not shown twice
+        sender = identity.find_sender(db, phone)
+        tenant_id = sender.tenant_id if sender else None
+        shown = inbound.text or (f"[button {inbound.button_id}]" if inbound.button_id else f"[{inbound.kind} message]")
+        if not store.record(db, wa_message_id=inbound.wa_message_id, tenant_id=tenant_id, phone=phone, direction="in", body=shown, message_type=inbound.kind, now=now):
+            return
+        say = Say(db, client, tenant_id, phone, now)
+        if sender is None:
+            say.text(UNKNOWN)
+            return
+        if not sender.verified:
+            _unconfirmed(db, sender, inbound.text, say, now)
+            return
+        if sender.kind == "contact":
+            say.text(CONTACT_NOTE)
+            return
+
+        text = inbound.text.strip()
+        if inbound.button_id:
+            match = BUTTON_ID.match(inbound.button_id)
+            text = f"{match.group(1)} {match.group(2)}" if match else ""
+        if not text:
+            say.text(OTHER_TYPE)
+            return
+        user = CurrentUser(id=sender.user_id, tenant_id=sender.tenant_id)  # type: ignore[arg-type]
+        handled = owner_commands.handle(db, user, text, now, via="whatsapp")
+        if handled is not None:
+            say.text(handled.text)
+            say.request_buttons(handled.requests)
+            return
+        _ask_agent(db, provider, user, text, prior, say, now)
+    except Exception:  # noqa: BLE001 - a webhook must not fail: Meta would deliver it again and again
+        log.exception("could not handle a WhatsApp message")
+        try:
+            client.send_text(phone, "Something went wrong on my side. Please try again in a moment.")
+        except Exception:  # noqa: BLE001
+            log.exception("could not even send the apology")

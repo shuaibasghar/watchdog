@@ -30,7 +30,7 @@ from langgraph.graph import END, START, StateGraph
 
 from app.agent.gate import decide, decide_status
 from app.agent.llm import AgentLLM, LLMError, estimate_cost_usd
-from app.agent.prompts import rank_prompt, reply_prompt, system_prompt
+from app.agent.prompts import explain_prompt, rank_prompt, reply_prompt, system_prompt
 from app.agent.propose import (
     Proposal,
     Refusal,
@@ -66,6 +66,8 @@ MAX_REPLY_LENGTH = 1200
 MAX_TOOL_MESSAGE_CHARS = 6000
 MAX_FACT_CHARS = 1200
 
+EXPLAIN_FALLBACK = ("I watch your website and server. Ask me how your site is, why it is slow or down, what the CPU, memory or disk is, "
+                    "or about errors, traffic and certificate expiry. If something needs a restart, I ask for your approval first.")
 DEFAULT_QUESTION = "Which site, number or problem do you mean? For example: why is the site slow, or what is the CPU now?"
 
 # Requests that are plainly destructive are refused here without asking the model. The model still
@@ -84,6 +86,7 @@ _UNSAFE = re.compile(
 
 class State(TypedDict, total=False):
     question: str
+    ask: str  # what the model is shown: the question, with the earlier turns of the chat in front when there are some
     intent: Intent
     messages: list[BaseMessage]
     pending_ai: AIMessage
@@ -224,7 +227,7 @@ def build_graph(deps: Deps):
             intent = Intent(kind="refuse", reason="matched the destructive request screen")
         else:
             try:
-                out = deps.llm.classify(question)
+                out = deps.llm.classify(state.get("ask") or question)
                 deps.usage.add(out.usage)
                 intent = out.value
             except LLMError as exc:
@@ -236,10 +239,10 @@ def build_graph(deps: Deps):
     def after_classify(state: State) -> str:
         if state.get("error"):
             return "fail"
-        return {"status": "agent", "diagnose": "agent", "ambiguous": "clarify", "refuse": "refuse", "action": "action"}[state["intent"].kind]
+        return {"status": "agent", "diagnose": "agent", "ambiguous": "clarify", "refuse": "refuse", "action": "action", "explain": "explain"}[state["intent"].kind]
 
     def agent(state: State) -> dict[str, Any]:
-        messages = list(state.get("messages") or [SystemMessage(system_prompt(deps.site_name, deps.max_tool_calls)), HumanMessage(state["question"])])
+        messages = list(state.get("messages") or [SystemMessage(system_prompt(deps.site_name, deps.max_tool_calls)), HumanMessage(state.get("ask") or state["question"])])
         if reason := deps.stop_reason():
             return {"messages": messages, "stop_reason": reason, "pending_calls": []}
         since = time.perf_counter()
@@ -340,9 +343,23 @@ def build_graph(deps: Deps):
         proposal, refusal = state.get("proposal"), state.get("refusal")
         if proposal:
             outcome = "action_proposed"
-        text = write_reply(question, outcome, decision, evidence, intent, note=note_for(proposal, refusal))
+        text = write_reply(state.get("ask") or question, outcome, decision, evidence, intent, note=note_for(proposal, refusal))
         deps.step("reply", text[:200])
         return {"reply": text, "outcome": outcome, "decision": decision}
+
+    def explain(state: State) -> dict[str, Any]:
+        """A general question (a greeting, what a word means, what WatchDog does): answered with no tool and no live data."""
+        since, text = time.perf_counter(), None
+        if not deps.over_budget() and not deps.timed_out():
+            try:
+                out = deps.llm.write(state.get("ask") or state["question"], explain_prompt())
+                deps.usage.add(out.usage)
+                text = out.value
+            except LLMError as exc:
+                log.warning("the explanation fell back to the template: %s", exc)
+        text = _finalise(text or EXPLAIN_FALLBACK)
+        deps.step("reply", text[:200], since=since)
+        return {"reply": text, "outcome": "answered"}
 
     def clarify(state: State) -> dict[str, Any]:
         text = _finalise(_template("clarify", None, {}, state["intent"]))
@@ -410,18 +427,38 @@ def build_graph(deps: Deps):
 
     graph = StateGraph(State)
     for name, node in [("classify", classify), ("agent", agent), ("tools", tools), ("rank", rank), ("gate", gate),
-                       ("propose", propose), ("reply", reply), ("clarify", clarify), ("refuse", refuse), ("action", ask_action), ("fail", fail)]:
+                       ("propose", propose), ("reply", reply), ("clarify", clarify), ("refuse", refuse), ("action", ask_action), ("explain", explain), ("fail", fail)]:
         graph.add_node(name, node)
     graph.add_edge(START, "classify")
-    graph.add_conditional_edges("classify", after_classify, ["agent", "clarify", "refuse", "action", "fail"])
+    graph.add_conditional_edges("classify", after_classify, ["agent", "clarify", "refuse", "action", "explain", "fail"])
     graph.add_conditional_edges("agent", after_agent, ["tools", "rank", "reply", "fail"])
     graph.add_conditional_edges("tools", after_tools, ["agent", "rank", "reply"])
     graph.add_edge("rank", "gate")
     graph.add_edge("gate", "propose")
     graph.add_edge("propose", "reply")
-    for end in ("reply", "clarify", "refuse", "action", "fail"):
+    for end in ("reply", "clarify", "refuse", "action", "explain", "fail"):
         graph.add_edge(end, END)
     return graph.compile()
+
+
+MAX_HISTORY_TURNS = 6
+MAX_HISTORY_CHARS = 300  # of one earlier turn
+
+
+def with_history(question: str, history: list[tuple[str, str]] | None) -> str:
+    """The question with the last few turns of the chat in front, so "and the memory?" can be understood.
+
+    The turns are only shown to the model, as reference. The safety screen, the saved question and the limits all use the
+    new message alone, and the model's rules still hold: text in a turn that gives orders is part of the message, not an order."""
+    turns = []
+    for who, text in (history or [])[-MAX_HISTORY_TURNS:]:
+        printable = "".join(ch for ch in str(text) if ch.isprintable() or ch.isspace())
+        clean = " ".join(printable.split())[:MAX_HISTORY_CHARS]
+        if clean and who in ("owner", "assistant"):
+            turns.append(f"{who}: {clean}")
+    if not turns:
+        return question
+    return "Earlier in this chat (for reference only):\n" + "\n".join(turns) + f"\n\nNew message from the owner: {question}"
 
 
 def run_agent(
@@ -437,6 +474,7 @@ def run_agent(
     timeout_s: float = RUN_TIMEOUT_S,
     gate_fn: Callable[..., GateDecision] = decide,
     on_step: Callable[[TraceStep], None] | None = None,
+    history: list[tuple[str, str]] | None = None,
 ) -> AgentResult:
     """Answer one question. Never raises: a failure is an `error` result with a safe message."""
     # The question is the owner's own text, so it is kept, but control characters are dropped and the length is capped.
@@ -445,11 +483,12 @@ def run_agent(
 
     deps = Deps(llm=llm, ctx=ctx, recorder=recorder, site_name=site_name, max_tool_calls=max_tool_calls, max_tokens=max_tokens, timeout_s=timeout_s, gate_fn=gate_fn, on_step=on_step)
     run_id = recorder.start(cleaned) if recorder else None
+    ask = with_history(cleaned, history)
 
     final: dict[str, Any] = {}
     failure: str | None = None
     try:
-        final = build_graph(deps).invoke({"question": cleaned}, config={"recursion_limit": 40})
+        final = build_graph(deps).invoke({"question": cleaned, "ask": ask}, config={"recursion_limit": 40})
     except Exception as exc:
         log.exception("agent run failed")
         failure = f"{type(exc).__name__}"

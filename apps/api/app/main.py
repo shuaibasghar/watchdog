@@ -19,6 +19,8 @@ from app.ownership_job import ownership_loop
 from app.rules.silence import silence_loop
 from app.scan_api import router as scan_router
 from app.sites import router as sites_router
+from app.whatsapp.api import router as whatsapp_router
+from app.whatsapp.webhook import router as whatsapp_webhook_router
 
 
 @asynccontextmanager
@@ -50,6 +52,8 @@ app.include_router(sites_router)
 app.include_router(onboarding_router)
 app.include_router(people_router)
 app.include_router(agent_router)
+app.include_router(whatsapp_webhook_router)
+app.include_router(whatsapp_router)
 app.include_router(commands_router)
 app.include_router(collector_commands_router)
 

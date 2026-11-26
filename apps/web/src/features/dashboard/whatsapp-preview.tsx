@@ -182,7 +182,7 @@ export function WhatsAppPreview() {
         action={<Badge tone="amber">Preview: not connected yet</Badge>}
       />
 
-      <LiveNotice>This preview is built from the real sites and incidents, but WhatsApp itself is not connected.</LiveNotice>
+      <LiveNotice>The phone below is a preview built from your real sites and incidents. The real WhatsApp connection is above.</LiveNotice>
 
       {self && !self.verified && (
         <p role="status" className="mb-4 rounded-xl border border-amber-500/40 bg-amber-500/5 p-3 text-sm">

@@ -1,0 +1,69 @@
+"""Telling the owners about a new incident on WhatsApp, with a plain text message and no template.
+
+That is only possible while a person's 24 hour window is open (they wrote to the WatchDog number within the last 24 hours).
+A person whose window is closed is NOT messaged: the alert is written down as "not sent: window closed" so the dashboard can
+show it, and the next time they write, `status` or `pending` tells them what is going on. Nothing is sent through a template.
+"""
+
+import logging
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
+from typing import Any
+from uuid import UUID
+
+from app.config import get_settings
+from app.whatsapp import identity, store
+from app.whatsapp.client import WhatsAppClient, client_from_settings
+
+log = logging.getLogger("watchdog.whatsapp")
+
+_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="wa-notify")
+
+
+def alert_text(site_name: str, title: str, severity: str) -> str:
+    return f"ALERT ({severity}) on {site_name}: {title}\nAsk me \"why?\" and I will look into it, or type status."
+
+
+def notify_finding(db: Any, tenant_id: UUID, site_id: UUID, finding: Any, *, client: WhatsAppClient | None = None, now: datetime | None = None) -> dict[str, int]:
+    """Send the alert to every confirmed number of the account whose window is open. Returns how many were sent and held back."""
+    client = client or client_from_settings(get_settings())
+    if client is None:
+        return {"sent": 0, "window_closed": 0, "failed": 0}
+    sites = db.table("sites").select("name").eq("id", str(site_id)).limit(1).execute().data
+    text = alert_text(sites[0]["name"] if sites else "your site", finding.title, finding.severity)
+    sent = closed = failed = 0
+    seen: set[str] = set()
+    for person in identity.recipients(db, tenant_id):
+        if person.phone in seen:
+            continue
+        seen.add(person.phone)
+        if store.window_closes_at(db, person.phone, now) is None:
+            store.record(db, wa_message_id=None, tenant_id=tenant_id, phone=person.phone, direction="out", body=text, message_type="alert",
+                         status="not sent: the 24 hour window is closed", now=now)
+            closed += 1
+            continue
+        result = client.send_text(person.phone, text)
+        store.record(db, wa_message_id=result.wa_message_id, tenant_id=tenant_id, phone=person.phone, direction="out", body=text, message_type="alert",
+                     status="sent" if result.ok else f"failed: {result.error}", now=now)
+        if result.ok:
+            sent += 1
+        elif result.window_closed:
+            closed += 1
+        else:
+            failed += 1
+    return {"sent": sent, "window_closed": closed, "failed": failed}
+
+
+def notify_in_background(db: Any, tenant_id: UUID, site_id: UUID, finding: Any) -> None:
+    """Called when an incident opens. Does nothing when WhatsApp is not set up; never raises and never slows down the ingest."""
+    settings = get_settings()
+    if not (settings.whatsapp_access_token and settings.whatsapp_phone_number_id):
+        return
+
+    def work() -> None:
+        try:
+            notify_finding(db, tenant_id, site_id, finding)
+        except Exception:  # noqa: BLE001
+            log.exception("could not send the alert on WhatsApp")
+
+    _pool.submit(work)

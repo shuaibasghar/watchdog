@@ -216,6 +216,40 @@ export type PendingRequest = {
   expiresAt: string;
 };
 
+/** One earlier message of the chat, sent with a question so a follow-up ("and the memory?") can be understood. */
+export type ChatTurn = { role: "owner" | "assistant"; text: string };
+
+/** The WhatsApp side of the account, as the server sees it. */
+export type WhatsappPerson = {
+  name: string;
+  phone: string;
+  kind: "owner" | "contact";
+  verified: boolean;
+  isSelf: boolean;
+  /** Plain text can be sent to this number only while the 24 hour window is open (they wrote to us in the last 24 hours). */
+  windowOpen: boolean;
+  windowClosesAt: string | null;
+};
+
+export type WhatsappMessage = {
+  id: string;
+  direction: "in" | "out";
+  phone: string;
+  text: string | null;
+  type: string;
+  status: string | null;
+  at: string;
+};
+
+export type WhatsappStatus = {
+  canSend: boolean;
+  canReceive: boolean;
+  businessNumber: string | null;
+  chatLink: string | null;
+  people: WhatsappPerson[];
+  messages: WhatsappMessage[];
+};
+
 export type ChatAnswer = {
   answer: string;
   trace: TraceStep[];

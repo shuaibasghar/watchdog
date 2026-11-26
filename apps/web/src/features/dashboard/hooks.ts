@@ -9,7 +9,7 @@
  */
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { backend } from "@/lib/backend";
-import type { AlertSettings, CommandAction, MetricRange, Person, Proxy, Runtime, TraceStep } from "@/types/dashboard";
+import type { AlertSettings, ChatTurn, CommandAction, MetricRange, Person, Proxy, Runtime, TraceStep } from "@/types/dashboard";
 
 const dash = ["dash"] as const;
 /** How often the live screens ask again. The real API will use Supabase Realtime instead. */
@@ -25,6 +25,7 @@ const keys = {
   audit: [...dash, "audit"] as const,
   settings: [...dash, "settings"] as const,
   people: [...dash, "people"] as const,
+  whatsapp: [...dash, "whatsapp"] as const,
 };
 
 export const useSites = () =>
@@ -57,6 +58,14 @@ export const useAudit = () =>
   useQuery({ queryKey: keys.audit, queryFn: backend.listAudit, refetchInterval: LIVE_REFRESH_MS });
 
 export const useSettings = () => useQuery({ queryKey: keys.settings, queryFn: backend.getSettings });
+
+export const useWhatsappStatus = () =>
+  useQuery({ queryKey: keys.whatsapp, queryFn: backend.getWhatsappStatus, refetchInterval: LIVE_REFRESH_MS });
+
+export function useSendWhatsappTest() {
+  const queryClient = useQueryClient();
+  return useMutation({ mutationFn: () => backend.sendWhatsappTest(), onSettled: () => queryClient.invalidateQueries({ queryKey: keys.whatsapp }) });
+}
 
 export const usePeople = () => useQuery({ queryKey: keys.people, queryFn: backend.listPeople });
 
@@ -138,8 +147,8 @@ export function useRemoveSite() {
 
 export function useAskAgent() {
   return useMutation({
-    mutationFn: (input: { question: string; siteId?: string; onStep?: (step: TraceStep) => void }) =>
-      backend.askAgentStreaming(input.question, input.siteId, input.onStep),
+    mutationFn: (input: { question: string; siteId?: string; onStep?: (step: TraceStep) => void; history?: ChatTurn[] }) =>
+      backend.askAgentStreaming(input.question, input.siteId, input.onStep, input.history),
   });
 }
 

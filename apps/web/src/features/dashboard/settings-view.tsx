@@ -11,7 +11,6 @@ import { useOnboarding } from "@/features/onboarding/use-onboarding";
 import type { Site } from "@/types/dashboard";
 import { describeDetected } from "@/lib/detected";
 import { usePeople, useRemoveSite, useRotateToken, useSetActions, useSetDeploys, useSites } from "./hooks";
-import { LiveNotice } from "./live-notice";
 import { useRole } from "./role";
 import { VerifyPhone } from "./verify-phone";
 import { AlertSettingsCard, AllowlistEditor, PeopleCard } from "./settings-extra";
@@ -49,14 +48,12 @@ export function SettingsView() {
         {!phoneVerified && self && profile?.phone && (
           <div className="mt-4 space-y-2 border-t border-foreground/10 pt-4">
             <p className="text-sm">
-              Confirm your number with a code. Until then you cannot approve actions on WhatsApp.
+              Confirm your number. Until then you cannot ask questions or approve actions on WhatsApp.
             </p>
             <VerifyPhone personId={self.id} label="Send me a code" />
           </div>
         )}
       </Card>
-
-      <LiveNotice>A phone code cannot be sent by WhatsApp yet, because WhatsApp sending is not built. Everything else on this page is real.</LiveNotice>
 
       <PeopleCard />
 

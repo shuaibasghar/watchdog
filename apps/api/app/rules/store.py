@@ -10,6 +10,7 @@ from pydantic import AwareDatetime, TypeAdapter
 
 from app.rules.engine import Evaluation, Finding, Sample
 from app.rules.thresholds import DEFAULT_THRESHOLDS, Thresholds
+from app.whatsapp.notify import notify_in_background
 
 log = logging.getLogger("watchdog.rules")
 
@@ -93,6 +94,7 @@ def apply_evaluation(db: Any, tenant_id: UUID, site_id: UUID, evaluation: Evalua
     for type_, finding in evaluation.firing.items():
         if type_ not in open_now and open_incident(db, tenant_id, site_id, finding):
             log.info("incident opened: site=%s type=%s", site_id, type_)
+            notify_in_background(db, tenant_id, site_id, finding)  # WhatsApp, only when it is set up; never raises
 
     for type_ in evaluation.clear:
         existing = open_now.get(type_)

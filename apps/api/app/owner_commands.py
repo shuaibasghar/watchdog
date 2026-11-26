@@ -119,7 +119,7 @@ def _status_text(db: Any, tenant_id: UUID, now: datetime) -> str:
     return "Your sites:\n" + "\n".join(lines)
 
 
-def _decide(db: Any, user: CurrentUser, command: str, code: str | None, now: datetime) -> OwnerReply:
+def _decide(db: Any, user: CurrentUser, command: str, code: str | None, now: datetime, via: str = "dashboard") -> OwnerReply:
     requests = waiting(db, user.tenant_id, now)
     if code is None:
         # Never decides on a bare "approve": it shows what is waiting and asks for the code.
@@ -133,7 +133,7 @@ def _decide(db: Any, user: CurrentUser, command: str, code: str | None, now: dat
         return OwnerReply("More than one request starts with that. Type more of the code.", matches)
     chosen = matches[0]
     try:
-        core.decide(db, user.tenant_id, UUID(chosen["id"]), approve=command == "approve", user_id=user.id, via="dashboard", now=now)
+        core.decide(db, user.tenant_id, UUID(chosen["id"]), approve=command == "approve", user_id=user.id, via=via, now=now)
     except core.CommandError as exc:
         return OwnerReply(f"I could not do that: {exc.message}", waiting(db, user.tenant_id, now))
     what = f"{describe(chosen['action'], chosen['target'])} on {chosen['site_name']}"
@@ -145,7 +145,7 @@ def _decide(db: Any, user: CurrentUser, command: str, code: str | None, now: dat
     )
 
 
-def handle(db: Any, user: CurrentUser, text: Any, now: datetime | None = None) -> OwnerReply | None:
+def handle(db: Any, user: CurrentUser, text: Any, now: datetime | None = None, via: str = "dashboard") -> OwnerReply | None:
     """The reply to an owner command, or None when the message is not one (it goes to the assistant)."""
     parsed = parse(text)
     if parsed is None:
@@ -159,4 +159,4 @@ def handle(db: Any, user: CurrentUser, text: Any, now: datetime | None = None) -
     if command == "pending":
         requests = waiting(db, user.tenant_id, now)
         return OwnerReply(_pending_text(requests), requests)
-    return _decide(db, user, command, code, now)
+    return _decide(db, user, command, code, now, via)

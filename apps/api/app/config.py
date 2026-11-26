@@ -21,6 +21,9 @@ class Settings(BaseSettings):
     whatsapp_access_token: str = ""
     whatsapp_phone_number_id: str = ""
     whatsapp_app_secret: str = ""
+    # The number people write to, in international form (+92...), only to show it and to build the wa.me link in the dashboard.
+    whatsapp_business_number: str = ""
+    whatsapp_api_version: str = "v21.0"
 
     # The one browser origin allowed to call the API (the dashboard). No trailing slash.
     web_origin: str = "http://localhost:3000"

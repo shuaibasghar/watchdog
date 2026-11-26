@@ -7,7 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.agent.taxonomy import CAUSES
 
-IntentKind = Literal["status", "diagnose", "ambiguous", "refuse", "action"]
+IntentKind = Literal["status", "diagnose", "ambiguous", "refuse", "action", "explain"]
 Outcome = Literal["answered", "unsure", "refused", "clarify", "report_limit", "action_proposed", "step_limit", "budget", "error"]
 Confidence = Literal["high", "medium", "low"]
 

@@ -9,6 +9,7 @@ import type {
   AlertSettings,
   AuditEntry,
   ChatAnswer,
+  ChatTurn,
   CollectorToken,
   Command,
   CommandAction,
@@ -24,6 +25,7 @@ import type {
   Site,
   SiteDetail,
   TraceStep,
+  WhatsappStatus,
 } from "@/types/dashboard";
 import { ALLOWED_ACTIONS } from "../allowed-actions";
 import { buildMetrics, type MetricProfile } from "./seed";
@@ -866,7 +868,8 @@ export async function setPersonRole(personId: string, role: Person["role"]): Pro
 }
 
 /** The demo has no server to stream from: the steps of the canned answer are played one by one, then the answer. */
-export async function askAgentStreaming(question: string, siteId: string | undefined, onStep?: (step: TraceStep) => void): Promise<ChatAnswer> {
+export async function askAgentStreaming(question: string, siteId: string | undefined, onStep?: (step: TraceStep) => void, history?: ChatTurn[]): Promise<ChatAnswer> {
+  void history; // the demo answers from fixed text, so earlier turns change nothing
   const answer = await askAgent(question, siteId);
   for (const step of answer.trace) {
     onStep?.(step);
@@ -1008,4 +1011,24 @@ export async function confirmPhoneCode(personId: string, code: string): Promise<
   delete db().codes[personId];
   log("Owner", "WhatsApp number verified", `${person.isSelf ? "Your number" : person.name} can now ${person.role === "owner" ? "approve actions on WhatsApp" : "get alerts"}.`);
   return person;
+}
+
+// ---- WhatsApp (the demo has no WhatsApp: this is a fixed picture of how the live page looks)
+
+export async function getWhatsappStatus(): Promise<WhatsappStatus> {
+  await sleep();
+  const now = Date.now();
+  return {
+    canSend: false,
+    canReceive: false,
+    businessNumber: null,
+    chatLink: null,
+    people: db().people.map((p) => ({ name: p.name, phone: p.phone, kind: p.role === "owner" ? "owner" : "contact", verified: p.verified, isSelf: p.isSelf === true, windowOpen: false, windowClosesAt: null })),
+    messages: [{ id: "m1", direction: "in", phone: "+923001234567", text: "status", type: "text", status: null, at: iso(now - 60_000) }],
+  };
+}
+
+export async function sendWhatsappTest(): Promise<void> {
+  await sleep();
+  throw new Error("The demo has no WhatsApp. Switch to live mode to send a test message.");
 }

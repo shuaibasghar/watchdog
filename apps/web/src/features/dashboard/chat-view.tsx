@@ -87,6 +87,7 @@ function siteIdFromPath(pathname: string): string | null {
   return match && match[1] !== "new" ? match[1] : null;
 }
 const MAX_QUESTION_LENGTH = 500;
+const HISTORY_TURNS = 6;
 
 /**
  * The chat, as a small widget fixed at the bottom left of every screen. The panel stays mounted
@@ -124,10 +125,12 @@ export function ChatWidget() {
   function send(question: string) {
     const clean = question.trim();
     if (!clean || ask.isPending) return;
+    // The last turns, taken before this question is added, so the assistant can understand a follow-up such as "and the memory?".
+    const history = messages.slice(-HISTORY_TURNS).map((m) => ({ role: m.role === "user" ? ("owner" as const) : ("assistant" as const), text: m.text.slice(0, 1000) }));
     setMessages((current) => [...current, { id: nextId.current++, role: "user", text: clean }]);
     setText("");
     setLiveSteps([]);
-    ask.mutate({ question: clean, siteId: siteName ? (siteId ?? undefined) : undefined, onStep: (step) => setLiveSteps((current) => [...current, step]) }, {
+    ask.mutate({ question: clean, siteId: siteName ? (siteId ?? undefined) : undefined, history, onStep: (step) => setLiveSteps((current) => [...current, step]) }, {
       onSuccess: (reply) => {
         setLiveSteps([]);
         setMessages((current) => [

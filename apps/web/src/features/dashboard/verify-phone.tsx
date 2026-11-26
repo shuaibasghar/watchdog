@@ -3,6 +3,7 @@
 import { useState, type FormEvent } from "react";
 import { buttonClass, outlineButtonClass } from "@/components/ui/card";
 import { useToast } from "@/components/ui/toast";
+import { isLive } from "@/lib/data-source";
 import { useNow } from "@/lib/use-now";
 import { useConfirmPhoneCode, useSendPhoneCode } from "./hooks";
 
@@ -16,6 +17,17 @@ const RESEND_SECONDS = 30;
  * works without WhatsApp, and it is shown here as a hint.
  */
 export function VerifyPhone({ personId, label = "Verify number" }: { personId: string; label?: string }) {
+  // Live: no code is sent. WhatsApp proves the number when the person writes VERIFY to the WatchDog number from it.
+  return isLive ? (
+    <p className="text-xs text-dim">
+      From this number, send <strong>VERIFY</strong> to the WatchDog number on WhatsApp (see the WhatsApp page).
+    </p>
+  ) : (
+    <VerifyByCode personId={personId} label={label} />
+  );
+}
+
+function VerifyByCode({ personId, label }: { personId: string; label: string }) {
   const toast = useToast();
   const send = useSendPhoneCode();
   const confirm = useConfirmPhoneCode();

@@ -14,6 +14,7 @@ import type {
   AuditEntry,
   CommandAction,
   ChatAnswer,
+  ChatTurn,
   CollectorToken,
   Command,
   Incident,
@@ -27,6 +28,7 @@ import type {
   Site,
   SiteDetail,
   TraceStep,
+  WhatsappStatus,
 } from "@/types/dashboard";
 import {
   mapAgentAnswer,
@@ -247,10 +249,10 @@ export async function setAllowedTargets(siteId: string, targets: string[]): Prom
 // ---- the agent
 
 /** Ask the agent about a site (the only active site when none is given). The key and the model stay on the server. */
-export async function askAgent(question: string, siteId?: string): Promise<ChatAnswer> {
+export async function askAgent(question: string, siteId?: string, history?: ChatTurn[]): Promise<ChatAnswer> {
   const response = await apiFetch<AskResponse>("/agent/ask", {
     method: "POST",
-    body: { question, ...(siteId ? { site_id: siteId } : {}) },
+    body: { question, ...(siteId ? { site_id: siteId } : {}), ...(history?.length ? { history } : {}) },
   });
   return mapAgentAnswer(response, new Date().toISOString());
 }
@@ -259,10 +261,10 @@ export async function askAgent(question: string, siteId?: string): Promise<ChatA
  * Like `askAgent`, but `onStep` is called with each step as the agent takes it, so the chat can show progress.
  * The answer is the one the server sends at the end; if the stream stops before it, that is an error, never a half answer.
  */
-export async function askAgentStreaming(question: string, siteId: string | undefined, onStep?: (step: TraceStep) => void): Promise<ChatAnswer> {
+export async function askAgentStreaming(question: string, siteId: string | undefined, onStep?: (step: TraceStep) => void, history?: ChatTurn[]): Promise<ChatAnswer> {
   let answer: ChatAnswer | null = null;
   let failure: string | null = null;
-  await apiStream("/agent/ask/stream", { question, ...(siteId ? { site_id: siteId } : {}) }, (event) => {
+  await apiStream("/agent/ask/stream", { question, ...(siteId ? { site_id: siteId } : {}), ...(history?.length ? { history } : {}) }, (event) => {
     let data: unknown;
     try {
       data = JSON.parse(event.data);
@@ -348,4 +350,40 @@ export async function sendPhoneCode(personId: string): Promise<PhoneCodeSent> {
 
 export async function confirmPhoneCode(personId: string, code: string): Promise<Person> {
   return mapPerson(await apiFetch<PersonRow>(`/people/${personId}/phone-confirm`, { method: "POST", body: { code } }));
+}
+
+// ---- WhatsApp
+
+type WhatsappRow = {
+  can_send: boolean;
+  can_receive: boolean;
+  business_number: string | null;
+  chat_link: string | null;
+  people: { name: string; phone: string; kind: string; verified: boolean; is_self: boolean; window_open: boolean; window_closes_at: string | null }[];
+  messages: { id: string; direction: string; phone: string; text: string | null; type: string; status: string | null; at: string }[];
+};
+
+export async function getWhatsappStatus(): Promise<WhatsappStatus> {
+  const row = await apiFetch<WhatsappRow>("/whatsapp/status");
+  return {
+    canSend: row.can_send === true,
+    canReceive: row.can_receive === true,
+    businessNumber: row.business_number ?? null,
+    chatLink: row.chat_link ?? null,
+    people: (row.people ?? []).map((p) => ({
+      name: p.name,
+      phone: p.phone,
+      kind: p.kind === "owner" ? "owner" : "contact",
+      verified: p.verified === true,
+      isSelf: p.is_self === true,
+      windowOpen: p.window_open === true,
+      windowClosesAt: p.window_closes_at ?? null,
+    })),
+    messages: (row.messages ?? []).map((m) => ({ id: m.id, direction: m.direction === "in" ? "in" : "out", phone: m.phone, text: m.text, type: m.type, status: m.status, at: m.at })),
+  };
+}
+
+/** A test message to the logged in owner's own number (plain text; only while their 24 hour window is open). */
+export async function sendWhatsappTest(): Promise<void> {
+  await apiFetch("/whatsapp/test", { method: "POST" });
 }
