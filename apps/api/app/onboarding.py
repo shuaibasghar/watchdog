@@ -44,7 +44,8 @@ def normalize_phone(raw: str) -> str:
 
 class OnboardingIn(BaseModel):
     full_name: str = Field(max_length=MAX_NAME_LENGTH * 2)
-    phone: str = Field(max_length=40)
+    # Optional for now: the number and its code check are on hold. Empty or missing means "no number yet".
+    phone: str | None = Field(None, max_length=40)
     # Needed only when the user has no organization yet; ignored if they already have one.
     organization_name: str | None = Field(None, max_length=MAX_NAME_LENGTH * 2)
 
@@ -55,8 +56,8 @@ class OnboardingIn(BaseModel):
 
     @field_validator("phone")
     @classmethod
-    def check_phone(cls, value: str) -> str:
-        return normalize_phone(value)
+    def check_phone(cls, value: str | None) -> str | None:
+        return normalize_phone(value) if value is not None and value.strip() else None
 
     @field_validator("organization_name")
     @classmethod

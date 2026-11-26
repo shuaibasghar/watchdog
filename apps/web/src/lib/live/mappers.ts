@@ -589,13 +589,13 @@ export function mapIncident(row: IncidentRow, siteName: string): Incident {
 
 // ---- people
 
-export type PersonRow = { id: string; name: string; phone: string; role: string; verified: boolean; is_self: boolean; is_member: boolean };
+export type PersonRow = { id: string; name: string; phone: string | null; role: string; verified: boolean; is_self: boolean; is_member: boolean };
 
 export function mapPerson(row: PersonRow): Person {
   return {
     id: row.id,
     name: row.name,
-    phone: row.phone,
+    phone: row.phone ?? "",
     role: row.role === "owner" ? "owner" : "viewer",
     verified: row.verified === true,
     ...(row.is_self === true ? { isSelf: true } : {}),

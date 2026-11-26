@@ -198,6 +198,8 @@ def _hash_code(code: str, salt: str) -> str:
 def send_code(person_id: UUID, user: CurrentUser = Depends(get_current_user), sender: PhoneSender = Depends(get_sender)) -> dict[str, Any]:
     db = get_supabase()
     person = _find(db, user, person_id)
+    if not person["phone"]:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="There is no WhatsApp number to confirm yet.")
     if person["verified"]:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="This number is already verified.")
     now = _now()

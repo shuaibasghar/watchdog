@@ -42,11 +42,11 @@ export function SettingsView() {
           <dd>{tenant?.name}</dd>
           <dt className="opacity-60">WhatsApp</dt>
           <dd className="flex flex-wrap items-center gap-2">
-            {profile?.phone}
-            <Badge tone={phoneVerified ? "green" : "amber"}>{phoneVerified ? "Verified" : "Not verified"}</Badge>
+            {profile?.phone ?? <span className="text-dim">No number added</span>}
+            {profile?.phone && <Badge tone={phoneVerified ? "green" : "amber"}>{phoneVerified ? "Verified" : "Not verified"}</Badge>}
           </dd>
         </dl>
-        {!phoneVerified && self && (
+        {!phoneVerified && self && profile?.phone && (
           <div className="mt-4 space-y-2 border-t border-foreground/10 pt-4">
             <p className="text-sm">
               Confirm your number with a code. Until then you cannot approve actions on WhatsApp.

@@ -28,7 +28,8 @@ export function OnboardingForm({ needsOrganization }: { needsOrganization: boole
         method: "POST",
         body: {
           full_name: fullName,
-          phone,
+          // Optional for now: an empty field means no number yet.
+          phone: phone.trim() || undefined,
           // Left out when the user already has an organization.
           organization_name: needsOrganization ? organization : undefined,
         },
@@ -51,7 +52,7 @@ export function OnboardingForm({ needsOrganization }: { needsOrganization: boole
     },
   });
 
-  const ready = fullName.trim() && phone.trim() && (!needsOrganization || organization.trim());
+  const ready = fullName.trim() && (!needsOrganization || organization.trim());
 
   function onSubmit(event: FormEvent) {
     event.preventDefault();
@@ -83,21 +84,20 @@ export function OnboardingForm({ needsOrganization }: { needsOrganization: boole
 
       <div className="space-y-1.5">
         <label htmlFor="phone" className="text-sm font-medium">
-          WhatsApp number
+          WhatsApp number <span className="font-normal text-dim">(optional)</span>
         </label>
         <input
           id="phone"
           type="tel"
           autoComplete="tel"
           inputMode="tel"
-          required
           placeholder="+923001234567"
           value={phone}
           onChange={(e) => setPhone(e.target.value)}
           className={inputClass}
         />
         <p className="text-xs opacity-60">
-          With the country code. Alerts and approval requests are sent here. You will confirm it with a code later.
+          With the country code. You can leave it empty for now. Checking the number with a code is not switched on yet.
         </p>
       </div>
 
