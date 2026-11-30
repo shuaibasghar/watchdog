@@ -166,3 +166,7 @@ Last updated: 5 Nov 2026.
 - Needs `NEXT_PUBLIC_API_URL` to be the public HTTPS address of the API (a `localhost` address cannot be reached from the server).
 
 - The installer now installs what is missing itself on Debian/Ubuntu (curl, tar, python3, python3-venv via apt) instead of stopping with a message. NOT tested on a real server. The API image must be rebuilt for the served installer to change.
+
+- Add-site page: it keeps its state while you leave and come back, so after the site it was working on was removed it showed "This site could not be found". It now checks the site and shows the empty domain form again when the site is gone (`add-site-flow.tsx`). tsc, eslint and the mapper check pass; NOT checked in a browser.
+
+- One loader for the whole dashboard: a small watchdog (wagging ears, blinking eyes, panting tongue, a glowing ring going round) with bouncing dots after the text. `components/ui/loader.tsx` + CSS in `globals.css` (stands still with reduced motion). `Loading` (every screen's loading state), `ScreenLoading` (login check and account check, which showed a blank page before) and `app/(app)/loading.tsx` all use it. tsc, eslint, mapper check and `next build` pass; NOT looked at in a browser.

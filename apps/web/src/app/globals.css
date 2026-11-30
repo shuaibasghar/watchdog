@@ -143,11 +143,98 @@ body::before {
   z-index: 0;
 }
 
+/* The loader (components/ui/loader.tsx): a ring that goes round, ears that wag, eyes that blink, a tongue that bobs. */
+.wd-ring {
+  transform-origin: 40px 40px;
+  animation: wd-spin 1.4s linear infinite;
+}
+.wd-ear {
+  transform-box: fill-box;
+  transform-origin: 50% 0%;
+}
+.wd-ear-left {
+  animation: wd-wag-left 1.2s ease-in-out infinite;
+}
+.wd-ear-right {
+  animation: wd-wag-right 1.2s ease-in-out infinite;
+}
+.wd-eyes {
+  transform-box: fill-box;
+  transform-origin: 50% 50%;
+  animation: wd-blink 3.2s ease-in-out infinite;
+}
+.wd-tongue {
+  transform-box: fill-box;
+  transform-origin: 50% 0%;
+  animation: wd-pant 0.9s ease-in-out infinite;
+}
+.wd-dot {
+  animation: wd-bounce 0.9s ease-in-out infinite;
+}
+@keyframes wd-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes wd-wag-left {
+  0%,
+  100% {
+    transform: rotate(0deg);
+  }
+  50% {
+    transform: rotate(-14deg);
+  }
+}
+@keyframes wd-wag-right {
+  0%,
+  100% {
+    transform: rotate(0deg);
+  }
+  50% {
+    transform: rotate(14deg);
+  }
+}
+@keyframes wd-blink {
+  0%,
+  90%,
+  100% {
+    transform: scaleY(1);
+  }
+  95% {
+    transform: scaleY(0.1);
+  }
+}
+@keyframes wd-pant {
+  0%,
+  100% {
+    transform: scaleY(1);
+  }
+  50% {
+    transform: scaleY(1.25);
+  }
+}
+@keyframes wd-bounce {
+  0%,
+  100% {
+    transform: translateY(0);
+    opacity: 0.5;
+  }
+  50% {
+    transform: translateY(-3px);
+    opacity: 1;
+  }
+}
+
 /* People who ask their system for less motion get none of it. */
 @media (prefers-reduced-motion: reduce) {
   .glow-critical,
   .pulse-dot,
-  .particle {
+  .particle,
+  .wd-ring,
+  .wd-ear,
+  .wd-eyes,
+  .wd-tongue,
+  .wd-dot {
     animation: none;
   }
   .particle {

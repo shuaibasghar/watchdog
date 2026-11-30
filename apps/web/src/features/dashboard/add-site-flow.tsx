@@ -35,6 +35,13 @@ export function AddSiteFlow({ resumeSiteId }: { resumeSiteId?: string }) {
   const [token, setToken] = useState<string | null>(null);
   const { isOwner } = useRole();
 
+  // This page keeps its state while you are away from it. If the site it was working on has been removed since, show an empty
+  // form again instead of an error for a site that no longer exists.
+  const current = useSite(siteId ?? "", siteId !== null);
+  const gone = siteId !== null && current.isError && /not found/i.test(current.error.message);
+  const shownSite = gone ? null : siteId;
+  const shownToken = gone ? null : token;
+
   if (!isOwner) {
     return (
       <div className="mx-auto max-w-2xl">
@@ -54,12 +61,12 @@ export function AddSiteFlow({ resumeSiteId }: { resumeSiteId?: string }) {
         </Link>
       </p>
       <PageHeader title="Add a site" subtitle="You must prove you own the domain before WatchDog monitors it." />
-      <Steps current={token ? 3 : siteId ? 2 : 1} />
+      <Steps current={shownToken ? 3 : shownSite ? 2 : 1} />
 
-      {token && siteId ? (
-        <TokenStep siteId={siteId} token={token} />
-      ) : siteId ? (
-        <VerifyStep siteId={siteId} onVerified={setToken} />
+      {shownToken && shownSite ? (
+        <TokenStep siteId={shownSite} token={shownToken} />
+      ) : shownSite ? (
+        <VerifyStep siteId={shownSite} onVerified={setToken} />
       ) : (
         <DomainStep onAdded={setSiteId} />
       )}

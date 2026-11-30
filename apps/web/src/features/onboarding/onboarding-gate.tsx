@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
+import { ScreenLoading } from "@/components/ui/query-state";
 import { useOnboarding } from "./use-onboarding";
 
 /** Shows its children only once onboarding is complete; otherwise sends the user to /onboarding. */
@@ -13,7 +14,7 @@ export function OnboardingGate({ children }: { children: React.ReactNode }) {
     if (!isPending && !isError && !isComplete) router.replace("/onboarding");
   }, [isPending, isError, isComplete, router]);
 
-  if (isPending) return null;
+  if (isPending) return <ScreenLoading />;
 
   if (isError) {
     return (
@@ -32,6 +33,6 @@ export function OnboardingGate({ children }: { children: React.ReactNode }) {
     );
   }
 
-  if (!isComplete) return null;
+  if (!isComplete) return <ScreenLoading label="Opening setup..." />;
   return <>{children}</>;
 }
