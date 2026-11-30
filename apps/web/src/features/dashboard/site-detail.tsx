@@ -10,7 +10,7 @@ import { formatDateTime, formatPercent, formatUptime, humanize, shortAgo } from 
 import { useNow } from "@/lib/use-now";
 import type { MetricRange, SiteDetail } from "@/types/dashboard";
 import { ActionsCard } from "./actions-card";
-import { useIncidents, useMetrics, useServerUpdates, useSite, useStartReverify } from "./hooks";
+import { useIncidents, useMetrics, useServerUpdates, useSite, useSiteLibraries, useStartReverify } from "./hooks";
 import { LiveIndicator } from "./live-indicator";
 import { MetricCharts } from "./metric-charts";
 import { ScanButton } from "./scan-button";
@@ -101,6 +101,7 @@ function VerifiedSite({ site }: { site: SiteDetail }) {
   const metrics = useMetrics(site.id, range);
   const incidents = useIncidents();
   const updates = useServerUpdates(site.id);
+  const libraries = useSiteLibraries(site.id);
   const now = useNow(1000);
   const latest = site.latest;
   const proxyName = site.proxy === "caddy" ? "Caddy" : site.proxy === "nginx" ? "Nginx" : null;
@@ -229,6 +230,44 @@ function VerifiedSite({ site }: { site: SiteDetail }) {
 
         <div className="space-y-4">
           <ActionsCard site={site} />
+
+          <Card>
+            <h2 className="mb-1 font-semibold">Website libraries</h2>
+            {libraries.isPending ? (
+              <p className="text-sm opacity-70">Checking...</p>
+            ) : !libraries.data ? (
+              <p className="text-sm opacity-70">
+                No library list yet. The collector reads the lock files (package-lock.json, requirements.txt, composer.lock...) next to your website&apos;s code, found through Docker Compose, if it can read them.
+              </p>
+            ) : (
+              <>
+                <p className="text-sm">
+                  <Badge tone={!libraries.data.checkedAt ? "gray" : libraries.data.problems.length === 0 ? "green" : libraries.data.problems.some((p) => p.severity === "CRITICAL" || p.severity === "HIGH") ? "red" : "amber"}>
+                    {!libraries.data.checkedAt ? "Waiting to be checked" : libraries.data.problems.length === 0 ? "No known problems" : `${libraries.data.problems.length} known problem${libraries.data.problems.length === 1 ? "" : "s"}`}
+                  </Badge>
+                </p>
+                <p className="mt-2 text-xs opacity-70">
+                  {libraries.data.count} libraries{libraries.data.truncated ? " (list cut)" : ""} in {libraries.data.projects.join(", ") || "your project"}
+                </p>
+                {libraries.data.problems.length > 0 && (
+                  <ul className="mt-3 space-y-2">
+                    {libraries.data.problems.slice(0, 6).map((p) => (
+                      <li key={`${p.id}-${p.package}`} className="text-xs">
+                        <p className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono font-medium">{p.package} {p.version}</span>
+                          <Badge tone={p.severity === "CRITICAL" || p.severity === "HIGH" ? "red" : p.severity === "MEDIUM" ? "amber" : "gray"}>{p.severity.toLowerCase()}</Badge>
+                        </p>
+                        <p className="opacity-70">{p.summary ?? p.id}{p.fixedIn ? ` · update to ${p.fixedIn} or newer` : ""}</p>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <p className="mt-2 text-xs opacity-60">
+                  {libraries.data.checkedAt ? `Checked ${shortAgo(libraries.data.checkedAt, now)} against the public OSV database. ` : ""}WatchDog only reports this; it never changes your code.
+                </p>
+              </>
+            )}
+          </Card>
 
           <Card>
             <h2 className="mb-1 font-semibold">Server updates</h2>

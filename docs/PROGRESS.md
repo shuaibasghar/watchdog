@@ -247,3 +247,13 @@ Last updated: 5 Nov 2026.
 - **Caddy as a system service that logs to the journal:** read with `journalctl -u caddy` (`CADDY_JOURNAL=true`, only the unit "caddy", only what is new, first read only starts the clock). The install command sets it up when it finds such a Caddy and no log file, and adds the collector's user to `systemd-journal`.
 - A log file set by hand or found at a usual place always wins; one visit is never counted twice.
 - Tests: collector 380 passed. NOT tried on a real server with Caddy.
+
+## The website's own libraries (not only the server's packages)
+
+- **What:** the collector reads the lock files of the website's code (`package-lock.json`, `requirements.txt`, `Pipfile.lock`, `poetry.lock`, `composer.lock`) as a list of library names and exact versions (production only, nothing executed, no package manager, no path sent: only the folder NAME). Where: the folders Docker Compose started the containers from (a label every compose container carries) plus `APP_PATHS`. Every 12 hours (`collector/libraries.py`).
+- **Checked by the API** (`app/osv.py`, `app/libraries_store.py`): names and versions go from the API server to the public vulnerability database OSV (api.osv.dev), nothing else; the answer gives severity and the version that fixes it. A job runs every 10 minutes and scans a new or 12-hour-old list; `OSV_ENABLED=false` switches it off. A known problem opens a `vulnerable_libraries` incident (critical when one is serious) with the usual WhatsApp alert and the tip; none closes it.
+- **Dashboard:** a "Website libraries" card on the site page (count, projects, each problem with severity and "update to X"). The agent's `get_security` tool lists them too, so "are my packages outdated / vulnerable?" is answered from it.
+- **Access:** the collector's user cannot read most project folders. The install command gives it read access to the LOCK FILES ONLY (ACL on the files, list access on their folders), so a `.env` next to them stays private. `WD_APP_PATHS=/a,/b` adds folders, `WD_LIBRARIES=0` turns it off (needs the `acl` package, installed by the script on Debian/Ubuntu).
+- **What it does not do:** libraries that exist only inside a container image and have no lock file on the server are not seen; "newer version exists" (not a security problem) is not reported, only known security problems with their fix. Unpinned `requirements.txt` lines are skipped.
+- Migration `0041_site_libraries.sql` (the incident type and the table) must be pushed before the new API starts.
+- Tests: collector 391 passed, API 1930+ passed, web checks pass. NOT run against the real OSV, a real server or a browser.

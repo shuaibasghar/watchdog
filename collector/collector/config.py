@@ -52,6 +52,11 @@ class Settings(BaseSettings):
     services_docker: bool = True
     # Look (as a normal user, changing nothing) at how many packages can be updated and whether a restart is waiting. Debian and Ubuntu.
     check_updates: bool = True
+    # Read the website's own libraries from the lock files next to its code (package-lock.json, requirements.txt, Pipfile.lock, poetry.lock,
+    # composer.lock) so WatchDog can say which versions have known security problems. The folders Docker Compose started the containers from
+    # are found by themselves; list more here, separated by commas. Only the folder name, the library names and versions are sent.
+    check_libraries: bool = True
+    app_paths: str = ""
     # Report EVERY container on the server (name, image, state, uptime, error lines), not only the labelled ones. Actions are not
     # affected: a restart still needs the label watchdog.allow=true on the container and ALLOW_ACTIONS here.
     services_docker_all: bool = False

@@ -66,6 +66,8 @@ class MetricsIn(BaseModel):
     environment: Any = None
     # Package updates waiting on the server, sent now and then. Kept loose here and checked in updates_store.
     updates: Any = None
+    # The website's own libraries (names and versions from its lock files), sent now and then. Checked in libraries_store.
+    libraries: Any = None
 
     @field_validator("error_kind")
     @classmethod

@@ -6,6 +6,7 @@ from app.db.client import get_supabase
 from app.alert_settings import thresholds_for
 from app.deps import CurrentSite, get_current_site
 from app.environment_store import store_environment
+from app.libraries_store import store_libraries
 from app.logs_store import store_logs
 from app.rules.store import apply_evaluation, run_rules
 from app.schemas import MetricsIn
@@ -30,7 +31,7 @@ def ingest(
     """
     db = get_supabase()
     # The containers and the log lines go to their own tables, not into the metrics row.
-    sample = payload.model_dump(mode="json", exclude={"services", "logs", "traffic", "environment", "updates"})
+    sample = payload.model_dump(mode="json", exclude={"services", "logs", "traffic", "environment", "updates", "libraries"})
 
     # site_id and tenant_id come from the token lookup, not from the request body.
     row = {"site_id": str(site.id), "tenant_id": str(site.tenant_id), **sample, **traffic_columns(payload.traffic)}
@@ -89,6 +90,13 @@ def ingest(
                 store_environment(db, site.tenant_id, site.id, payload.environment)
             except Exception:
                 log.exception("could not store the environment of site %s", site.id)
+
+        # The website's own libraries. They are looked up in the vulnerability database a little later by the library job.
+        if fresh and payload.libraries is not None:
+            try:
+                store_libraries(db, site.tenant_id, site.id, payload.libraries)
+            except Exception:
+                log.exception("could not store the libraries of site %s", site.id)
 
         # Package updates waiting on the server (sent every few hours). A security update waiting opens an incident, none closes it.
         if fresh and payload.updates is not None:

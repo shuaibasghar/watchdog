@@ -144,7 +144,7 @@ def test_the_security_tool_gives_open_findings_and_the_last_package_report_and_s
     assert result.ok
     assert [f["type"] for f in result.data["open_findings"]] == ["security_probe"]
     assert result.data["updates"]["security_updates"] == 4 and result.data["updates"]["restart_needed"] is True and result.data["updates"]["reported_hours_ago"] == 3.0
-    assert "CVE" in result.data["not_checked"]
+    assert "OSV" in result.data["not_checked"] and result.data["libraries"] is None
 
     empty = FakeDB()
     empty.rows("sites").append({"id": str(T_SITE), "tenant_id": str(T_TENANT), "name": "Acme", "status": "active", "settings": {}})

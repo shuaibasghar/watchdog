@@ -10,6 +10,10 @@
 # Optional settings (environment variables):
 #   WD_ACTIONS=1    let the collector run restarts that you approved (off by default; WD_ACTIONS=0 turns it off again). A container
 #                   must also carry the label watchdog.allow=true and be on the allowed list in the dashboard's Settings.
+#   WD_LIBRARIES=0  do not read the website's lock files (by default the folders Docker Compose started the containers from, and the
+#                   folders in WD_APP_PATHS=/a,/b, are searched for package-lock.json, requirements.txt, Pipfile.lock, poetry.lock and
+#                   composer.lock, so WatchDog can say which library versions have known security problems; the service user gets read
+#                   access to THOSE FILES ONLY, not to the rest of the folder, so a .env next to them stays private)
 #   WD_DOCKER=0     do not look at Docker (by default Docker is used when it is found on the server: every container is
 #                   listed with its state and its error lines, and the service gets read access to the Docker socket)
 #   WD_INTERVAL=30  seconds between samples
@@ -114,6 +118,37 @@ if [ -z "$CADDY_LOG" ] && systemctl cat caddy >/dev/null 2>&1; then CADDY_JOURNA
 # Nginx writes its logs for the adm group.
 if [ -n "$NGINX_ACCESS" ] || [ -n "$NGINX_ERROR" ]; then add_group adm; fi
 
+# ---- the website's own libraries: the lock files of the projects (read access to those files only)
+# An update keeps the folders given earlier.
+APP_PATHS="${WD_APP_PATHS:-$(sed -n 's/^APP_PATHS=//p' "$ENV_FILE" 2>/dev/null | head -n1)}"
+grant_lock_access() {  # grant_lock_access <project folder>
+  folder="$1"
+  [ -d "$folder" ] || return 0
+  command -v setfacl >/dev/null 2>&1 || need_pkg acl "acl (to give the collector read access to the lock files only)"
+  find "$folder" -maxdepth 4 \( -name node_modules -o -name .git -o -name venv -o -name .venv -o -name vendor \) -prune -o -type f \
+    \( -name package-lock.json -o -name requirements.txt -o -name Pipfile.lock -o -name poetry.lock -o -name composer.lock \) -print 2>/dev/null |
+  while IFS= read -r lock; do
+    setfacl -m "u:$USER_NAME:r" "$lock" 2>/dev/null || continue
+    dir="$(dirname "$lock")"
+    # Folders from the lock file up to the project folder may be listed; the ones above it may only be passed through.
+    while [ "$dir" != "/" ]; do
+      case "$dir/" in "$folder"/*|"$folder"/) setfacl -m "u:$USER_NAME:rx" "$dir" 2>/dev/null ;; *) setfacl -m "u:$USER_NAME:x" "$dir" 2>/dev/null ;; esac
+      dir="$(dirname "$dir")"
+    done
+  done
+}
+LIB_FOLDERS=""
+if [ "${WD_LIBRARIES:-}" != "0" ]; then
+  if [ "$DOCKER_ON" = "1" ] && command -v docker >/dev/null 2>&1; then
+    LIB_FOLDERS="$(docker ps -q 2>/dev/null | xargs -r docker inspect --format '{{ index .Config.Labels "com.docker.compose.project.working_dir" }}' 2>/dev/null | grep '^/' | sort -u || true)"
+  fi
+  OLD_IFS="$IFS"; IFS=','
+  for extra in $APP_PATHS; do [ -n "$extra" ] && LIB_FOLDERS="$LIB_FOLDERS
+$extra"; done
+  IFS="$OLD_IFS"
+  echo "$LIB_FOLDERS" | while IFS= read -r folder; do [ -n "$folder" ] && grant_lock_access "$folder"; done
+fi
+
 say "3/4 Writing the settings to $ENV_FILE (private) ..."
 if [ "$KEEP" = "1" ]; then
   get_old() { sed -n "s/^$1=//p" "$ENV_FILE" | head -n1; }
@@ -123,7 +158,7 @@ else
   INTERVAL="${WD_INTERVAL:-30}"
 fi
 # Lines somebody added by hand (for example ALLOW_ACTIONS) are kept; the ones this script manages are written again.
-MANAGED='API_URL|COLLECTOR_TOKEN|SITE_URL|COLLECT_INTERVAL_SEC|SERVICES_DOCKER|SERVICES_DOCKER_ALL|LOGS_DOCKER|CADDY_LOG_PATH|CADDY_JOURNAL|NGINX_ACCESS_LOG|NGINX_ERROR_LOG'
+MANAGED='API_URL|COLLECTOR_TOKEN|SITE_URL|COLLECT_INTERVAL_SEC|SERVICES_DOCKER|SERVICES_DOCKER_ALL|LOGS_DOCKER|CADDY_LOG_PATH|CADDY_JOURNAL|NGINX_ACCESS_LOG|NGINX_ERROR_LOG|APP_PATHS|CHECK_LIBRARIES'
 [ -n "${WD_ACTIONS:-}" ] && MANAGED="$MANAGED|ALLOW_ACTIONS"
 EXTRA=""
 [ -f "$ENV_FILE" ] && EXTRA="$(grep -Ev "^($MANAGED)=" "$ENV_FILE" || true)"
@@ -136,6 +171,8 @@ umask 077
   if [ "$DOCKER_ON" = "1" ]; then printf 'SERVICES_DOCKER=true\nSERVICES_DOCKER_ALL=true\nLOGS_DOCKER=true\n'; else printf 'SERVICES_DOCKER=false\nLOGS_DOCKER=false\n'; fi
   [ -n "$CADDY_LOG" ] && printf 'CADDY_LOG_PATH=%s\n' "$CADDY_LOG"
   [ "$CADDY_JOURNAL" = "1" ] && printf 'CADDY_JOURNAL=true\n'
+  [ -n "$APP_PATHS" ] && printf 'APP_PATHS=%s\n' "$APP_PATHS"
+  [ "${WD_LIBRARIES:-}" = "0" ] && printf 'CHECK_LIBRARIES=false\n'
   [ -n "$NGINX_ACCESS" ] && printf 'NGINX_ACCESS_LOG=%s\n' "$NGINX_ACCESS"
   [ -n "$NGINX_ERROR" ] && printf 'NGINX_ERROR_LOG=%s\n' "$NGINX_ERROR"
   [ "${WD_ACTIONS:-}" = "1" ] && printf 'ALLOW_ACTIONS=true\n'

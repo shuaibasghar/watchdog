@@ -29,6 +29,7 @@ const keys = {
   history: [...dash, "history"] as const,
   timeline: (id: string) => [...dash, "timeline", id] as const,
   updates: (id: string) => [...dash, "updates", id] as const,
+  libraries: (id: string) => [...dash, "libraries", id] as const,
 };
 
 export const useSites = () =>
@@ -64,6 +65,9 @@ export const useIncidentTimeline = (id: string) => useQuery({ queryKey: keys.tim
 
 export const useServerUpdates = (siteId: string) =>
   useQuery({ queryKey: keys.updates(siteId), queryFn: () => backend.getServerUpdates(siteId), refetchInterval: LIVE_REFRESH_MS });
+
+export const useSiteLibraries = (siteId: string) =>
+  useQuery({ queryKey: keys.libraries(siteId), queryFn: () => backend.getSiteLibraries(siteId), refetchInterval: LIVE_REFRESH_MS });
 
 export const useIncident = (id: string) =>
   useQuery({ queryKey: keys.incident(id), queryFn: () => backend.getIncident(id) });

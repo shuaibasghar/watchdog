@@ -471,7 +471,25 @@ def get_security(ctx: ToolContext, _args: NoArgs) -> tuple[dict[str, Any], str]:
         data["updates"] = None
         data["updates_note"] = "No package report yet: the collector checks every few hours, and only on Debian or Ubuntu servers."
         parts = ["no package report yet"]
-    data["not_checked"] = "WatchDog does not scan the app's own libraries for known vulnerabilities (CVEs); it reports signs in the logs and server package updates."
+    libs = ctx.db.table("site_libraries").select("projects,package_count,scanned_at,reported_at,vulnerabilities,truncated").eq("site_id", str(ctx.site_id)).eq("tenant_id", str(ctx.tenant_id)).limit(1).execute().data
+    if libs:
+        lib = libs[0]
+        found = lib.get("vulnerabilities") or []
+        data["libraries"] = {
+            "projects": [p.get("name") for p in lib.get("projects") or []][:10], "libraries_checked": lib["package_count"],
+            "list_may_be_cut": bool(lib.get("truncated")),
+            "scanned_hours_ago": round(_minutes_ago(ctx, lib["scanned_at"]) / 60, 1) if lib.get("scanned_at") else None,
+            "with_known_problems": [
+                {"package": f.get("package"), "version": f.get("version"), "severity": f.get("severity"), "fixed_in": f.get("fixed_in"), "id": f.get("id"), "summary": sanitize_log_line(str(f.get("summary") or ""), 140)}
+                for f in found[:10]
+            ],
+            "problems_in_all": len(found),
+        }
+        parts.append(f"{len(found)} known problem(s) in {lib['package_count']} libraries" if lib.get("scanned_at") else f"{lib['package_count']} libraries waiting to be checked")
+    else:
+        data["libraries"] = None
+        data["libraries_note"] = "No library list yet: the collector reads the lock files (package-lock.json, requirements.txt, composer.lock...) next to the website's code, found through Docker Compose, and only if this user can read them."
+    data["not_checked"] = "Libraries are checked from lock files against the public OSV database (known security problems only). A library that is only inside a container image and not in a lock file on the server is not seen."
     return data, f"{len(findings)} open security finding(s); " + ", ".join(parts)
 
 

@@ -147,6 +147,7 @@ export type IncidentType = "site_down" | "high_cpu" | "high_memory" | "disk_pres
   | "security_probe"
   | "log_alert"
   | "outdated_packages"
+  | "vulnerable_libraries"
   | "ssl_expiry"
   | "domain_expiry";
 
@@ -284,6 +285,12 @@ export type TimelineEvent = {
   title: string;
   detail: string | null;
 };
+
+/** A known security problem in a library the website uses, from the public OSV database. */
+export type LibraryProblem = { id: string; package: string; version: string; severity: "CRITICAL" | "HIGH" | "MEDIUM" | "LOW" | "UNKNOWN"; fixedIn: string | null; summary: string | null };
+
+/** The website's own libraries (from its lock files) and what is known about them. `checkedAt` is null until the first check. */
+export type SiteLibraries = { projects: string[]; count: number; truncated: boolean; checkedAt: string | null; reportedAt: string; problems: LibraryProblem[] };
 
 /** What the collector last said is out of date on the server. */
 export type ServerUpdates = {

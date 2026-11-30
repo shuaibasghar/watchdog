@@ -28,6 +28,7 @@ import type {
   WhatsappCheck,
   HistoryPage,
   ServerUpdates,
+  SiteLibraries,
   TimelineEvent,
 } from "@/types/dashboard";
 import { ALLOWED_ACTIONS } from "../allowed-actions";
@@ -1026,4 +1027,16 @@ export async function getServerUpdates(siteId: string): Promise<ServerUpdates | 
 export async function checkWhatsapp(): Promise<WhatsappCheck> {
   await sleep();
   return { ok: false, problem: "The demo has no WhatsApp. Switch to live mode to test the real connection." };
+}
+
+export async function getSiteLibraries(siteId: string): Promise<SiteLibraries | null> {
+  void siteId;
+  await sleep();
+  return {
+    projects: ["frontend", "api"], count: 412, truncated: false, checkedAt: iso(Date.now() - 3 * HOUR), reportedAt: iso(Date.now() - 3 * HOUR),
+    problems: [
+      { id: "GHSA-demo-0001", package: "lodash", version: "4.17.15", severity: "HIGH", fixedIn: "4.17.21", summary: "Prototype pollution in lodash" },
+      { id: "GHSA-demo-0002", package: "express", version: "4.17.1", severity: "MEDIUM", fixedIn: "4.19.2", summary: "Open redirect in malformed URLs" },
+    ],
+  };
 }

@@ -33,6 +33,9 @@ class Settings(BaseSettings):
     # Seconds between the looks at every verified site from the internet (see app/external_job.py). 0 switches them off.
     external_check_interval_sec: int = 300
 
+    # Ask the public vulnerability database OSV about the website's libraries (names and versions only). false switches it off.
+    osv_enabled: bool = True
+
     # DEVELOPMENT ONLY: answer a request for a phone code with the code itself, because WhatsApp sending is not built yet.
     # Never set this on a server that real people use: anyone who can call the API could then verify any number.
     dev_show_phone_codes: bool = False

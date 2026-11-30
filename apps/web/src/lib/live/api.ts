@@ -32,6 +32,8 @@ import type {
   HistoryItem,
   HistoryPage,
   ServerUpdates,
+  SiteLibraries,
+  LibraryProblem,
   TimelineEvent,
 } from "@/types/dashboard";
 import {
@@ -472,4 +474,25 @@ export async function getServerUpdates(siteId: string): Promise<ServerUpdates | 
 export async function checkWhatsapp(): Promise<WhatsappCheck> {
   const row = await apiFetch<{ ok: boolean; problem: string | null }>("/whatsapp/check");
   return { ok: row.ok === true, problem: row.problem ?? null };
+}
+
+const SEVERITY_WORDS: LibraryProblem["severity"][] = ["CRITICAL", "HIGH", "MEDIUM", "LOW", "UNKNOWN"];
+
+/** The website's libraries and the known security problems found in them, or null when the collector has not reported any yet. */
+export async function getSiteLibraries(siteId: string): Promise<SiteLibraries | null> {
+  const { data, error } = await getSupabase().from("site_libraries").select("projects,package_count,truncated,scanned_at,reported_at,vulnerabilities").eq("site_id", siteId).maybeSingle();
+  if (error) throw new Error(error.message);
+  if (!data) return null;
+  const row = data as { projects: unknown; package_count: number; truncated: boolean; scanned_at: string | null; reported_at: string; vulnerabilities: unknown };
+  const problems = (Array.isArray(row.vulnerabilities) ? row.vulnerabilities : []).flatMap((v): LibraryProblem[] => {
+    const f = v as Record<string, unknown>;
+    if (typeof f?.package !== "string" || typeof f.version !== "string" || typeof f.id !== "string") return [];
+    return [{
+      id: f.id, package: f.package, version: f.version,
+      severity: SEVERITY_WORDS.find((w) => w === f.severity) ?? "UNKNOWN",
+      fixedIn: typeof f.fixed_in === "string" ? f.fixed_in : null, summary: typeof f.summary === "string" ? f.summary : null,
+    }];
+  });
+  const names = (Array.isArray(row.projects) ? row.projects : []).flatMap((p) => (typeof (p as { name?: unknown })?.name === "string" ? [(p as { name: string }).name] : []));
+  return { projects: names, count: row.package_count, truncated: row.truncated === true, checkedAt: row.scanned_at, reportedAt: row.reported_at, problems };
 }
