@@ -10,6 +10,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.agent.taxonomy import TYPE_TIPS
 from app.redact import looks_like_injection, sanitize_log_line
 from app.site_state import collector_age_seconds, derive_site_state, parse_timestamp
 from app.tools.base import ToolContext, ToolError
@@ -438,7 +439,63 @@ def get_expiry(ctx: ToolContext, _args: NoArgs) -> tuple[dict[str, Any], str]:
     return data, ", ".join(parts)
 
 
+# ---- get_security
+
+SECURITY_TYPES = ("security_probe", "suspected_attack", "log_alert", "outdated_packages")
+
+
+def get_security(ctx: ToolContext, _args: NoArgs) -> tuple[dict[str, Any], str]:
+    """Signs of an attack, serious log messages and out-of-date packages: the open findings and the last package report."""
+    _site_row(ctx)
+    found = (
+        ctx.db.table("incidents").select("id,type,severity,status,title,evidence,opened_at")
+        .eq("site_id", str(ctx.site_id)).eq("tenant_id", str(ctx.tenant_id)).neq("status", "resolved").execute().data
+    )
+    findings = [
+        {
+            "type": r["type"], "severity": r.get("severity") or "warning", "title": sanitize_log_line(str(r["title"]), MAX_EVIDENCE_TEXT),
+            "evidence": _clean(r.get("evidence") or {}), "opened_minutes_ago": _minutes_ago(ctx, r["opened_at"]),
+        }
+        for r in found if r["type"] in SECURITY_TYPES
+    ]
+    rows = ctx.db.table("site_updates").select("upgradable,security,reboot_required,packages,os,reported_at").eq("site_id", str(ctx.site_id)).eq("tenant_id", str(ctx.tenant_id)).limit(1).execute().data
+    data: dict[str, Any] = {"open_findings": findings}
+    if rows:
+        row = rows[0]
+        data["updates"] = {
+            "upgradable_packages": row["upgradable"], "security_updates": row["security"], "restart_needed": row["reboot_required"],
+            "examples": _clean(row.get("packages") or []), "os": row.get("os"), "reported_hours_ago": round(_minutes_ago(ctx, row["reported_at"]) / 60, 1),
+        }
+        parts = [f"{row['security']} security update(s) waiting of {row['upgradable']}"]
+    else:
+        data["updates"] = None
+        data["updates_note"] = "No package report yet: the collector checks every few hours, and only on Debian or Ubuntu servers."
+        parts = ["no package report yet"]
+    data["not_checked"] = "WatchDog does not scan the app's own libraries for known vulnerabilities (CVEs); it reports signs in the logs and server package updates."
+    return data, f"{len(findings)} open security finding(s); " + ", ".join(parts)
+
+
 # ---- get_incidents
+
+def _resolved_how(ctx: ToolContext, incident: dict[str, Any]) -> str:
+    """How a resolved incident ended, from what WatchDog itself did: an approved action that ran, or nothing (it cleared by itself)."""
+    try:
+        commands = (
+            ctx.db.table("commands").select("action,target,status,incident_id,requested_at,finished_at")
+            .eq("site_id", str(ctx.site_id)).eq("tenant_id", str(ctx.tenant_id)).execute().data
+        )
+    except Exception:  # noqa: BLE001 - a missing answer must not break the tool
+        return "unknown"
+    opened, resolved = parse_timestamp(incident["opened_at"]), parse_timestamp(incident["resolved_at"])
+    for command in sorted(commands, key=lambda c: c.get("requested_at") or ""):
+        if command.get("status") != "done":
+            continue
+        when = parse_timestamp(command["finished_at"]) if command.get("finished_at") else None
+        linked = command.get("incident_id") == incident["id"]
+        if linked or (when is not None and opened <= when <= resolved):
+            return f"after the approved action {command['action']} on {command['target']} ran"
+    return "no WatchDog action ran for it: it cleared on its own or was fixed outside WatchDog"
+
 
 def get_incidents(ctx: ToolContext, args: IncidentsArgs) -> tuple[dict[str, Any], str]:
     _site_row(ctx)
@@ -461,6 +518,16 @@ def get_incidents(ctx: ToolContext, args: IncidentsArgs) -> tuple[dict[str, Any]
             "evidence": _clean(r.get("evidence") or {}),
             "opened_minutes_ago": _minutes_ago(ctx, r["opened_at"]),
             "resolved": r.get("resolved_at") is not None,
+            **(
+                {
+                    "resolved_minutes_ago": _minutes_ago(ctx, r["resolved_at"]),
+                    "lasted_minutes": max(0, round((parse_timestamp(r["resolved_at"]) - parse_timestamp(r["opened_at"])).total_seconds() / 60)),
+                    "resolved_how": _resolved_how(ctx, r),
+                    "tip": TYPE_TIPS.get(r["type"]),
+                }
+                if r.get("resolved_at") is not None
+                else {}
+            ),
         }
         for r in rows
     ]

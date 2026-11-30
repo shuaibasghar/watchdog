@@ -7,7 +7,7 @@
  * exist, replace each `queryFn` / `mutationFn` body with `apiFetch(...)` (or a Supabase read for
  * tables with row level security). The screens do not change.
  */
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { backend } from "@/lib/backend";
 import type { AlertSettings, ChatTurn, CommandAction, MetricRange, Proxy, Runtime, TraceStep } from "@/types/dashboard";
 
@@ -26,6 +26,9 @@ const keys = {
   settings: [...dash, "settings"] as const,
   people: [...dash, "people"] as const,
   whatsapp: [...dash, "whatsapp"] as const,
+  history: [...dash, "history"] as const,
+  timeline: (id: string) => [...dash, "timeline", id] as const,
+  updates: (id: string) => [...dash, "updates", id] as const,
 };
 
 export const useSites = () =>
@@ -47,6 +50,21 @@ export const useMetrics = (id: string, range: MetricRange, enabled = true) =>
 
 export const useIncidents = () => useQuery({ queryKey: keys.incidents, queryFn: backend.listIncidents });
 
+/** The saved conversations (WhatsApp and the dashboard chat), newest first, 30 at a time. */
+export const useChatHistory = () =>
+  useInfiniteQuery({
+    queryKey: keys.history,
+    queryFn: ({ pageParam }) => backend.getChatHistory(30, pageParam),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (last) => last.nextBefore ?? undefined,
+    refetchInterval: LIVE_REFRESH_MS,
+  });
+
+export const useIncidentTimeline = (id: string) => useQuery({ queryKey: keys.timeline(id), queryFn: () => backend.getIncidentTimeline(id) });
+
+export const useServerUpdates = (siteId: string) =>
+  useQuery({ queryKey: keys.updates(siteId), queryFn: () => backend.getServerUpdates(siteId), refetchInterval: LIVE_REFRESH_MS });
+
 export const useIncident = (id: string) =>
   useQuery({ queryKey: keys.incident(id), queryFn: () => backend.getIncident(id) });
 
@@ -61,6 +79,10 @@ export const useSettings = () => useQuery({ queryKey: keys.settings, queryFn: ba
 
 export const useWhatsappStatus = () =>
   useQuery({ queryKey: keys.whatsapp, queryFn: backend.getWhatsappStatus, refetchInterval: LIVE_REFRESH_MS });
+
+export function useCheckWhatsapp() {
+  return useMutation({ mutationFn: () => backend.checkWhatsapp() });
+}
 
 export function useSendWhatsappTest() {
   const queryClient = useQueryClient();

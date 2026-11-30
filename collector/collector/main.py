@@ -18,12 +18,13 @@ from collector.metrics import collect_system_metrics, prime
 from collector.sender import Sender, build_payload
 from collector.services import ServiceReader
 from collector.site_check import check_site
+from collector.updates import UpdatesReporter, read_updates
 
 log = logging.getLogger("collector")
 
 
 def collect_and_send(settings: Settings, sender: Sender, reader: ServiceReader | None = None, logs: LogReader | None = None,
-    certs: CertWatcher | None = None, environment: EnvironmentReporter | None = None,
+    certs: CertWatcher | None = None, environment: EnvironmentReporter | None = None, updates: UpdatesReporter | None = None,
 ) -> None:
     """One cycle: measure the server, check the site, send the result."""
     # Taken before the measurements so a slow site check does not shift the sample time.
@@ -34,7 +35,7 @@ def collect_and_send(settings: Settings, sender: Sender, reader: ServiceReader |
     lines = _read_logs(logs)
     traffic = logs.traffic if logs is not None and lines is not None else None
     ssl_days_left = _read_certificate(certs)
-    sender.send(build_payload(collected_at, metrics, check, services, lines, traffic, ssl_days_left, environment.read() if environment else None))
+    sender.send(build_payload(collected_at, metrics, check, services, lines, traffic, ssl_days_left, environment.read() if environment else None, updates.read() if updates else None))
     # No response (site down) means no response time; show a dash instead of "Nonems".
     response = f"{check.response_time_ms}ms" if check.response_time_ms is not None else "-"
     log.info(
@@ -119,6 +120,7 @@ def run() -> int:
         services_docker=settings.services_docker, pm2_monitor_set=bool(settings.pm2_monitored or settings.pm2_names),
     )
     environment = EnvironmentReporter(lambda: detect(shown, pm2, probe), time.monotonic)
+    updates = UpdatesReporter(read_updates, time.monotonic) if settings.check_updates else None
     commands = CommandApi(settings.api_url, settings.collector_token)
     poller = threading.Thread(
         target=run_poller, args=(commands, build_executor(settings, containers, pm2)), name="commands", daemon=True,
@@ -132,7 +134,7 @@ def run() -> int:
     next_run = time.monotonic()
     while not stop.is_set():
         try:
-            collect_and_send(settings, sender, reader, logs, certs, environment)
+            collect_and_send(settings, sender, reader, logs, certs, environment, updates)
         except Exception:
             # One bad cycle (a psutil error, a bug) must never stop the collector.
             log.exception("cycle failed, continuing")

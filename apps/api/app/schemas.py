@@ -64,6 +64,8 @@ class MetricsIn(BaseModel):
     traffic: Any = None
     # What the collector found on the server, sent now and then. Kept loose here and checked in environment_store.
     environment: Any = None
+    # Package updates waiting on the server, sent now and then. Kept loose here and checked in updates_store.
+    updates: Any = None
 
     @field_validator("error_kind")
     @classmethod

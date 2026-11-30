@@ -144,6 +144,9 @@ export type IncidentType = "site_down" | "high_cpu" | "high_memory" | "disk_pres
   | "container_crash"
   | "collector_offline"
   | "unreachable_outside"
+  | "security_probe"
+  | "log_alert"
+  | "outdated_packages"
   | "ssl_expiry"
   | "domain_expiry";
 
@@ -249,8 +252,47 @@ export type WhatsappStatus = {
   canReceive: boolean;
   businessNumber: string | null;
   chatLink: string | null;
+  /** Why the newest message WatchDog tried to send failed (for example a refused access token), or null when it went well. */
+  lastProblem: string | null;
   people: WhatsappPerson[];
   messages: WhatsappMessage[];
+};
+
+/** The answer of the connection test: the access token and the phone number id checked with Meta, nothing sent. */
+export type WhatsappCheck = { ok: boolean; problem: string | null };
+
+/** One line of the saved conversations: a WhatsApp message (either way) or a question or answer of the dashboard chat. */
+export type HistoryItem = {
+  id: string;
+  source: "whatsapp" | "dashboard";
+  direction: "in" | "out";
+  text: string | null;
+  kind: string;
+  status: string | null;
+  phone: string | null;
+  site: string | null;
+  at: string;
+};
+
+export type HistoryPage = { items: HistoryItem[]; nextBefore: string | null };
+
+/** One event of the story of an incident, oldest first: what opened it, what the agent did, what was asked, approved, run and how it ended. */
+export type TimelineEvent = {
+  id: string;
+  at: string;
+  kind: "opened" | "agent" | "requested" | "approved" | "rejected" | "expired" | "ran" | "failed" | "resolved";
+  title: string;
+  detail: string | null;
+};
+
+/** What the collector last said is out of date on the server. */
+export type ServerUpdates = {
+  upgradable: number;
+  security: number;
+  restartNeeded: boolean;
+  packages: string[];
+  os: string | null;
+  reportedAt: string;
 };
 
 export type ChatAnswer = {

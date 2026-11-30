@@ -8,6 +8,8 @@
 # Nothing else on the server is changed. Run it again to update, or with WD_UNINSTALL=1 to remove it.
 #
 # Optional settings (environment variables):
+#   WD_ACTIONS=1    let the collector run restarts that you approved (off by default; WD_ACTIONS=0 turns it off again). A container
+#                   must also carry the label watchdog.allow=true and be on the allowed list in the dashboard's Settings.
 #   WD_DOCKER=0     do not look at Docker (by default Docker is used when it is found on the server: every container is
 #                   listed with its state and its error lines, and the service gets read access to the Docker socket)
 #   WD_INTERVAL=30  seconds between samples
@@ -118,8 +120,10 @@ else
   INTERVAL="${WD_INTERVAL:-30}"
 fi
 # Lines somebody added by hand (for example ALLOW_ACTIONS) are kept; the ones this script manages are written again.
+MANAGED='API_URL|COLLECTOR_TOKEN|SITE_URL|COLLECT_INTERVAL_SEC|SERVICES_DOCKER|SERVICES_DOCKER_ALL|LOGS_DOCKER|CADDY_LOG_PATH|NGINX_ACCESS_LOG|NGINX_ERROR_LOG'
+[ -n "${WD_ACTIONS:-}" ] && MANAGED="$MANAGED|ALLOW_ACTIONS"
 EXTRA=""
-[ -f "$ENV_FILE" ] && EXTRA="$(grep -Ev '^(API_URL|COLLECTOR_TOKEN|SITE_URL|COLLECT_INTERVAL_SEC|SERVICES_DOCKER|SERVICES_DOCKER_ALL|LOGS_DOCKER|CADDY_LOG_PATH|NGINX_ACCESS_LOG|NGINX_ERROR_LOG)=' "$ENV_FILE" || true)"
+[ -f "$ENV_FILE" ] && EXTRA="$(grep -Ev "^($MANAGED)=" "$ENV_FILE" || true)"
 umask 077
 {
   printf 'API_URL=%s\n' "$API"
@@ -130,6 +134,8 @@ umask 077
   [ -n "$CADDY_LOG" ] && printf 'CADDY_LOG_PATH=%s\n' "$CADDY_LOG"
   [ -n "$NGINX_ACCESS" ] && printf 'NGINX_ACCESS_LOG=%s\n' "$NGINX_ACCESS"
   [ -n "$NGINX_ERROR" ] && printf 'NGINX_ERROR_LOG=%s\n' "$NGINX_ERROR"
+  [ "${WD_ACTIONS:-}" = "1" ] && printf 'ALLOW_ACTIONS=true\n'
+  [ "${WD_ACTIONS:-}" = "0" ] && printf 'ALLOW_ACTIONS=false\n'
   [ -n "$EXTRA" ] && printf '%s\n' "$EXTRA"
   true
 } > "$ENV_FILE"

@@ -5,13 +5,14 @@ import { Card, PageHeader } from "@/components/ui/card";
 import { LoadError, Loading } from "@/components/ui/query-state";
 import { Badge } from "@/components/ui/status-badge";
 import { formatDateTime, humanize } from "@/lib/format";
-import { useCommands, useIncident } from "./hooks";
+import { useCommands, useIncident, useIncidentTimeline } from "./hooks";
 import { IncidentBadges } from "./incidents-list";
 import { TraceList } from "./trace-list";
 
 export function IncidentDetail({ id }: { id: string }) {
   const incident = useIncident(id);
   const commands = useCommands();
+  const timeline = useIncidentTimeline(id);
 
   if (incident.isPending) return <Loading />;
   if (incident.isError) return <LoadError message="This incident could not be found." onRetry={() => incident.refetch()} />;
@@ -79,6 +80,28 @@ export function IncidentDetail({ id }: { id: string }) {
             ))}
           </ul>
           <p className="mt-2 text-xs opacity-60">WatchDog only advises here. It never blocks addresses or changes your firewall.</p>
+        </Card>
+      )}
+
+      {timeline.data && timeline.data.length > 0 && (
+        <Card className="mb-6">
+          <h2 className="mb-1 font-semibold">Timeline</h2>
+          <p className="mb-3 text-xs opacity-60">From the first sign to the end: what the agent looked at, what was asked, approved and run, and how it ended.</p>
+          <ol className="space-y-3 border-l border-edge pl-4">
+            {timeline.data.map((event) => (
+              <li key={event.id} className="relative text-sm">
+                <span
+                  aria-hidden
+                  className={`absolute -left-[1.4rem] top-1.5 size-2.5 rounded-full ${
+                    event.kind === "resolved" || event.kind === "ran" ? "bg-neon-green" : event.kind === "failed" || event.kind === "opened" ? "bg-neon-red" : event.kind === "rejected" || event.kind === "expired" ? "bg-neon-amber" : "bg-cyan"
+                  }`}
+                />
+                <p className="font-medium">{event.title}</p>
+                <p className="text-xs opacity-60">{formatDateTime(event.at)}</p>
+                {event.detail && <p className="mt-1 text-xs opacity-80">{event.detail}</p>}
+              </li>
+            ))}
+          </ol>
         </Card>
       )}
 

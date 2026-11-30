@@ -25,6 +25,10 @@ import type {
   SiteDetail,
   TraceStep,
   WhatsappStatus,
+  WhatsappCheck,
+  HistoryPage,
+  ServerUpdates,
+  TimelineEvent,
 } from "@/types/dashboard";
 import { ALLOWED_ACTIONS } from "../allowed-actions";
 import { buildMetrics, type MetricProfile } from "./seed";
@@ -987,6 +991,7 @@ export async function getWhatsappStatus(): Promise<WhatsappStatus> {
     canReceive: false,
     businessNumber: null,
     chatLink: null,
+    lastProblem: null,
     people: db().people.map((p) => ({ name: p.name, phone: p.phone, kind: p.role === "owner" ? "owner" : "contact", verified: p.verified, isSelf: p.isSelf === true, windowOpen: false, windowClosesAt: null })),
     messages: [{ id: "m1", direction: "in", phone: "+923001234567", text: "status", type: "text", status: null, at: iso(now - 60_000) }],
   };
@@ -995,4 +1000,30 @@ export async function getWhatsappStatus(): Promise<WhatsappStatus> {
 export async function sendWhatsappTest(): Promise<void> {
   await sleep();
   throw new Error("The demo has no WhatsApp. Switch to live mode to send a test message.");
+}
+
+// ---- saved history, incident story and server updates (the demo keeps none of them: the live dashboard shows the real ones)
+
+export async function getChatHistory(limit = 30, before?: string): Promise<HistoryPage> {
+  void limit;
+  void before;
+  await sleep();
+  return { items: [], nextBefore: null };
+}
+
+export async function getIncidentTimeline(incidentId: string): Promise<TimelineEvent[]> {
+  void incidentId;
+  await sleep();
+  return [];
+}
+
+export async function getServerUpdates(siteId: string): Promise<ServerUpdates | null> {
+  void siteId;
+  await sleep();
+  return { upgradable: 14, security: 3, restartNeeded: true, packages: ["openssl", "libc6", "nginx"], os: "Ubuntu 22.04 LTS", reportedAt: iso(Date.now() - 2 * HOUR) };
+}
+
+export async function checkWhatsapp(): Promise<WhatsappCheck> {
+  await sleep();
+  return { ok: false, problem: "The demo has no WhatsApp. Switch to live mode to test the real connection." };
 }

@@ -613,3 +613,63 @@ def test_a_refused_test_message_is_a_bad_gateway(dash):
     store.record(db, wa_message_id="w1", tenant_id=TENANT, phone=PHONE, direction="in", body="hi", now=datetime.now(timezone.utc))
     client.closed = True
     assert http.post("/whatsapp/test").status_code == 502
+
+
+# ---- the saved history of both chats
+
+def test_history_joins_the_whatsapp_messages_and_the_dashboard_chat_newest_first_and_never_another_accounts(monkeypatch):
+    from datetime import timedelta
+
+    db = FakeDB()
+    t = datetime(2026, 11, 20, 12, 0, tzinfo=timezone.utc)
+
+    def stamp(minutes):
+        return (t - timedelta(minutes=minutes)).isoformat()
+
+    mine, other = uuid.uuid4(), uuid.uuid4()
+    site = uuid.uuid4()
+    db.rows("sites").append({"id": str(site), "tenant_id": str(mine), "name": "Acme", "status": "active", "created_at": stamp(500)})
+    db.rows("wa_messages").extend([
+        {"id": 1, "tenant_id": str(mine), "direction": "in", "phone": "+923001111111", "body": "status", "message_type": "text", "status": None, "created_at": stamp(10)},
+        {"id": 2, "tenant_id": str(mine), "direction": "out", "phone": "+923001111111", "body": "Your sites: ...", "message_type": "text", "status": "sent", "created_at": stamp(9)},
+        {"id": 3, "tenant_id": str(other), "direction": "in", "phone": "+923009999999", "body": "THEIR MESSAGE", "message_type": "text", "status": None, "created_at": stamp(8)},
+    ])
+    db.rows("agent_runs").extend([
+        {"id": "r1", "tenant_id": str(mine), "site_id": str(site), "channel": "web", "input": "why is it slow?", "reply": "The database is slow.", "outcome": "answered", "started_at": stamp(5), "finished_at": stamp(4)},
+        {"id": "r2", "tenant_id": str(mine), "site_id": str(site), "channel": "whatsapp", "input": "a WhatsApp question", "reply": "dup", "outcome": "answered", "started_at": stamp(3), "finished_at": stamp(2)},
+    ])
+    monkeypatch.setattr(wa_api, "get_supabase", lambda: db)
+    app.dependency_overrides[get_current_user] = lambda: CurrentUser(id=uuid.uuid4(), tenant_id=mine)
+    try:
+        body = TestClient(app).get("/whatsapp/history").json()
+    finally:
+        app.dependency_overrides.clear()
+    assert [i["text"] for i in body["items"]] == ["The database is slow.", "why is it slow?", "Your sites: ...", "status"]
+    assert [i["source"] for i in body["items"]] == ["dashboard", "dashboard", "whatsapp", "whatsapp"] and body["items"][0]["site"] == "Acme"
+    assert "THEIR MESSAGE" not in str(body) and "a WhatsApp question" not in str(body)  # the WhatsApp runs are already in wa_messages
+    assert body["next_before"] is None
+
+
+def test_history_pages_by_time_without_skipping_or_repeating(monkeypatch):
+    from datetime import timedelta
+
+    db = FakeDB()
+    t = datetime(2026, 11, 20, 12, 0, tzinfo=timezone.utc)
+    mine = uuid.uuid4()
+    for i in range(7):
+        db.rows("wa_messages").append({"id": i, "tenant_id": str(mine), "direction": "in", "phone": "+92300", "body": f"m{i}", "message_type": "text", "status": None, "created_at": (t - timedelta(minutes=i)).isoformat()})
+    monkeypatch.setattr(wa_api, "get_supabase", lambda: db)
+    app.dependency_overrides[get_current_user] = lambda: CurrentUser(id=uuid.uuid4(), tenant_id=mine)
+    try:
+        client = TestClient(app)
+        seen, before = [], None
+        for _ in range(5):
+            body = client.get("/whatsapp/history", params={"limit": 3, **({"before": before} if before else {})}).json()
+            seen += [i["text"] for i in body["items"]]
+            before = body["next_before"]
+            if before is None:
+                break
+        assert client.get("/whatsapp/history", params={"before": "not a time"}).status_code == 422
+    finally:
+        app.dependency_overrides.clear()
+    assert seen == [f"m{i}" for i in range(7)]

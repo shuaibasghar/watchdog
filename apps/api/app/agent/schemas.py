@@ -56,6 +56,14 @@ class Hypothesis(BaseModel):
         return [str(v).strip().upper() for v in value] if isinstance(value, list) else []
 
 
+class Verdict(BaseModel):
+    """What the critic says about a draft answer."""
+
+    model_config = ConfigDict(extra="ignore")
+    ok: bool
+    problems: list[str] = Field(default_factory=list, max_length=4)
+
+
 class Diagnosis(BaseModel):
     """The model's ranked guesses. The confidence gate decides whether they are good enough to show."""
 
@@ -101,7 +109,7 @@ class TraceStep:
     """One line of the trace panel: what the agent did and how it went."""
 
     index: int
-    type: Literal["intent", "tool", "rank", "gate", "policy", "approval", "verify", "reply"]
+    type: Literal["intent", "tool", "rank", "gate", "policy", "approval", "verify", "critic", "reply"]
     summary: str
     tool: str | None = None
     args: dict[str, Any] | None = None

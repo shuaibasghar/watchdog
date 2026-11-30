@@ -20,7 +20,7 @@ from app.agent_api import get_llm
 from app.config import get_settings
 from app.db.client import get_supabase
 from app.whatsapp.chat import Inbound, handle_inbound
-from app.whatsapp.client import WhatsAppClient, client_from_settings
+from app.whatsapp.client import WhatsAppClient, clean_secret, client_from_settings
 
 log = logging.getLogger("watchdog.whatsapp")
 
@@ -81,7 +81,7 @@ def _apply_reports(db: Any, reports: list[dict[str, Any]]) -> None:
 def verify(request: Request) -> PlainTextResponse:
     """Meta calls this once when the webhook address is saved. The verify token is the secret that proves it is ours."""
     query = request.query_params
-    expected = get_settings().whatsapp_verify_token
+    expected = clean_secret(get_settings().whatsapp_verify_token)
     token, challenge = query.get("hub.verify_token", ""), query.get("hub.challenge")
     if expected and query.get("hub.mode") == "subscribe" and challenge is not None and hmac.compare_digest(token, expected):
         return PlainTextResponse(challenge)
@@ -91,18 +91,19 @@ def verify(request: Request) -> PlainTextResponse:
 @router.post("/webhook")
 async def receive(request: Request, background: BackgroundTasks, client: WhatsAppClient | None = Depends(get_client)) -> dict[str, bool]:
     settings = get_settings()
-    if not settings.whatsapp_app_secret or client is None:
+    secret = clean_secret(settings.whatsapp_app_secret)
+    if not secret or client is None:
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="WhatsApp is not set up on this server.")
     raw = await request.body()
     if len(raw) > MAX_BODY_BYTES:
         raise HTTPException(status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail="too large")
-    if not signature_ok(settings.whatsapp_app_secret, raw, request.headers.get("X-Hub-Signature-256")):
+    if not signature_ok(secret, raw, request.headers.get("X-Hub-Signature-256")):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="bad signature")
     try:
         payload = json.loads(raw)
     except ValueError:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="not JSON")
-    inbound, reports = parse(payload, settings.whatsapp_phone_number_id)
+    inbound, reports = parse(payload, clean_secret(settings.whatsapp_phone_number_id))
     db = get_supabase()
     provider: Callable[[], AgentLLM] = request.app.dependency_overrides.get(get_llm, get_llm)
     for message in inbound:

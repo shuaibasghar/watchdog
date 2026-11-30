@@ -26,7 +26,7 @@ class Outcome(Enum):
 
 def build_payload(
     collected_at: datetime, metrics: SystemMetrics, check: SiteCheck, services: list[ServiceStatus] | None = None, logs: list[dict] | None = None,
-    traffic: dict | None = None, ssl_days_left: int | None = None, environment: dict | None = None,
+    traffic: dict | None = None, ssl_days_left: int | None = None, environment: dict | None = None, updates: dict | None = None,
 ) -> dict:
     """Body for POST /ingest. Field names match the API's MetricsIn schema.
 
@@ -41,6 +41,8 @@ def build_payload(
         payload["traffic"] = traffic
     if environment:
         payload["environment"] = environment
+    if updates:
+        payload["updates"] = updates
     if ssl_days_left is not None:
         payload["ssl_days_left"] = ssl_days_left
     return payload

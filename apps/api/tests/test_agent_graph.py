@@ -73,7 +73,7 @@ def test_a_down_site_is_diagnosed_with_evidence_and_high_confidence(db, ctx):
     assert result.decision.causes[0].cause == "container_crash" and result.decision.causes[0].evidence_ids == ("E1", "E2")
     assert "[E1, E2]" in result.reply and result.tool_calls == 2
     # Actions are off on this site, so after the gate the agent asks the policy and is told no.
-    assert [s.type for s in result.steps] == ["intent", "tool", "tool", "rank", "gate", "policy", "reply"]
+    assert [s.type for s in result.steps] == ["intent", "tool", "tool", "rank", "gate", "policy", "critic", "reply"]
     assert [s.tool for s in result.steps if s.type == "tool"] == ["get_status", "get_incidents"]
     assert result.evidence["E1"]["data"]["state"] == "down"
 
@@ -173,7 +173,7 @@ def test_a_status_question_is_answered_from_tool_results_without_ranking(db, ctx
     llm = ScriptedLLM(intent=Intent(kind="status", reason="asks the numbers"), plans=[tool_call("get_status"), final()], reply="CPU is 34% [E1].")
     result = ask("What is the CPU now?", ctx, llm)
     assert result.outcome == "answered" and llm.count("rank") == 0
-    assert [s.type for s in result.steps] == ["intent", "tool", "reply"]
+    assert [s.type for s in result.steps] == ["intent", "tool", "critic", "reply"]
     facts = json.loads(llm.last("write")[1].split("Facts:\n", 1)[1])
     assert "34" in json.dumps(facts["checked"])  # the numbers reach the reply
 
@@ -400,7 +400,7 @@ def test_a_run_and_every_step_are_saved_with_tokens_and_cost(db, ctx):
     assert run["prompt_tokens"] == 500 and run["completion_tokens"] == 100 and run["cost_usd"] > 0
     steps = db.rows("agent_steps")
     assert [s["step_index"] for s in steps] == list(range(1, len(steps) + 1))
-    assert [s["step_type"] for s in steps] == ["intent", "tool", "rank", "gate", "policy", "reply"]
+    assert [s["step_type"] for s in steps] == ["intent", "tool", "rank", "gate", "policy", "critic", "reply"]
     assert steps[1]["tool_name"] == "get_status" and steps[1]["tool_args"] == {} and steps[0]["tenant_id"] == str(TENANT)
 
 

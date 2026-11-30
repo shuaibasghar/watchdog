@@ -10,8 +10,8 @@ from typing import Any, Protocol
 
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
 
-from app.agent.prompts import CLASSIFY
-from app.agent.schemas import Diagnosis, Intent, Usage
+from app.agent.prompts import CLASSIFY, CRITIC
+from app.agent.schemas import Diagnosis, Intent, Usage, Verdict
 
 # Prices in US dollars per million tokens, to show an approximate cost. Check them before quoting a number.
 PRICE_PER_MILLION = {"gpt-4o-mini": (0.15, 0.60)}
@@ -41,6 +41,8 @@ class AgentLLM(Protocol):
     def rank(self, messages: list[BaseMessage], instruction: str) -> Reply: ...  # value: Diagnosis
 
     def write(self, question: str, instruction: str) -> Reply: ...  # value: str
+
+    def review(self, draft: str, facts: str, question: str) -> Reply: ...  # value: Verdict
 
 
 def usage_of(message: Any) -> Usage:
@@ -94,6 +96,9 @@ class OpenAILLM:
 
     def rank(self, messages: list[BaseMessage], instruction: str) -> Reply:
         return self._structured(Diagnosis, [*messages, HumanMessage(instruction)])
+
+    def review(self, draft: str, facts: str, question: str) -> Reply:
+        return self._structured(Verdict, [SystemMessage(CRITIC), HumanMessage(f"QUESTION:\n{question}\n\nFACTS:\n{facts}\n\nDRAFT:\n{draft}")])
 
     def write(self, question: str, instruction: str) -> Reply:
         try:

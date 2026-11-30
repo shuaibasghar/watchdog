@@ -39,10 +39,22 @@ class Refusal:
     message: str
 
 
+# A burst of server errors is most often a bad deploy, and going back to the last good version is what usually fixes it.
+# It is only ever ASKED for: the owner approves it, and the policy check still needs the deploy switch to be on.
+ROLLBACK_CAUSES = {"error_spike"}
+
+
 def restart_action_for(cause: str, runtime: str) -> str | None:
     if cause not in RESTART_CAUSES:
         return None
     return "restart_pm2_process" if runtime == "pm2" else "restart_container"
+
+
+def fix_action_for(cause: str, runtime: str) -> str | None:
+    """The action to ask the owner about for a diagnosed cause: a restart, or a rollback for errors that follow a deploy."""
+    if cause in ROLLBACK_CAUSES:
+        return "rollback"
+    return restart_action_for(cause, runtime)
 
 
 def not_running(ctx: ToolContext) -> tuple[str, ...]:
@@ -61,6 +73,26 @@ def not_running(ctx: ToolContext) -> tuple[str, ...]:
         log.exception("could not read the services of the site")
         return ()
     return tuple(r["name"] for r in rows)
+
+
+def live_line(ctx: ToolContext, target: str) -> str:
+    """What the collector last reported about the target, in one line ('web: running for 3 h, 2 restarts'), or '' when it is not reported."""
+    try:
+        rows = (
+            ctx.db.table("site_services").select("name,state,uptime_seconds,restarts,health")
+            .eq("site_id", str(ctx.site_id)).eq("tenant_id", str(ctx.tenant_id)).eq("name", target).limit(1).execute().data
+        )
+    except Exception:  # noqa: BLE001
+        return ""
+    if not rows:
+        return ""
+    row = rows[0]
+    state = row["state"]
+    if state == "running" and row.get("uptime_seconds") is not None:
+        minutes = row["uptime_seconds"] // 60
+        state = f"running for {minutes // 60} h {minutes % 60} min" if minutes >= 60 else f"running for {minutes} min"
+    health = f", health {row['health']}" if row.get("health") else ""
+    return f"{target} is {state}{health}, {row.get('restarts') or 0} restart(s) so far (as of the collector's last report)"
 
 
 def pick_target(allowed: tuple[str, ...], named: str | None, down: tuple[str, ...] = ()) -> tuple[str | None, str]:
@@ -128,7 +160,9 @@ def note_for(proposal: Proposal | None, refusal: Refusal | None) -> str:
     if proposal:
         return (
             f"I asked the owner to approve: {proposal.action} on {proposal.target}. Nothing has been done. "
-            f"It only runs if the owner approves, and the request expires in {proposal.expires_in_minutes} minutes."
+            f"It only runs if the owner approves, and the request expires in {proposal.expires_in_minutes} minutes. "
+            "End the answer with a short question: should I run it, since it may fix this (say 'may', it is not certain)? "
+            "The Approve and Reject buttons are shown with the answer."
         )
     if refusal:
         return f"I could not ask for an action: {refusal.message}"

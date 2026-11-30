@@ -71,7 +71,8 @@ class Say:
 
     def _keep(self, result: Any, body: str, kind: str) -> None:
         if not result.ok:
-            log.warning("a reply could not be sent: %s", result.error)
+            # An authentication failure is logged as an error (with how to fix it) by the client; here the reply is simply kept as not sent.
+            log.warning("a reply could not be sent: %s", "authentication" if getattr(result, "auth_error", False) else result.error)
         store.record(self.db, wa_message_id=result.wa_message_id, tenant_id=self.tenant_id, phone=self.phone, direction="out", body=body,
                      message_type=kind, status="sent" if result.ok else f"failed: {result.error}", now=self.now)
 

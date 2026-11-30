@@ -7,10 +7,11 @@ from app.alert_settings import thresholds_for
 from app.deps import CurrentSite, get_current_site
 from app.environment_store import store_environment
 from app.logs_store import store_logs
-from app.rules.store import run_rules
+from app.rules.store import apply_evaluation, run_rules
 from app.schemas import MetricsIn
 from app.site_state import parse_timestamp
 from app.services_store import sync_services
+from app.updates_store import evaluate_updates, store_updates
 from app.traffic_store import traffic_columns
 
 router = APIRouter()
@@ -29,7 +30,7 @@ def ingest(
     """
     db = get_supabase()
     # The containers and the log lines go to their own tables, not into the metrics row.
-    sample = payload.model_dump(mode="json", exclude={"services", "logs", "traffic", "environment"})
+    sample = payload.model_dump(mode="json", exclude={"services", "logs", "traffic", "environment", "updates"})
 
     # site_id and tenant_id come from the token lookup, not from the request body.
     row = {"site_id": str(site.id), "tenant_id": str(site.tenant_id), **sample, **traffic_columns(payload.traffic)}
@@ -88,6 +89,15 @@ def ingest(
                 store_environment(db, site.tenant_id, site.id, payload.environment)
             except Exception:
                 log.exception("could not store the environment of site %s", site.id)
+
+        # Package updates waiting on the server (sent every few hours). A security update waiting opens an incident, none closes it.
+        if fresh and payload.updates is not None:
+            try:
+                record = store_updates(db, site.tenant_id, site.id, payload.updates)
+                if record is not None:
+                    apply_evaluation(db, site.tenant_id, site.id, evaluate_updates(record))
+            except Exception:
+                log.exception("could not store the package updates of site %s", site.id)
 
         # Open or close incidents from the newest samples. The sample is already saved, so a
         # failure here is logged and must never turn into an error for the collector: it would

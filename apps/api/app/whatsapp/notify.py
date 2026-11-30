@@ -11,6 +11,7 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
+from app.agent.taxonomy import TYPE_TIPS
 from app.config import get_settings
 from app.whatsapp import identity, store
 from app.whatsapp.client import WhatsAppClient, client_from_settings
@@ -20,8 +21,10 @@ log = logging.getLogger("watchdog.whatsapp")
 _pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="wa-notify")
 
 
-def alert_text(site_name: str, title: str, severity: str) -> str:
-    return f"ALERT ({severity}) on {site_name}: {title}\nAsk me \"why?\" and I will look into it, or type status."
+def alert_text(site_name: str, title: str, severity: str, tip: str | None = None) -> str:
+    # The tip is written by a person (agent/taxonomy.py), one line, so the alert says what to do and not only what happened.
+    extra = f"\nTip: {tip}" if tip else ""
+    return f"ALERT ({severity}) on {site_name}: {title}{extra}\nAsk me \"why?\" and I will look into it, or type status."
 
 
 def notify_finding(db: Any, tenant_id: UUID, site_id: UUID, finding: Any, *, client: WhatsAppClient | None = None, now: datetime | None = None) -> dict[str, int]:
@@ -30,7 +33,7 @@ def notify_finding(db: Any, tenant_id: UUID, site_id: UUID, finding: Any, *, cli
     if client is None:
         return {"sent": 0, "window_closed": 0, "failed": 0}
     sites = db.table("sites").select("name").eq("id", str(site_id)).limit(1).execute().data
-    text = alert_text(sites[0]["name"] if sites else "your site", finding.title, finding.severity)
+    text = alert_text(sites[0]["name"] if sites else "your site", finding.title, finding.severity, TYPE_TIPS.get(getattr(finding, "type", "")))
     sent = closed = failed = 0
     seen: set[str] = set()
     for person in identity.recipients(db, tenant_id):

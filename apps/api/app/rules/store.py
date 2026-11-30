@@ -121,5 +121,14 @@ def run_rules(db: Any, tenant_id: UUID, site_id: UUID, thresholds: Thresholds = 
         evaluate(load_samples(db, site_id), thresholds),
         evaluate_services(services, now or datetime.now(timezone.utc), thresholds),
     )
+    # Signs of an attack and serious messages in the stored error lines of the last few minutes.
+    from app.rules.security import WINDOW, evaluate_security
+
+    current = now or datetime.now(timezone.utc)
+    lines = (
+        db.table("error_logs").select("occurred_at,level,http_status,path,message").eq("site_id", str(site_id))
+        .gte("occurred_at", (current - WINDOW).isoformat()).order("occurred_at", desc=True).limit(500).execute().data
+    )
+    evaluation = merge(evaluation, evaluate_security(lines, current))
     apply_evaluation(db, tenant_id, site_id, evaluation)
     resolve_collector_offline(db, site_id)

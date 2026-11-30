@@ -6,7 +6,7 @@ It also records what it was asked, so tests can check what the model was shown (
 from typing import Any
 
 from app.agent.llm import LLMError, Reply
-from app.agent.schemas import Diagnosis, Hypothesis, Intent, Usage
+from app.agent.schemas import Diagnosis, Hypothesis, Intent, Usage, Verdict
 from langchain_core.messages import AIMessage
 
 
@@ -46,12 +46,14 @@ class ScriptedLLM:
         ranking: Diagnosis | Exception | None = None,
         reply: str | Exception = "Here is the answer.",
         tokens: tuple[int, int] = (100, 20),
+        verdict: Verdict | Exception | None = None,
     ):
         self.intent = intent if intent is not None else Intent(kind="diagnose", reason="asks why")
         self.plans = plans or [final()]
         self.ranking = ranking
         self.reply = reply
         self.tokens = Usage(*tokens)
+        self.verdict = verdict if verdict is not None else Verdict(ok=True)
         self.calls: list[tuple[str, Any]] = []
 
     def _usage(self) -> Usage:
@@ -84,6 +86,13 @@ class ScriptedLLM:
         if isinstance(self.reply, Exception):
             raise self.reply
         return Reply(self.reply, self._usage())
+
+    def review(self, draft: str, facts: str, question: str) -> Reply:
+        self.calls.append(("review", (draft, facts, question)))
+        if isinstance(self.verdict, Exception):
+            raise self.verdict
+        # The checker's tokens are not counted here, so the token totals other tests assert do not move.
+        return Reply(self.verdict, Usage(0, 0))
 
     def count(self, name: str) -> int:
         return sum(1 for n, _ in self.calls if n == name)

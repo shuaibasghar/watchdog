@@ -76,7 +76,7 @@ def test_a_question_gets_an_answer_with_how_it_was_reached(client, db):
     body = response.json()
     assert body["outcome"] == "answered" and body["reply"] == "The app crashed [E1]." and body["site_id"] == str(SITE)
     assert body["confidence"] == "medium" and body["causes"][0] == {"cause": "container_crash", "explanation": "because of container_crash", "evidence_ids": ["E1"]}
-    assert [s["type"] for s in body["steps"]] == ["intent", "tool", "rank", "gate", "policy", "reply"] and body["steps"][1]["tool"] == "get_status"
+    assert [s["type"] for s in body["steps"]] == ["intent", "tool", "rank", "gate", "policy", "critic", "reply"] and body["steps"][1]["tool"] == "get_status"
     assert body["evidence"] == [{"id": "E1", "tool": "get_status", "ok": True, "summary": body["evidence"][0]["summary"]}]
     assert body["usage"]["prompt_tokens"] > 0 and body["run_id"]
 

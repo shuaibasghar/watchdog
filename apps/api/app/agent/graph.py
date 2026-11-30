@@ -28,6 +28,7 @@ from langchain_core.messages import (
 )
 from langgraph.graph import END, START, StateGraph
 
+from app.agent.critic import check_reply
 from app.agent.gate import decide, decide_status
 from app.agent.llm import AgentLLM, LLMError, estimate_cost_usd
 from app.agent.prompts import explain_prompt, rank_prompt, reply_prompt, system_prompt
@@ -35,11 +36,13 @@ from app.agent.propose import (
     Proposal,
     Refusal,
     ask_for_action,
+    fix_action_for,
     incident_for,
+    live_line,
     not_running,
     note_for,
     pick_target,
-    restart_action_for,
+
 )
 from app.agent.recorder import RunRecorder
 from app.agent.schemas import (
@@ -50,7 +53,7 @@ from app.agent.schemas import (
     TraceStep,
     Usage,
 )
-from app.agent.taxonomy import CAUSES
+from app.agent.taxonomy import CAUSES, tip_for
 from app.policy.store import load_site_context
 from app.redact import redact
 from app.tools.base import ToolContext
@@ -169,7 +172,8 @@ def _template(outcome: Outcome, decision: GateDecision | None, evidence: dict[st
         cause = decision.causes[0]
         ids = ", ".join(cause.evidence_ids)
         found = f"Likely cause: {CAUSES.get(cause.cause, cause.cause)} (confidence: {decision.confidence}) [{ids}]. {cause.explanation}".strip()
-        return f"{found} {note}".strip()
+        tip = tip_for(cause.cause)
+        return " ".join(part for part in (found, f"Tip: {tip}" if tip else "", note) if part)
     if outcome == "action_proposed":
         return note or "I asked for your approval. Nothing has been done yet."
     if outcome == "answered":
@@ -187,6 +191,8 @@ def _facts(question: str, outcome: str, decision: GateDecision | None, evidence:
             {"cause": c.cause, "meaning": CAUSES.get(c.cause, ""), "explanation": c.explanation, "evidence_ids": list(c.evidence_ids)}
             for c in decision.causes
         ]
+    if decision and decision.causes and (tip := tip_for(decision.causes[0].cause)):
+        facts["tip"] = tip  # written by a person (taxonomy.TIPS), to be given as a one line "Tip:"
     facts["checked"] = [
         {"id": eid, "tool": e["tool"], "ok": e["ok"], "summary": e["summary"],
          # Log lines are untrusted text: only their one line summary goes back to the model.
@@ -208,13 +214,45 @@ def _finalise(text: str) -> str:
 def build_graph(deps: Deps):
     schemas = tool_schemas()
 
+    def critique(question: str, text: str, facts: str) -> str | None:
+        """The critic: the draft is checked (by code, then by a second model call) before it is sent. A draft with a problem is
+        written once more with the problem named; if that is not right either, None is returned and the plain template is sent."""
+        since = time.perf_counter()
+        problems = check_reply(text, facts, question)
+        source = "rules"
+        if not problems and not deps.over_budget() and not deps.timed_out():
+            try:
+                out = deps.llm.review(text, facts, question)
+                deps.usage.add(out.usage)
+                if not out.value.ok:
+                    problems, source = [p for p in out.value.problems if p][:4] or ["The checker found a claim the facts do not show."], "checker model"
+            except Exception as exc:  # noqa: BLE001 - a broken or missing checker must never stop an answer; the code checks above still ran
+                log.warning("the answer was not reviewed by the model: %s", type(exc).__name__)
+        if not problems:
+            deps.step("critic", "the answer matches the facts", since=since)
+            return text
+        deps.step("critic", f"problem found ({source}): {problems[0]} Writing it once more.", since=since)
+        if not deps.over_budget() and not deps.timed_out():
+            try:
+                notes = "\n".join(f"- {p}" for p in problems)
+                again = deps.llm.write(question, reply_prompt(facts) + "\n\nThe earlier draft had these problems. Avoid them:\n" + notes)
+                deps.usage.add(again.usage)
+                if not check_reply(again.value, facts, question):
+                    deps.step("critic", "the second draft is fine")
+                    return again.value
+            except LLMError as exc:
+                log.warning("the second draft failed: %s", exc)
+        deps.step("critic", "still not right: the plain answer built from the facts is sent instead")
+        return None
+
     def write_reply(question: str, outcome: Outcome, decision: GateDecision | None, evidence: dict[str, dict[str, Any]], intent: Intent | None, *, note: str = "", use_model: bool = True) -> str:
         text = None
         if use_model and not deps.over_budget() and not deps.timed_out():
+            facts = _facts(question, outcome, decision, evidence, note)
             try:
-                out = deps.llm.write(question, reply_prompt(_facts(question, outcome, decision, evidence, note)))
+                out = deps.llm.write(question, reply_prompt(facts))
                 deps.usage.add(out.usage)
-                text = out.value
+                text = critique(question, out.value, facts)
             except LLMError as exc:
                 log.warning("reply fell back to the template: %s", exc)
         return _finalise(text or _template(outcome, decision, evidence, intent, note))
@@ -385,12 +423,12 @@ def build_graph(deps: Deps):
         return {"refusal": result}
 
     def propose(state: State) -> dict[str, Any]:
-        """After a diagnosis the gate accepted: ask to restart, if a restart can fix that cause and the target is clear."""
+        """After a diagnosis the gate accepted: ask to restart (or roll back), if that can fix the cause and the target is clear."""
         decision = state["decision"]
         if decision.outcome != "answered" or not decision.causes:
             return {}
         site = load_site_context(deps.ctx.db, deps.ctx.tenant_id, deps.ctx.site_id)
-        action_name = restart_action_for(decision.causes[0].cause, site.runtime) if site else None
+        action_name = fix_action_for(decision.causes[0].cause, site.runtime) if site else None
         if site is None or action_name is None:
             return {}
         target, problem = pick_target(site.allowed_targets, None, not_running(deps.ctx))
@@ -414,10 +452,14 @@ def build_graph(deps: Deps):
             text = _finalise(problem)
             deps.step("reply", text[:200])
             return {"reply": text, "outcome": "clarify"}
+        # Look at the target as it is right now (the collector's last report) before asking, and say what was seen.
+        seen = live_line(deps.ctx, target)
+        if seen:
+            deps.step("tool", seen, tool="get_container_status")
         update = ask(intent.action, target, f"The owner asked in chat: {question}"[:300], None)
         proposal, refusal = update.get("proposal"), update.get("refusal")
         outcome: Outcome = "action_proposed" if proposal else "answered"
-        text = write_reply(question, outcome, None, {}, intent, note=note_for(proposal, refusal))
+        text = write_reply(question, outcome, None, {}, intent, note=(f"Live state: {seen}. " if seen else "") + note_for(proposal, refusal))
         deps.step("reply", text[:200])
         return {**update, "reply": text, "outcome": outcome}
 
@@ -499,7 +541,7 @@ def run_agent(
     if failure:
         outcome = "error"
     if recorder:
-        recorder.finish(outcome, deps.usage, estimate_cost_usd(model, deps.usage), error)
+        recorder.finish(outcome, deps.usage, estimate_cost_usd(model, deps.usage), error, reply)
     return AgentResult(
         outcome=outcome, reply=reply, decision=final.get("decision"), steps=deps.steps,
         evidence=final.get("evidence") or {}, usage=deps.usage, tool_calls=final.get("calls_used") or 0, run_id=run_id,

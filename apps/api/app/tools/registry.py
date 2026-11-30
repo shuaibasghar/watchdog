@@ -71,6 +71,14 @@ TOOLS: dict[str, ToolSpec] = {
             read.get_expiry,
         ),
         ToolSpec(
+            "get_security",
+            "Security: signs of an attack or someone probing the site, serious messages in the logs, and server packages that are "
+            "out of date (security updates waiting, a restart needed). Use it for questions about attacks, vulnerabilities, "
+            "outdated packages or warnings in the logs.",
+            read.NoArgs,
+            read.get_security,
+        ),
+        ToolSpec(
             "get_incidents",
             "Incidents the rule engine opened for the site, with the numbers behind each one.",
             read.IncidentsArgs,

@@ -28,6 +28,11 @@ import type {
   SiteDetail,
   TraceStep,
   WhatsappStatus,
+  WhatsappCheck,
+  HistoryItem,
+  HistoryPage,
+  ServerUpdates,
+  TimelineEvent,
 } from "@/types/dashboard";
 import {
   mapAgentAnswer,
@@ -350,6 +355,7 @@ type WhatsappRow = {
   can_receive: boolean;
   business_number: string | null;
   chat_link: string | null;
+  last_problem?: string | null;
   people: { name: string; phone: string; kind: string; verified: boolean; is_self: boolean; window_open: boolean; window_closes_at: string | null }[];
   messages: { id: string; direction: string; phone: string; text: string | null; type: string; status: string | null; at: string }[];
 };
@@ -361,6 +367,7 @@ export async function getWhatsappStatus(): Promise<WhatsappStatus> {
     canReceive: row.can_receive === true,
     businessNumber: row.business_number ?? null,
     chatLink: row.chat_link ?? null,
+    lastProblem: row.last_problem ?? null,
     people: (row.people ?? []).map((p) => ({
       name: p.name,
       phone: p.phone,
@@ -377,4 +384,92 @@ export async function getWhatsappStatus(): Promise<WhatsappStatus> {
 /** A test message to the logged in owner's own number (plain text; only while their 24 hour window is open). */
 export async function sendWhatsappTest(): Promise<void> {
   await apiFetch("/whatsapp/test", { method: "POST" });
+}
+
+// ---- saved chat history, the story of an incident, and the server's package updates
+
+type HistoryRow = { id: string; source: string; direction: string; text: string | null; kind: string; status: string | null; phone: string | null; site?: string | null; at: string };
+
+/** The saved conversations (WhatsApp and the dashboard chat), newest first; `before` asks for older ones. */
+export async function getChatHistory(limit = 30, before?: string): Promise<HistoryPage> {
+  const query = `?limit=${limit}${before ? `&before=${encodeURIComponent(before)}` : ""}`;
+  const body = await apiFetch<{ items: HistoryRow[]; next_before: string | null }>(`/whatsapp/history${query}`);
+  const items: HistoryItem[] = (body.items ?? []).map((i) => ({
+    id: i.id,
+    source: i.source === "whatsapp" ? "whatsapp" : "dashboard",
+    direction: i.direction === "in" ? "in" : "out",
+    text: i.text,
+    kind: i.kind,
+    status: i.status,
+    phone: i.phone,
+    site: i.site ?? null,
+    at: i.at,
+  }));
+  return { items, nextBefore: body.next_before ?? null };
+}
+
+type CommandHistoryRow = {
+  id: string; action: string; target: string; status: string; reason: string | null; requested_by: string | null;
+  requested_at: string; decided_at: string | null; decided_via: string | null; started_at: string | null; finished_at: string | null;
+  expires_at: string; result: { message?: unknown } | null; error: string | null;
+};
+
+const ONE_LINE = 300;
+const oneLine = (value: unknown): string | null => (typeof value === "string" && value.trim() ? value.replace(/\s+/g, " ").trim().slice(0, ONE_LINE) : null);
+
+/** The whole story of one incident from what is saved: when it opened, what the agent looked at, every request and what came of it, how it ended. */
+export async function getIncidentTimeline(incidentId: string): Promise<TimelineEvent[]> {
+  const db = getSupabase();
+  const [incident, runs, commands] = await Promise.all([
+    db.from("incidents").select("id,type,title,status,opened_at,resolved_at").eq("id", incidentId).maybeSingle(),
+    db.from("agent_runs").select("id,input,reply,outcome,started_at,finished_at,channel").eq("incident_id", incidentId).order("started_at"),
+    db.from("commands").select("id,action,target,status,reason,requested_by,requested_at,decided_at,decided_via,started_at,finished_at,expires_at,result,error").eq("incident_id", incidentId).order("requested_at"),
+  ]);
+  if (incident.error) throw new Error(incident.error.message);
+  if (!incident.data) throw new Error("Incident not found");
+  const row = incident.data as { id: string; type: string; title: string; status: string; opened_at: string; resolved_at: string | null };
+  const events: TimelineEvent[] = [{ id: "opened", at: row.opened_at, kind: "opened", title: "The incident opened", detail: oneLine(row.title) }];
+
+  for (const run of ((runs.data ?? []) as { id: string; input: string; reply: string | null; outcome: string | null; started_at: string; finished_at: string | null }[])) {
+    events.push({ id: `run-${run.id}`, at: run.started_at, kind: "agent", title: "The agent looked into it", detail: oneLine(run.reply) ?? oneLine(run.input) });
+  }
+
+  const ran: CommandHistoryRow[] = [];
+  for (const c of ((commands.data ?? []) as CommandHistoryRow[])) {
+    const what = `${c.action.replace(/_/g, " ")} on ${c.target}`;
+    events.push({ id: `req-${c.id}`, at: c.requested_at, kind: "requested", title: `${c.requested_by === "owner" ? "You asked for" : "The agent asked you to approve"}: ${what}`, detail: oneLine(c.reason) });
+    if (c.status === "rejected") events.push({ id: `rej-${c.id}`, at: c.decided_at ?? c.requested_at, kind: "rejected", title: `Rejected${c.decided_via ? ` on ${c.decided_via}` : ""}: ${what}`, detail: "Nothing was run." });
+    else if (c.status === "expired") events.push({ id: `exp-${c.id}`, at: c.expires_at, kind: "expired", title: `Nobody answered in time: ${what}`, detail: "Nothing was run." });
+    else if (c.decided_at) events.push({ id: `app-${c.id}`, at: c.decided_at, kind: "approved", title: `Approved${c.decided_via ? ` on ${c.decided_via}` : ""}: ${what}`, detail: null });
+    if (c.status === "done") {
+      ran.push(c);
+      events.push({ id: `run-${c.id}`, at: c.finished_at ?? c.started_at ?? c.requested_at, kind: "ran", title: `It ran: ${what}`, detail: oneLine(c.result?.message) ?? "The collector ran it and checked that the site answered." });
+    } else if (c.status === "failed") {
+      events.push({ id: `fail-${c.id}`, at: c.finished_at ?? c.started_at ?? c.requested_at, kind: "failed", title: `It did not work: ${what}`, detail: oneLine(c.error) });
+    }
+  }
+
+  if (row.resolved_at) {
+    const how = ran.length > 0 ? `After the approved action (${ran.map((c) => `${c.action.replace(/_/g, " ")} on ${c.target}`).join(", ")}).` : "No action was run by WatchDog: it cleared on its own or was fixed outside WatchDog.";
+    events.push({ id: "resolved", at: row.resolved_at, kind: "resolved", title: "Resolved", detail: how });
+  }
+  return events.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+}
+
+/** What the collector last reported about package updates, or null when it has not reported yet. */
+export async function getServerUpdates(siteId: string): Promise<ServerUpdates | null> {
+  const { data, error } = await getSupabase().from("site_updates").select("upgradable,security,reboot_required,packages,os,reported_at").eq("site_id", siteId).maybeSingle();
+  if (error) throw new Error(error.message);
+  if (!data) return null;
+  const row = data as { upgradable: number; security: number; reboot_required: boolean; packages: unknown; os: string | null; reported_at: string };
+  return {
+    upgradable: row.upgradable, security: row.security, restartNeeded: row.reboot_required === true,
+    packages: Array.isArray(row.packages) ? row.packages.filter((p): p is string => typeof p === "string") : [], os: row.os, reportedAt: row.reported_at,
+  };
+}
+
+/** Test the WhatsApp access token and phone number id with Meta (nothing is sent). */
+export async function checkWhatsapp(): Promise<WhatsappCheck> {
+  const row = await apiFetch<{ ok: boolean; problem: string | null }>("/whatsapp/check");
+  return { ok: row.ok === true, problem: row.problem ?? null };
 }

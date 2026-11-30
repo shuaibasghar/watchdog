@@ -89,7 +89,7 @@ def test_causes_a_restart_can_fix_get_a_request(cause):
     assert diagnose(db, cause)[0].outcome == "action_proposed" and len(commands(db)) == 1
 
 
-@pytest.mark.parametrize("cause", ["database_down", "slow_endpoint", "error_spike", "log_growth", "traffic_spike", "redundant_polling", "other"])
+@pytest.mark.parametrize("cause", ["database_down", "slow_endpoint", "log_growth", "traffic_spike", "redundant_polling", "other"])
 def test_causes_a_restart_cannot_fix_get_no_request_and_no_policy_check(cause):
     db = make_db()
     result, _ = diagnose(db, cause)
@@ -260,3 +260,26 @@ def test_picking_a_target():
     assert pick_target(("web",), None) == ("web", "")
     assert pick_target(("web", "w2"), " w2 ")[0] == "w2"
     assert pick_target((), None)[0] is None and pick_target(("a", "b"), None)[0] is None
+
+
+def test_errors_after_a_deploy_ask_for_a_rollback_never_a_restart_and_nothing_else_does():
+    from app.agent.propose import fix_action_for
+
+    assert fix_action_for("error_spike", "docker") == "rollback" and fix_action_for("error_spike", "pm2") == "rollback"
+    assert fix_action_for("container_crash", "docker") == "restart_container"
+    assert fix_action_for("database_down", "docker") is None and fix_action_for("slow_endpoint", "docker") is None
+
+
+def test_a_rollback_is_asked_for_after_an_error_spike_only_when_deploys_are_on_and_it_never_runs_by_itself():
+    off = make_db()
+    result, _ = diagnose(off, "error_spike")
+    # Redeploy and rollback have their own switch: with it off nothing is asked and the owner is told why.
+    assert commands(off) == [] and result.outcome == "answered"
+    assert [s for s in result.steps if s.type == "policy" and "not asked" in s.summary]
+
+    on = make_db()
+    on.rows("sites")[0]["settings"]["deploys_enabled"] = True
+    result, _ = diagnose(on, "error_spike")
+    [command] = commands(on)
+    assert (command["action"], command["target"], command["status"]) == ("rollback", "web", "pending")  # pending: it waits for the owner
+    assert result.outcome == "action_proposed"

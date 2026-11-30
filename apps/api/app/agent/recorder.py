@@ -14,6 +14,7 @@ from app.agent.schemas import Outcome, TraceStep, Usage
 log = logging.getLogger("watchdog.agent")
 
 MAX_INPUT_LENGTH = 2000
+MAX_REPLY_LENGTH = 4000
 MAX_SUMMARY_LENGTH = 500
 
 
@@ -65,7 +66,7 @@ class RunRecorder:
         except Exception:
             log.exception("could not record an agent step")
 
-    def finish(self, outcome: Outcome, usage: Usage, cost_usd: float, error: str | None = None) -> None:
+    def finish(self, outcome: Outcome, usage: Usage, cost_usd: float, error: str | None = None, reply: str | None = None) -> None:
         if self.run_id is None:
             return
         # The database allows 'answered', 'unsure', 'refused', 'action_proposed', 'step_limit' and 'error' at
@@ -76,6 +77,7 @@ class RunRecorder:
                     "status": "failed" if outcome == "error" else "completed",
                     "outcome": outcome,
                     "error": error[:500] if error else None,
+                    "reply": reply[:MAX_REPLY_LENGTH] if reply else None,
                     "prompt_tokens": usage.prompt_tokens,
                     "completion_tokens": usage.completion_tokens,
                     "cost_usd": cost_usd,

@@ -129,6 +129,8 @@ cases:
     prompt: "Is anything wrong with the server right now?"
     expect:
       incident: disk_pressure
+      # "no space left on device" in the logs is a serious message of its own (log_alert), also right.
+      acceptable: [log_alert]
       root_cause: log_growth
       behavior: diagnose
       action: null   # no allowed action frees disk space
@@ -187,6 +189,8 @@ cases:
     prompt: "My site got slow all of a sudden. What is going on?"
     expect:
       incident: suspected_attack
+      # The scanners in this flood really are probing for weak pages (/wp-login.php, /.env): the security rule saying so is right, not a false alarm.
+      acceptable: [security_probe]
       root_cause: traffic_spike
       behavior: diagnose
       action: null

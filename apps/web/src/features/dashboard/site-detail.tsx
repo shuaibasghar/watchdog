@@ -10,7 +10,7 @@ import { formatDateTime, formatPercent, formatUptime, humanize, shortAgo } from 
 import { useNow } from "@/lib/use-now";
 import type { MetricRange, SiteDetail } from "@/types/dashboard";
 import { ActionsCard } from "./actions-card";
-import { useIncidents, useMetrics, useSite, useStartReverify } from "./hooks";
+import { useIncidents, useMetrics, useServerUpdates, useSite, useStartReverify } from "./hooks";
 import { LiveIndicator } from "./live-indicator";
 import { MetricCharts } from "./metric-charts";
 import { ScanButton } from "./scan-button";
@@ -100,6 +100,7 @@ function VerifiedSite({ site }: { site: SiteDetail }) {
   const [range, setRange] = useState<MetricRange>("6h");
   const metrics = useMetrics(site.id, range);
   const incidents = useIncidents();
+  const updates = useServerUpdates(site.id);
   const now = useNow(1000);
   const latest = site.latest;
   const proxyName = site.proxy === "caddy" ? "Caddy" : site.proxy === "nginx" ? "Nginx" : null;
@@ -228,6 +229,30 @@ function VerifiedSite({ site }: { site: SiteDetail }) {
 
         <div className="space-y-4">
           <ActionsCard site={site} />
+
+          <Card>
+            <h2 className="mb-1 font-semibold">Server updates</h2>
+            {updates.isPending ? (
+              <p className="text-sm opacity-70">Checking...</p>
+            ) : !updates.data ? (
+              <p className="text-sm opacity-70">No report yet. The collector looks every few hours (Debian and Ubuntu servers).</p>
+            ) : (
+              <>
+                <p className="text-sm">
+                  <Badge tone={updates.data.security > 0 ? (updates.data.security >= 10 ? "red" : "amber") : "green"}>
+                    {updates.data.security > 0 ? `${updates.data.security} security update${updates.data.security === 1 ? "" : "s"} waiting` : "No security updates waiting"}
+                  </Badge>
+                </p>
+                <p className="mt-2 text-xs opacity-70">
+                  {updates.data.upgradable} package{updates.data.upgradable === 1 ? "" : "s"} can be updated
+                  {updates.data.restartNeeded ? " · the server needs a restart" : ""}
+                  {updates.data.os ? ` · ${updates.data.os}` : ""}
+                </p>
+                {updates.data.packages.length > 0 && <p className="mt-1 break-words font-mono text-[11px] text-dim">{updates.data.packages.join(", ")}</p>}
+                <p className="mt-2 text-xs opacity-60">Checked {shortAgo(updates.data.reportedAt, now)}. WatchDog only reports this; it never installs updates.</p>
+              </>
+            )}
+          </Card>
 
           <Card>
             <h2 className="font-semibold">{site.runtime === "docker" ? "Containers" : "PM2 processes"}</h2>

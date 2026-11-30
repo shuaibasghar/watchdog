@@ -1,0 +1,46 @@
+"""The critic: checks the answer before it is sent.
+
+Two checkers, the free one first:
+- `check_reply`, plain code: the answer must not say that something was done (the agent only ever asks), must not promise a fix, and
+  every precise number in it must be in the facts it was written from;
+- a second model call (`AgentLLM.review`, see the CRITIC prompt) that reads the answer next to the facts and says whether it
+  claims something the facts do not show.
+
+When either finds a problem the answer is written once more with the problem named. If it is still not right, the plain
+template answer (built from the facts by code) is sent instead. So a wrong answer is replaced by a dull but true one.
+"""
+
+import re
+
+MAX_PROBLEMS = 4
+
+# "I restarted it", "we fixed", "maine restart kar diya": the agent can only READ and ASK, so it never did any of this.
+_DONE = re.compile(
+    r"\b(?:i|we)(?:\s+have|'ve|\s+just|\s+already)?\s+(?:restarted|redeployed|rolled\s+back|deployed|fixed|changed|deleted|removed|stopped|started|applied)\b"
+    r"|\bmaine\b.{0,40}\b(?:restart|fix|rollback|redeploy|theek|delete)\b.{0,12}\bkar\s+(?:diya|di|dia)\b"
+    r"|\bhas\s+been\s+(?:restarted|fixed|rolled\s+back|redeployed)\b",
+    re.IGNORECASE,
+)
+# "will fix it", "guaranteed": a restart or rollback MAY fix it, nobody can promise.
+_PROMISE = re.compile(
+    r"\bwill\s+(?:definitely\s+|certainly\s+|surely\s+)?(?:fix|solve|resolve)\b|\b(?:guaranteed|guarantee)\b|\b100\s*%\s*(?:sure|fix|certain)\b"
+    r"|\bpakka\s+(?:theek|fix)\b",
+    re.IGNORECASE,
+)
+_NUMBER = re.compile(r"(?<![\w.])\d+(?:\.\d+)?(?![\w])")
+
+
+def check_reply(text: str, facts: str, question: str = "") -> list[str]:
+    """The problems in the answer that plain code can see. Empty when there are none."""
+    problems: list[str] = []
+    if _DONE.search(text):
+        problems.append("It says that something was restarted, fixed or changed, but WatchDog only reads and asks. Nothing was done.")
+    if _PROMISE.search(text):
+        problems.append("It promises a fix. An action only MAY fix the problem.")
+    known = facts + " " + question
+    for number in dict.fromkeys(_NUMBER.findall(text)):
+        # Small whole numbers (a count, 'step 2', 'E1') are too common to check; precise numbers must come from the facts.
+        if ("." in number or len(number) >= 3) and number not in known:
+            problems.append(f"The number {number} is not in the facts.")
+            break
+    return problems[:MAX_PROBLEMS]
