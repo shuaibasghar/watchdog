@@ -4,8 +4,9 @@ import { useMutation } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
+import { ApiError, apiFetch } from "@/lib/api-client";
 import { getSupabase } from "@/lib/supabase/client";
-import { signupOutcome, validateSignup } from "./signup-rules";
+import { validateSignup } from "./signup-rules";
 import { useSession } from "./use-session";
 
 const inputClass = "w-full rounded-lg border border-foreground/25 bg-transparent px-3 py-2 outline-none focus:border-foreground";
@@ -24,14 +25,13 @@ export function SignupForm() {
   }, [session, router]);
 
   const signup = useMutation({
+    // The account is made by the WatchDog API already confirmed (no email to wait for), and the person is logged in right away.
     mutationFn: async () => {
-      const { data, error } = await getSupabase().auth.signUp({ email: email.trim(), password });
+      await apiFetch("/auth/signup", { method: "POST", body: { email: email.trim(), password } });
+      const { error } = await getSupabase().auth.signInWithPassword({ email: email.trim(), password });
       if (error) throw error;
-      return signupOutcome(Boolean(data.session));
     },
-    onSuccess: (outcome) => {
-      if (outcome.kind === "in") router.replace("/");
-    },
+    onSuccess: () => router.replace("/"),
   });
 
   function onSubmit(event: FormEvent) {
@@ -43,18 +43,6 @@ export function SignupForm() {
   }
 
   if (loading || session) return null;
-
-  if (signup.isSuccess && signup.data.kind === "check_email") {
-    return (
-      <div className="w-full max-w-sm space-y-4 rounded-2xl border border-foreground/15 p-8" role="status">
-        <h1 className="text-2xl font-semibold">Almost there</h1>
-        <p className="text-sm">{signup.data.message}</p>
-        <Link href="/login" className="inline-block rounded-lg border border-foreground/30 px-4 py-2 text-sm font-medium hover:bg-foreground/5">
-          Go to log in
-        </Link>
-      </div>
-    );
-  }
 
   return (
     <form onSubmit={onSubmit} className="w-full max-w-sm space-y-5 rounded-2xl border border-foreground/15 p-8">
@@ -87,8 +75,7 @@ export function SignupForm() {
 
       {(problem || signup.isError) && (
         <p role="alert" className="text-sm text-red-600 dark:text-red-400">
-          {/* A server error says nothing about whether an address is already used. */}
-          {problem ?? "The account could not be created. Check the details and try again."}
+          {problem ?? (signup.error instanceof ApiError ? signup.error.message : "The account could not be created. Check the details and try again.")}
         </p>
       )}
 

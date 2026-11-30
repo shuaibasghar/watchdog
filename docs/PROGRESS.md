@@ -257,3 +257,11 @@ Last updated: 5 Nov 2026.
 - **What it does not do:** libraries that exist only inside a container image and have no lock file on the server are not seen; "newer version exists" (not a security problem) is not reported, only known security problems with their fix. Unpinned `requirements.txt` lines are skipped.
 - Migration `0041_site_libraries.sql` (the incident type and the table) must be pushed before the new API starts.
 - Tests: collector 391 passed, API 1930+ passed, web checks pass. NOT run against the real OSV, a real server or a browser.
+
+## Sign-up without a confirmation email (and the 500)
+
+- **The 500:** the browser asked Supabase to sign the person up; with "Confirm email" on, Supabase must SEND an email first, and when its email sending is not set up or its small hourly limit is used up it answers 500 ("error sending confirmation email").
+- **Fix:** `POST /auth/signup` (`app/signup_api.py`) creates the user through the admin API already confirmed (`email_confirm: true`), and the form then logs the person in with `signInWithPassword` and goes to onboarding. No email is sent, so it works whatever Supabase's "Confirm email" setting is.
+- **Limits:** 5 sign-ups an hour per caller address, 200 an hour for the whole server (429 with Retry-After); email and password are checked (8 to 72 characters, not the same as the email); extra fields refused; a service error is never shown to the person (calm 502).
+- **Trade-off:** nobody proves an address is theirs, so someone can register an address they do not own (the account is empty and useless to them, but the real owner would be told "already has an account"). Accepted for now; the per-account limits still apply.
+- Tests: API 1940+ passed (new `test_signup_api.py`), web tsc/eslint/mapper check/build pass. NOT tried against the real Supabase or in a browser.

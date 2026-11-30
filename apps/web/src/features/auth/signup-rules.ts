@@ -16,7 +16,7 @@ export function validateSignup(email: string, password: string, confirm: string)
   return null;
 }
 
-/** What the person is told after the sign-up call. The same words whether or not the address was already used. */
+/** Kept for the older flow that waited for a confirmation email; sign-up now logs the person in at once and does not use it. */
 export function signupOutcome(hasSession: boolean): { kind: "in" | "check_email"; message: string } {
   return hasSession
     ? { kind: "in", message: "Your account is ready." }
