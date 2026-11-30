@@ -27,6 +27,8 @@ export type Service = {
   restarts: number;
   /** The container's health check, when it has one. */
   health?: "healthy" | "unhealthy" | "starting" | null;
+  /** The image a container runs, such as nginx:1.27. */
+  image?: string | null;
 };
 
 export type ErrorLogEntry = {

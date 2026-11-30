@@ -32,6 +32,7 @@ def sync_services(db: Any, tenant_id: UUID, site_id: UUID, services: list[Servic
                 "health": service.health,
                 "uptime_seconds": service.uptime_seconds,
                 "restarts": service.restarts,
+                "image": service.image,
                 "state_since": since,
                 "updated_at": now_text,
             },

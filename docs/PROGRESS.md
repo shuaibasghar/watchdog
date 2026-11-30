@@ -181,3 +181,13 @@ Last updated: 5 Nov 2026.
 - **Owner/viewer removed:** the demo "view as" switch, the viewer banner, the read-only Settings, the role selector on people and the role in the add form are gone (`role.tsx` deleted). Everyone who logs in can do everything; the people you add get alerts. The server still stores a `role` on contacts (always "viewer") and only people with a login can ask questions and approve on WhatsApp.
 - The phone-code endpoints stay in the API (unused by the dashboard); `verify-phone.tsx` and its hooks were removed.
 - Tests: API 1711 passed (new tests for change number, one-number-one-account, confirmed at sign-up); web tsc, eslint, mapper check and `next build` pass. NOT looked at in a browser.
+
+## All containers, their images and logs
+
+- **Why the Settings tab said "neither Docker nor PM2, no web server log":** the installer left Docker off by default, and even with it on only containers labelled `watchdog.monitor=true` were listed. Both changed.
+- **Installer (`collector/install.sh`):** it now looks at the server on every run. Docker found (command or socket) -> `SERVICES_DOCKER=true`, `SERVICES_DOCKER_ALL=true`, `LOGS_DOCKER=true` and the service gets the Docker socket's group (`WD_DOCKER=0` turns it off). A Caddy or Nginx access log at the usual place is set up (Nginx adds the `adm` group). Running the same command again (an update) rewrites those managed lines, keeps the token, site, interval and any lines added by hand.
+- **Security note:** reading Docker means the service user can talk to the Docker socket, which is close to root on that server. The collector still never restarts anything unless `ALLOW_ACTIONS=true` and the container has `watchdog.allow=true`; the "all containers" view (`ShowAll`) refuses restarts by design.
+- **Collector:** `ContainerRuntime.list_all()` (Docker API and CLI), `ShowAll`, `SERVICES_DOCKER_ALL`, the image of each container (`clean_image`: plain names only).
+- **API / DB:** `site_services.image` (migration `0037_site_services_image.sql`, must be pushed BEFORE the new API is deployed, or the sample insert fails) and `ServiceIn.image`.
+- **Dashboard:** the Containers card says how many there are and how many run, shows each image and its log-line count; "Recent errors" became "Logs by container" (one expandable group per container, newest first). Only error and warning lines are collected, not the whole log (volume and privacy).
+- Tests: collector 353 passed, API 1725 passed, web tsc/eslint/mapper check/build pass. NOT tested: the installer on a real server, a real Docker socket, the dashboard in a browser.

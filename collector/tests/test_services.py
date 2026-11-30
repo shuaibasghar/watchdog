@@ -191,7 +191,7 @@ def test_the_services_go_in_the_body_only_when_they_were_read():
     assert "services" not in without
     assert build_payload(NOW, METRICS, CHECK, None) == without
     body = build_payload(NOW, METRICS, CHECK, [ServiceStatus("web", "container", "running", "healthy", 60, 0)])
-    assert body["services"] == [{"name": "web", "kind": "container", "state": "running", "health": "healthy", "uptime_seconds": 60, "restarts": 0}]
+    assert body["services"] == [{"name": "web", "kind": "container", "state": "running", "health": "healthy", "uptime_seconds": 60, "restarts": 0, "image": None}]
     assert build_payload(NOW, METRICS, CHECK, [])["services"] == []  # looked, and there were none
 
 

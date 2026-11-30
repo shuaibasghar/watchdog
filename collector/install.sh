@@ -8,7 +8,8 @@
 # Nothing else on the server is changed. Run it again to update, or with WD_UNINSTALL=1 to remove it.
 #
 # Optional settings (environment variables):
-#   WD_DOCKER=1     also report the Docker containers labelled watchdog.monitor=true (adds the service user to the docker group)
+#   WD_DOCKER=0     do not look at Docker (by default Docker is used when it is found on the server: every container is
+#                   listed with its state and its error lines, and the service gets read access to the Docker socket)
 #   WD_INTERVAL=30  seconds between samples
 set -eu
 
@@ -90,27 +91,53 @@ cp "$TMP/src/requirements.txt" "$DIR/requirements.txt"
 "$DIR/venv/bin/pip" install --quiet --disable-pip-version-check -r "$DIR/requirements.txt"
 chown -R root:root "$DIR"
 
-if [ "$KEEP" = "0" ]; then
-  say "3/4 Writing the settings to $ENV_FILE (private) ..."
-  umask 077
-  {
-    printf 'API_URL=%s\n' "$API"
-    printf 'COLLECTOR_TOKEN=%s\n' "$TOKEN"
-    printf 'SITE_URL=%s\n' "$SITE"
-    printf 'COLLECT_INTERVAL_SEC=%s\n' "${WD_INTERVAL:-30}"
-    # Docker is reported only when asked for, so a server without Docker (or without permission) stays quiet.
-    if [ "${WD_DOCKER:-}" = "1" ]; then printf 'SERVICES_DOCKER=true\nLOGS_DOCKER=true\n'; else printf 'SERVICES_DOCKER=false\nLOGS_DOCKER=false\n'; fi
-  } > "$ENV_FILE"
-  chown root:root "$ENV_FILE"
-  chmod 600 "$ENV_FILE"
-else
-  say "3/4 Keeping the settings in $ENV_FILE."
+# ---- what is on this server (looked at on every run, so an update also picks up Docker or a web server installed later)
+DOCKER_ON=0
+if [ "${WD_DOCKER:-auto}" != "0" ]; then
+  if [ "${WD_DOCKER:-}" = "1" ] || command -v docker >/dev/null 2>&1 || [ -S /var/run/docker.sock ]; then DOCKER_ON=1; fi
 fi
+GROUP_LIST=""
+add_group() { getent group "$1" >/dev/null 2>&1 && GROUP_LIST="$GROUP_LIST $1"; return 0; }
+if [ "$DOCKER_ON" = "1" ]; then
+  SOCKET_GROUP="$(stat -c %G /var/run/docker.sock 2>/dev/null || true)"
+  case "$SOCKET_GROUP" in ""|UNKNOWN|root) add_group docker ;; *) add_group "$SOCKET_GROUP" ;; esac
+fi
+CADDY_LOG=""; NGINX_ACCESS=""; NGINX_ERROR=""
+[ -f /var/log/caddy/access.log ] && CADDY_LOG=/var/log/caddy/access.log
+[ -f /var/log/nginx/access.log ] && NGINX_ACCESS=/var/log/nginx/access.log
+[ -f /var/log/nginx/error.log ] && NGINX_ERROR=/var/log/nginx/error.log
+# Nginx writes its logs for the adm group.
+if [ -n "$NGINX_ACCESS" ] || [ -n "$NGINX_ERROR" ]; then add_group adm; fi
+
+say "3/4 Writing the settings to $ENV_FILE (private) ..."
+if [ "$KEEP" = "1" ]; then
+  get_old() { sed -n "s/^$1=//p" "$ENV_FILE" | head -n1; }
+  TOKEN="$(get_old COLLECTOR_TOKEN)"; SITE="$(get_old SITE_URL)"; INTERVAL="$(get_old COLLECT_INTERVAL_SEC)"
+  [ -n "$TOKEN" ] && [ -n "$SITE" ] || die "the saved settings in $ENV_FILE are incomplete. Run the command from the dashboard again (with the token)."
+else
+  INTERVAL="${WD_INTERVAL:-30}"
+fi
+# Lines somebody added by hand (for example ALLOW_ACTIONS) are kept; the ones this script manages are written again.
+EXTRA=""
+[ -f "$ENV_FILE" ] && EXTRA="$(grep -Ev '^(API_URL|COLLECTOR_TOKEN|SITE_URL|COLLECT_INTERVAL_SEC|SERVICES_DOCKER|SERVICES_DOCKER_ALL|LOGS_DOCKER|CADDY_LOG_PATH|NGINX_ACCESS_LOG|NGINX_ERROR_LOG)=' "$ENV_FILE" || true)"
+umask 077
+{
+  printf 'API_URL=%s\n' "$API"
+  printf 'COLLECTOR_TOKEN=%s\n' "$TOKEN"
+  printf 'SITE_URL=%s\n' "$SITE"
+  printf 'COLLECT_INTERVAL_SEC=%s\n' "${INTERVAL:-30}"
+  if [ "$DOCKER_ON" = "1" ]; then printf 'SERVICES_DOCKER=true\nSERVICES_DOCKER_ALL=true\nLOGS_DOCKER=true\n'; else printf 'SERVICES_DOCKER=false\nLOGS_DOCKER=false\n'; fi
+  [ -n "$CADDY_LOG" ] && printf 'CADDY_LOG_PATH=%s\n' "$CADDY_LOG"
+  [ -n "$NGINX_ACCESS" ] && printf 'NGINX_ACCESS_LOG=%s\n' "$NGINX_ACCESS"
+  [ -n "$NGINX_ERROR" ] && printf 'NGINX_ERROR_LOG=%s\n' "$NGINX_ERROR"
+  [ -n "$EXTRA" ] && printf '%s\n' "$EXTRA"
+  true
+} > "$ENV_FILE"
+chown root:root "$ENV_FILE"
+chmod 600 "$ENV_FILE"
 
 GROUPS_LINE=""
-if [ "${WD_DOCKER:-}" = "1" ] && getent group docker >/dev/null 2>&1; then
-  GROUPS_LINE="SupplementaryGroups=docker"
-fi
+[ -n "$GROUP_LIST" ] && GROUPS_LINE="SupplementaryGroups=${GROUP_LIST# }"
 
 say "4/4 Starting the service ..."
 cat > "$UNIT" <<EOF
@@ -143,6 +170,8 @@ sleep 3
 if systemctl is-active --quiet watchdog-collector; then
   say ""
   say "Done. The collector is running and will start again after a reboot."
+  if [ "$DOCKER_ON" = "1" ]; then say "Docker was found: every container is listed in the dashboard with its state and error lines."; else say "Docker was not found, so no containers are listed."; fi
+  [ -n "$CADDY_LOG$NGINX_ACCESS" ] && say "A web server log was found and is read for request counts and errors."
   say "The site turns green in the WatchDog dashboard within a minute."
   say "Logs:      journalctl -u watchdog-collector -f"
   say "Remove it: curl -fsSL $API/collector/install.sh | sudo WD_API_URL=$API WD_UNINSTALL=1 sh"

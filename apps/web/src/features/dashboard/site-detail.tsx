@@ -46,6 +46,24 @@ export function SiteDetailView({ id }: { id: string }) {
 }
 
 /** Shown while a site is suspended: what happened, what it means, and the way back. */
+type LogGroup = { source: string; lines: SiteDetail["errorLogs"]; errors: number };
+
+/** The log lines grouped by where they came from, the reported containers first and then the rest, each group newest first. */
+function groupLogs(lines: SiteDetail["errorLogs"], order: string[]): LogGroup[] {
+  const groups = new Map<string, LogGroup>();
+  for (const line of [...lines].sort((a, b) => Date.parse(b.at) - Date.parse(a.at))) {
+    const group = groups.get(line.source) ?? { source: line.source, lines: [], errors: 0 };
+    group.lines.push(line);
+    if (line.level === "error") group.errors += 1;
+    groups.set(line.source, group);
+  }
+  const rank = (source: string) => {
+    const at = order.indexOf(source);
+    return at === -1 ? order.length : at;
+  };
+  return [...groups.values()].sort((a, b) => rank(a.source) - rank(b.source) || b.errors - a.errors);
+}
+
 function SuspendedNotice({ site }: { site: SiteDetail }) {
   const router = useRouter();
   const reverify = useStartReverify();
@@ -89,6 +107,12 @@ function VerifiedSite({ site }: { site: SiteDetail }) {
   const siteIncidents = (incidents.data ?? []).filter((i) => i.siteId === site.id);
   // The agent trace shown is for the open incident, or else the newest one.
   const focus = siteIncidents.find((i) => i.status === "open") ?? siteIncidents[0];
+
+  const running = site.services.filter((s) => s.state === "running").length;
+  const stopped = site.services.length - running;
+  // The log lines of each container (and of the web server), newest first; the containers that were reported come first.
+  const logGroups = groupLogs(site.errorLogs, site.services.map((s) => s.name));
+  const errorCount = new Map(logGroups.map((g) => [g.source, g.lines.length]));
 
   return (
     <>
@@ -206,18 +230,26 @@ function VerifiedSite({ site }: { site: SiteDetail }) {
           <ActionsCard site={site} />
 
           <Card>
-            <h2 className="mb-3 font-semibold">{site.runtime === "docker" ? "Containers" : "PM2 processes"}</h2>
+            <h2 className="font-semibold">{site.runtime === "docker" ? "Containers" : "PM2 processes"}</h2>
+            {site.services.length > 0 && (
+              <p className="mb-3 text-xs opacity-60">
+                {site.services.length} in all · {running} running
+                {stopped > 0 ? ` · ${stopped} not running` : ""}
+              </p>
+            )}
             {site.services.length === 0 ? (
-              <p className="text-sm opacity-70">Nothing reported yet.</p>
+              <p className="mt-3 text-sm opacity-70">Nothing reported yet.</p>
             ) : (
               <ul className="divide-y divide-foreground/10">
                 {site.services.map((s) => (
                   <li key={s.name} className="flex items-center justify-between gap-3 py-2 text-sm">
                     <div className="min-w-0">
                       <p className="truncate font-medium">{s.name}</p>
+                      {s.image && <p className="truncate font-mono text-[11px] text-dim">{s.image}</p>}
                       <p className="text-xs opacity-60">
                         {s.state === "running" ? `Up ${formatUptime(s.uptimeSeconds)}` : "Not running"} · {s.restarts} restart{s.restarts === 1 ? "" : "s"}
                         {s.health ? ` · health ${s.health}` : ""}
+                        {errorCount.get(s.name) ? ` · ${errorCount.get(s.name)} log line${errorCount.get(s.name) === 1 ? "" : "s"}` : ""}
                       </p>
                     </div>
                     <Badge tone={s.state === "running" ? "green" : s.state === "restarting" ? "amber" : "red"}>
@@ -232,22 +264,37 @@ function VerifiedSite({ site }: { site: SiteDetail }) {
       </div>
 
       <Card className="mt-4">
-        <h2 className="mb-1 font-semibold">Recent errors</h2>
-        <p className="mb-3 text-xs opacity-60">Passwords, tokens and keys are hidden before logs are stored.</p>
-        {site.errorLogs.length === 0 ? (
+        <h2 className="mb-1 font-semibold">Logs by container</h2>
+        <p className="mb-3 text-xs opacity-60">
+          The error and warning lines of each container and of the web server, newest first. Passwords, tokens and keys are hidden before logs are stored.
+        </p>
+        {logGroups.length === 0 ? (
           <p className="text-sm opacity-70">No errors in the logs.</p>
         ) : (
-          <ul className="space-y-3">
-            {site.errorLogs.map((log) => (
-              <li key={`${log.at}-${log.source}`} className="text-sm">
-                <p className="flex items-center gap-2 text-xs opacity-60">
-                  <Badge tone={log.level === "error" ? "red" : "amber"}>{log.level === "error" ? "Error" : "Warning"}</Badge>
-                  {log.source} · {formatDateTime(log.at)}
-                </p>
-                <p className="mt-1 font-mono text-xs break-words">{log.message}</p>
-              </li>
+          <div className="space-y-2">
+            {logGroups.map((group) => (
+              <details key={group.source} open={group.lines.length > 0 && logGroups.length <= 3} className="rounded-xl border border-edge px-3 py-2">
+                <summary className="flex cursor-pointer flex-wrap items-center gap-2 text-sm font-medium">
+                  {group.source}
+                  <Badge tone={group.errors > 0 ? "red" : "amber"}>
+                    {group.lines.length} line{group.lines.length === 1 ? "" : "s"}
+                  </Badge>
+                  {group.errors > 0 && group.errors !== group.lines.length && <span className="text-xs font-normal text-dim">{group.errors} error{group.errors === 1 ? "" : "s"}</span>}
+                </summary>
+                <ul className="mt-3 space-y-3">
+                  {group.lines.map((log) => (
+                    <li key={`${log.at}-${log.message.slice(0, 40)}`} className="text-sm">
+                      <p className="flex items-center gap-2 text-xs opacity-60">
+                        <Badge tone={log.level === "error" ? "red" : "amber"}>{log.level === "error" ? "Error" : "Warning"}</Badge>
+                        {formatDateTime(log.at)}
+                      </p>
+                      <p className="mt-1 font-mono text-xs break-words">{log.message}</p>
+                    </li>
+                  ))}
+                </ul>
+              </details>
             ))}
-          </ul>
+          </div>
         )}
       </Card>
     </>

@@ -50,6 +50,9 @@ class Settings(BaseSettings):
     # Docker containers are reported when they carry the label watchdog.monitor=true (or watchdog.allow=true).
     # Turn this off on a server that has no Docker, so the collector does not try every 30 seconds.
     services_docker: bool = True
+    # Report EVERY container on the server (name, image, state, uptime, error lines), not only the labelled ones. Actions are not
+    # affected: a restart still needs the label watchdog.allow=true on the container and ALLOW_ACTIONS here.
+    services_docker_all: bool = False
     # PM2 processes to report. The ones in PM2_ALLOWLIST are always reported as well.
     pm2_monitor: str = ""
 

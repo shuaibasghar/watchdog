@@ -103,7 +103,7 @@ export async function getSite(siteId: string): Promise<SiteDetail> {
     db.from("domain_verifications").select("token").eq("site_id", siteId).is("verified_at", null).maybeSingle(),
     // One big bucket per day is enough for the uptime figure.
     db.rpc("site_metric_series", { p_site_id: siteId, p_since: since, p_bucket_minutes: 1440 }),
-    db.from("site_services").select("name,kind,state,health,uptime_seconds,restarts").eq("site_id", siteId).order("name"),
+    db.from("site_services").select("name,kind,state,health,uptime_seconds,restarts,image").eq("site_id", siteId).order("name"),
   ]);
 
   if (site.error) throw new Error(site.error.message);

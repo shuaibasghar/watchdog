@@ -18,7 +18,7 @@ export function describeDetected(detected: Detected | null, chosen: { runtime: R
     warnings.push(
       other
         ? `You set this site to ${wanted}, but the collector found ${chosen.runtime === "docker" ? "PM2" : "Docker"} instead.`
-        : `You set this site to ${wanted}, but the collector could not find ${wanted} on the server.`,
+        : `You set this site to ${wanted}, but the collector could not find ${wanted} on the server. Run the install command from the dashboard again on that server: it looks for ${wanted} by itself.`,
     );
   }
   if (chosen.proxy !== "none" && detected.proxy !== "unknown" && detected.proxy !== chosen.proxy) {

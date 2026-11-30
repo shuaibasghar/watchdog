@@ -28,6 +28,8 @@ class ServiceIn(BaseModel):
     health: Literal["healthy", "unhealthy", "starting"] | None = None
     uptime_seconds: int | None = Field(None, ge=0, le=MAX_UPTIME_SECONDS)
     restarts: int = Field(0, ge=0, le=1_000_000)
+    # The image of a container (nginx:1.27). Only a plain name is accepted.
+    image: str | None = Field(None, pattern=r"^[A-Za-z0-9][A-Za-z0-9_.:/@-]{0,119}$")
 
 
 ERROR_KINDS = frozenset({"timeout", "dns", "refused", "tls", "redirects", "deadline", "bad_url", "other"})

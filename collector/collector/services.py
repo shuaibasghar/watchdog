@@ -35,6 +35,18 @@ class ServiceStatus:
     health: str | None  # healthy, unhealthy or starting, when there is a health check
     uptime_seconds: int | None
     restarts: int
+    image: str | None = None  # the image a container runs, such as nginx:1.27 (no tag secrets: see clean_image)
+
+
+IMAGE_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:/@-]{0,119}$")
+
+
+def clean_image(image: str) -> str | None:
+    """The image name if it looks like one; anything else (or anything with login details in it) is not sent."""
+    image = (image or "").strip()
+    if not IMAGE_PATTERN.fullmatch(image) or re.search(r"[^/@\s]+:[^/@\s]+@(?!sha256:)", image):
+        return None
+    return image
 
 
 def container_state(info: ContainerInfo) -> str:
@@ -107,6 +119,7 @@ class ServiceReader:
                     health=info.health if info.health in ("healthy", "unhealthy", "starting") else None,
                     uptime_seconds=uptime_since(info.started_at, now) if state == "running" else None,
                     restarts=max(0, info.restart_count),
+                    image=clean_image(info.image),
                 )
             )
         return found

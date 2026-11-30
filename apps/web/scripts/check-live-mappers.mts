@@ -311,7 +311,12 @@ check("audit: odd details and unknown events do not crash", () => {
 // ---- containers and processes
 const svcRow = (over = {}) => ({ name: "web", kind: "container", state: "running", health: "healthy", uptime_seconds: 120, restarts: 2, ...over });
 check("service: a running container keeps its uptime, restarts and health", () =>
-  assert.deepEqual(mapService(svcRow()), { name: "web", kind: "container", state: "running", uptimeSeconds: 120, restarts: 2, health: "healthy" }));
+  assert.deepEqual(mapService(svcRow()), { name: "web", kind: "container", state: "running", uptimeSeconds: 120, restarts: 2, health: "healthy", image: null }));
+check("service: the image is shown only when it is a text", () => {
+  assert.equal(mapService(svcRow({ image: "nginx:1.27" })).image, "nginx:1.27");
+  assert.equal(mapService(svcRow({ image: "" })).image, null);
+  assert.equal(mapService(svcRow({ image: 5 as never })).image, null);
+});
 check("service: a stopped one has no uptime and a pm2 process is told apart", () => {
   const s = mapService(svcRow({ kind: "pm2", state: "stopped", uptime_seconds: null, restarts: null, health: null }));
   assert.deepEqual([s.kind, s.state, s.uptimeSeconds, s.restarts, s.health], ["pm2", "stopped", 0, 0, null]);
@@ -420,7 +425,7 @@ check("detected: a choice that does not match what was found is a warning, in bo
   assert.deepEqual(w, ["You set this site to Docker, but the collector found PM2 instead.", "You set this site to Caddy, but the collector found Nginx."]);
   assert.deepEqual(describeDetected(d, { runtime: "pm2", proxy: "nginx" }).warnings, []);
   const none = mapDetected({ ...report, docker: false, hints: [], proxy: "none" });
-  assert.deepEqual(describeDetected(none, { runtime: "docker", proxy: "caddy" }).warnings, ["You set this site to Docker, but the collector could not find Docker on the server.", "You set this site to Caddy, but the collector found no log of it."]);
+  assert.deepEqual(describeDetected(none, { runtime: "docker", proxy: "caddy" }).warnings, ["You set this site to Docker, but the collector could not find Docker on the server. Run the install command from the dashboard again on that server: it looks for Docker by itself.", "You set this site to Caddy, but the collector found no log of it."]);
 });
 check("detected: an unknown web server and a site with no proxy chosen never warn about the proxy", () => {
   assert.deepEqual(describeDetected(mapDetected({ ...report, proxy: "unknown", hints: [] }), { runtime: "docker", proxy: "caddy" }).warnings, []);

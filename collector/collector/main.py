@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 
 from pydantic import ValidationError
 
-from collector.actions import DockerApi, DockerCli, Executor, Pm2
+from collector.actions import DockerApi, DockerCli, Executor, Pm2, ShowAll
 from collector.cert_check import CertWatcher
 from collector.commands import CommandApi, run_poller
 from collector.config import Settings, get_settings
@@ -106,17 +106,19 @@ def run() -> int:
     # Approved actions are handled in their own thread: a restart can take a minute, and the samples must keep
     # coming, because they are what shows whether it worked.
     containers, pm2 = build_docker(settings), Pm2()
-    reader = ServiceReader(containers, pm2, settings.pm2_monitored, docker=settings.services_docker)
+    # What is REPORTED may be every container; what an action may touch is still decided by the label (the plain `containers`).
+    shown = ShowAll(containers) if settings.services_docker_all else containers
+    reader = ServiceReader(shown, pm2, settings.pm2_monitored, docker=settings.services_docker)
     logs = LogReader(
         caddy=settings.caddy_log_path, nginx_access=settings.nginx_access_log, nginx_error=settings.nginx_error_log,
-        containers=containers, docker=settings.logs_docker and settings.services_docker,
+        containers=shown, docker=settings.logs_docker and settings.services_docker,
     )
     certs = CertWatcher(settings.site_url)
     probe = Probe(
         caddy_log_path=settings.caddy_log_path, nginx_access_log=settings.nginx_access_log,
         services_docker=settings.services_docker, pm2_monitor_set=bool(settings.pm2_monitored or settings.pm2_names),
     )
-    environment = EnvironmentReporter(lambda: detect(containers, pm2, probe), time.monotonic)
+    environment = EnvironmentReporter(lambda: detect(shown, pm2, probe), time.monotonic)
     commands = CommandApi(settings.api_url, settings.collector_token)
     poller = threading.Thread(
         target=run_poller, args=(commands, build_executor(settings, containers, pm2)), name="commands", daemon=True,

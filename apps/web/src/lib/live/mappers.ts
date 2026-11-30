@@ -82,6 +82,7 @@ export type ServiceRow = {
   health: string | null;
   uptime_seconds: number | null;
   restarts: number | null;
+  image?: string | null;
 };
 
 /** A reported container or process. Anything unexpected is shown as stopped rather than as running. */
@@ -93,6 +94,7 @@ export function mapService(row: ServiceRow): Service {
     uptimeSeconds: row.uptime_seconds ?? 0,
     restarts: row.restarts ?? 0,
     health: row.health === "healthy" || row.health === "unhealthy" || row.health === "starting" ? row.health : null,
+    image: typeof row.image === "string" && row.image ? row.image : null,
   };
 }
 

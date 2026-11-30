@@ -79,9 +79,9 @@ function seedState(): State {
       incident: null,
       allowedTargets: ["acme-web", "acme-worker"],
       services: [
-        { name: "acme-web", kind: "container", state: "running", uptimeSeconds: 3 * 86400 + 4000, restarts: 0 },
-        { name: "acme-worker", kind: "container", state: "running", uptimeSeconds: 2 * 86400, restarts: 1 },
-        { name: "redis", kind: "container", state: "running", uptimeSeconds: 9 * 86400, restarts: 0 },
+        { name: "acme-web", kind: "container", state: "running", uptimeSeconds: 3 * 86400 + 4000, restarts: 0, image: "acme/web:2.4.1" },
+        { name: "acme-worker", kind: "container", state: "running", uptimeSeconds: 2 * 86400, restarts: 1, image: "acme/worker:2.4.1" },
+        { name: "redis", kind: "container", state: "running", uptimeSeconds: 9 * 86400, restarts: 0, image: "redis:7-alpine" },
       ],
       errorLogs: [
         { at: iso(now - 12 * MINUTE), level: "error", source: "caddy", message: "dial tcp 172.18.0.4:3000: connect: connection refused" },

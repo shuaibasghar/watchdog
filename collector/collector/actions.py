@@ -91,6 +91,7 @@ class ContainerInfo:
     name: str = ""
     started_at: str | None = None  # when it last started (ISO text from Docker)
     restart_count: int = 0
+    image: str = ""  # the image name Docker was started from, such as nginx:1.27
 
 
 def parse_inspect(data: Any) -> ContainerInfo:
@@ -109,6 +110,7 @@ def parse_inspect(data: Any) -> ContainerInfo:
         name=str(item.get("Name") or "").lstrip("/"),
         started_at=state.get("StartedAt") if isinstance(state.get("StartedAt"), str) else None,
         restart_count=item.get("RestartCount") if isinstance(item.get("RestartCount"), int) else 0,
+        image=str((item.get("Config") or {}).get("Image") or ""),
     )
 
 
@@ -119,7 +121,34 @@ class ContainerRuntime(Protocol):
 
     def list_monitored(self) -> list[str]: ...  # names of containers labelled watchdog.monitor=true or watchdog.allow=true
 
+    def list_all(self) -> list[str]: ...  # names of every container, running or not
+
     def logs(self, name: str, since: datetime, tail: int) -> str: ...  # text with an RFC 3339 time in front of each line
+
+
+class ShowAll:
+    """The same Docker, but listing EVERY container instead of only the labelled ones.
+
+    Used for what is reported (names, state, error lines). It changes nothing about actions: those get the plain runtime, and a
+    restart still needs the label watchdog.allow=true on the container."""
+
+    def __init__(self, inner: "ContainerRuntime"):
+        self._inner = inner
+
+    def inspect(self, name: str) -> ContainerInfo | None:
+        return self._inner.inspect(name)
+
+    def restart(self, name: str) -> None:
+        raise ActionRefused("this view of Docker is for reporting only")
+
+    def list_monitored(self) -> list[str]:
+        return self._inner.list_all()
+
+    def list_all(self) -> list[str]:
+        return self._inner.list_all()
+
+    def logs(self, name: str, since: datetime, tail: int) -> str:
+        return self._inner.logs(name, since, tail)
 
 
 class DockerApi:
@@ -151,6 +180,13 @@ class DockerApi:
             for item in response.json():
                 for raw in (item.get("Names") or [])[:1]:
                     names.append(str(raw).lstrip("/"))
+        return list(dict.fromkeys(names))
+
+    def list_all(self) -> list[str]:
+        response = self._client.get("/containers/json", params={"all": "1"})
+        if not response.is_success:
+            raise ActionFailed(f"Docker answered HTTP {response.status_code} to the list.")
+        names = [str(raw).lstrip("/") for item in response.json() for raw in (item.get("Names") or [])[:1]]
         return list(dict.fromkeys(names))
 
     def logs(self, name: str, since: datetime, tail: int) -> str:
@@ -247,6 +283,12 @@ class DockerCli:
                 raise ActionFailed(f"docker ps failed: {_short(out)}")
             names.extend(line.strip() for line in out.splitlines() if line.strip())
         return list(dict.fromkeys(names))
+
+    def list_all(self) -> list[str]:
+        code, out = self._run(["docker", "ps", "-a", "--format", "{{.Names}}"], 20)
+        if code != 0:
+            raise ActionFailed(f"docker ps failed: {_short(out)}")
+        return list(dict.fromkeys(line.strip() for line in out.splitlines() if line.strip()))
 
     def restart(self, name: str) -> None:
         code, out = self._run(["docker", "restart", "-t", str(RESTART_GRACE_SEC), name], DOCKER_TIMEOUT_SEC)
