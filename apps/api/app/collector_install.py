@@ -15,7 +15,18 @@ from fastapi.responses import PlainTextResponse, Response
 
 router = APIRouter(prefix="/collector", tags=["collector"])
 
-COLLECTOR_DIR = Path(__file__).resolve().parents[3] / "collector"
+
+
+def _find_collector_dir() -> Path:
+    """The repo's collector folder (running from a checkout) or /collector (the production image puts it there)."""
+    here = Path(__file__).resolve()
+    for candidate in ([here.parents[3] / "collector"] if len(here.parents) > 3 else []) + [Path("/collector")]:
+        if (candidate / "install.sh").is_file():
+            return candidate
+    return here.parents[min(3, len(here.parents) - 1)] / "collector"
+
+
+COLLECTOR_DIR = _find_collector_dir()
 INSTALLER = COLLECTOR_DIR / "install.sh"
 
 

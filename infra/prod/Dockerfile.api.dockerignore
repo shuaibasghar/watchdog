@@ -1,0 +1,9 @@
+# The build context is the repo root: send only what the image needs. No secrets, no virtualenv, no web app.
+*
+!apps/api/requirements.txt
+!apps/api/app/
+!collector/install.sh
+!collector/requirements.txt
+!collector/collector/
+**/__pycache__
+**/*.pyc

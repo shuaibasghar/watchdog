@@ -1,0 +1,21 @@
+# Production image of the API. Build context is the REPO ROOT (see infra/prod/docker-compose.yml), because the API also
+# serves the collector installer and the collector code (GET /collector/install.sh and /collector/bundle.tgz).
+FROM python:3.12-slim
+
+WORKDIR /app
+COPY apps/api/requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+COPY apps/api/app ./app
+
+# app/collector_install.py looks for these at /collector. Only the code and the installer, never an .env or a deploy file.
+COPY collector/install.sh /collector/install.sh
+COPY collector/requirements.txt /collector/requirements.txt
+COPY collector/collector /collector/collector
+
+RUN useradd --no-create-home --uid 10002 api
+USER api
+
+EXPOSE 8000
+HEALTHCHECK --interval=15s --timeout=3s --start-period=10s --retries=3 \
+  CMD ["python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2).status == 200 else 1)"]
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers", "--forwarded-allow-ips", "*"]
