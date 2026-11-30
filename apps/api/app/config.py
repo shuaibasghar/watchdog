@@ -3,8 +3,10 @@ from pathlib import Path
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-# .env lives at the repo root, so it loads no matter where uvicorn is started from.
-ENV_FILE = Path(__file__).resolve().parents[3] / ".env"
+# .env lives at the repo root, so it loads no matter where uvicorn is started from. In a container the code is at /app/app, which
+# has no repo root above it: the settings come from the environment there, and a missing file is fine.
+_PARENTS = Path(__file__).resolve().parents
+ENV_FILE = (_PARENTS[3] if len(_PARENTS) > 3 else Path("/app")) / ".env"
 
 
 class Settings(BaseSettings):
