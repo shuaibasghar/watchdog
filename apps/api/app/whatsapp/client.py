@@ -116,16 +116,22 @@ class WhatsAppClient:
             return SendResult(False, error="Meta does not know this phone number id: check WHATSAPP_PHONE_NUMBER_ID (it is the id, not the phone number).")
         return SendResult(False, error=redact(str(error.get("message") or f"Meta answered {response.status_code}"))[:200])
 
-    def send_text(self, to: str, body: str) -> SendResult:
-        return self._post({"to": digits(to), "type": "text", "text": {"body": body[:MAX_TEXT], "preview_url": False}})
+    def send_text(self, to: str, body: str, reply_to: str | None = None) -> SendResult:
+        """Plain text. With `reply_to` (the id of a message the person sent) it shows as a reply to that message, quoted above."""
+        return self._post({"to": digits(to), "type": "text", "text": {"body": body[:MAX_TEXT], "preview_url": False}, **_context(reply_to)})
 
-    def send_buttons(self, to: str, body: str, buttons: list[tuple[str, str]]) -> SendResult:
+    def send_buttons(self, to: str, body: str, buttons: list[tuple[str, str]], reply_to: str | None = None) -> SendResult:
         """A message with up to three reply buttons: (id, title) each. The id comes back when the person presses one."""
         chosen = [{"type": "reply", "reply": {"id": bid[:256], "title": title[:MAX_BUTTON_TITLE]}} for bid, title in buttons[:MAX_BUTTONS]]
         return self._post({
             "to": digits(to), "type": "interactive",
-            "interactive": {"type": "button", "body": {"text": body[:MAX_BUTTON_BODY]}, "action": {"buttons": chosen}},
+            "interactive": {"type": "button", "body": {"text": body[:MAX_BUTTON_BODY]}, "action": {"buttons": chosen}}, **_context(reply_to),
         })
+
+
+def _context(reply_to: str | None) -> dict[str, Any]:
+    """Meta's way to answer a specific message: the id of that message (only ids Meta gave us, never text from a person)."""
+    return {"context": {"message_id": reply_to}} if reply_to and re.fullmatch(r"wamid\.[A-Za-z0-9+/=_.-]{4,300}", reply_to) else {}
 
 
 def is_auth_failure(http_status: int, code: Any) -> bool:

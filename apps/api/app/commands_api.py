@@ -18,6 +18,7 @@ from app import audit
 from app import commands_core as core
 from app.db.client import get_supabase
 from app.deps import CurrentSite, CurrentUser, get_current_site, get_current_user
+from app.whatsapp.notify import notify_command_result_in_background
 from app.policy.check import ActionRequest
 
 log = logging.getLogger("watchdog.commands")
@@ -96,9 +97,14 @@ def next_command(site: CurrentSite = Depends(get_current_site)) -> dict[str, Any
 @collector_router.post("/{command_id}/result")
 def report_result(command_id: UUID, body: ResultIn, site: CurrentSite = Depends(get_current_site)) -> dict[str, str]:
     try:
-        command = core.record_result(get_supabase(), site, command_id, ok=body.status == "done", output=body.output, error=body.error)
+        db = get_supabase()
+        before = core.get_command(db, site.tenant_id, command_id, site.id)
+        command = core.record_result(db, site, command_id, ok=body.status == "done", output=body.output, error=body.error)
     except core.CommandError as exc:
         _raise(exc)
+    # Told once, when the result first arrives (the collector may repeat it): the owner heard "approved, it runs next" and now hears how it went.
+    if before is not None and before.get("status") == "running":
+        notify_command_result_in_background(db, site.tenant_id, site.id, command, body.status == "done", command.get("result", {}).get("output") if isinstance(command.get("result"), dict) else None, command.get("error"))
     return {"status": command["status"]}
 
 

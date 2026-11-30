@@ -160,7 +160,7 @@ export function MetricCharts({
       ))}
       {!hasData(CHARTS[CHARTS.length - 1], points) && points.length > 0 && (
         <p className="rounded-2xl border border-dashed border-foreground/15 p-4 text-sm opacity-70 lg:col-span-2">
-          No request counts yet. They appear when the collector reads the web server&apos;s access log (set CADDY_LOG_PATH or NGINX_ACCESS_LOG).
+          No request counts yet. The collector finds the web server&apos;s access log by itself, or reads it from the web server&apos;s container when it runs in Docker. Run the install command from the dashboard again on the server so it can look; the counts appear within a minute or two.
         </p>
       )}
     </div>

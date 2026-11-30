@@ -10,6 +10,7 @@ Every reply here is plain text or buttons sent inside the 24 hour window the own
 
 import logging
 import re
+import threading
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -32,6 +33,11 @@ from app.whatsapp.client import WhatsAppClient
 log = logging.getLogger("watchdog.whatsapp")
 
 MAX_BUTTON_REQUESTS = 3
+# A slow answer is not left in silence: after this many seconds the person is told it is being worked on, and told again later with
+# what has been looked at so far.
+FIRST_PROGRESS_AFTER_S = 6.0
+SECOND_PROGRESS_AFTER_S = 18.0
+WORKING = "Checking this now, please wait a moment. / Check kar raha hoon, thora intezar karein."
 BUTTON_ID = re.compile(r"^(approve|reject):([0-9a-f]{4,32})$")
 VERIFY_WORDS = {"verify", "confirm", "verify me", "confirm me"}
 
@@ -56,17 +62,21 @@ class Inbound:
 class Say:
     """Sends to one number and keeps a copy of everything sent."""
 
-    def __init__(self, db: Any, client: WhatsAppClient, tenant_id: UUID | None, phone: str, now: datetime):
-        self.db, self.client, self.tenant_id, self.phone, self.now = db, client, tenant_id, phone, now
+    def __init__(self, db: Any, client: WhatsAppClient, tenant_id: UUID | None, phone: str, now: datetime, reply_to: str | None = None):
+        # `reply_to`: the person's message that is being answered. Every message sent here is shown as a reply to it, so when
+        # several questions are asked one after the other each answer is tied to its own question.
+        self.db, self.client, self.tenant_id, self.phone, self.now, self.reply_to = db, client, tenant_id, phone, now, reply_to
+        self._lock = threading.Lock()
 
     def text(self, body: str) -> None:
-        result = self.client.send_text(self.phone, body)
-        self._keep(result, body, "text")
+        with self._lock:
+            result = self.client.send_text(self.phone, body, reply_to=self.reply_to)
+            self._keep(result, body, "text")
 
     def request_buttons(self, requests: list[dict[str, Any]]) -> None:
         for request in requests[:MAX_BUTTON_REQUESTS]:
             body = f"{owner_commands.describe(request['action'], request['target'])} on {request['site_name']}? About {request['minutes_left']} min left."
-            result = self.client.send_buttons(self.phone, body, [(f"approve:{request['code']}", "Approve"), (f"reject:{request['code']}", "Reject")])
+            result = self.client.send_buttons(self.phone, body, [(f"approve:{request['code']}", "Approve"), (f"reject:{request['code']}", "Reject")], reply_to=self.reply_to)
             self._keep(result, body, "interactive")
 
     def _keep(self, result: Any, body: str, kind: str) -> None:
@@ -105,10 +115,33 @@ def _ask_agent(db: Any, provider: Callable[[], AgentLLM], user: CurrentUser, tex
         say.text(NO_ASSISTANT)
         return
     site_id = UUID(site["id"])
-    result = run_agent(
-        text, ToolContext(db=db, tenant_id=user.tenant_id, site_id=site_id), llm,
-        recorder=RunRecorder(db, user.tenant_id, site_id, channel="whatsapp"), site_name=site["name"], model=get_settings().openai_model, history=prior,
-    )
+    seen: list[str] = []  # what the agent has looked at so far, for the progress message
+    finished = threading.Event()
+
+    def progress(message: str) -> None:
+        if not finished.is_set():  # never after the answer itself
+            try:
+                say.text(message)
+            except Exception:  # noqa: BLE001 - a progress note must never break the answer
+                log.exception("could not send a progress message")
+
+    timers = [
+        threading.Timer(FIRST_PROGRESS_AFTER_S, progress, args=(WORKING,)),
+        threading.Timer(SECOND_PROGRESS_AFTER_S, lambda: progress("Still working on it" + (f" (so far: {', '.join(seen[-4:])})" if seen else "") + ". This one takes a little longer.")),
+    ]
+    for timer in timers:
+        timer.daemon = True
+        timer.start()
+    try:
+        result = run_agent(
+            text, ToolContext(db=db, tenant_id=user.tenant_id, site_id=site_id), llm,
+            recorder=RunRecorder(db, user.tenant_id, site_id, channel="whatsapp"), site_name=site["name"], model=get_settings().openai_model, history=prior,
+            on_step=lambda step: seen.append(step.summary[:60]) if step.type == "tool" else None, model_review=False,
+        )
+    finally:
+        finished.set()
+        for timer in timers:
+            timer.cancel()
     say.text(result.reply)
     if result.outcome == "action_proposed" and result.run_id:
         say.request_buttons(owner_commands.waiting(db, user.tenant_id, now, run_id=result.run_id))
@@ -138,7 +171,7 @@ def handle_inbound(db: Any, client: WhatsAppClient, provider: Callable[[], Agent
         shown = inbound.text or (f"[button {inbound.button_id}]" if inbound.button_id else f"[{inbound.kind} message]")
         if not store.record(db, wa_message_id=inbound.wa_message_id, tenant_id=tenant_id, phone=phone, direction="in", body=shown, message_type=inbound.kind, now=now):
             return
-        say = Say(db, client, tenant_id, phone, now)
+        say = Say(db, client, tenant_id, phone, now, reply_to=inbound.wa_message_id)
         if sender is None:
             say.text(UNKNOWN)
             return

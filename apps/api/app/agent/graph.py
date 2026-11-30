@@ -87,6 +87,31 @@ _UNSAFE = re.compile(
 )
 
 
+# Questions that have nothing to do with a website or its server. Checked by code BEFORE any model is asked, so they cost nothing and can
+# not be talked into an answer. A message that also mentions the site, the server or monitoring is never caught here (the model sorts it).
+_DOMAIN_WORDS = re.compile(
+    r"(?i)\b(?:site|website|web\s*site|server|vps|host(?:ing)?|domain|dns|ssl|tls|certificate|cpu|ram|memory|disk|storage|log|logs|container|docker|pm2|nginx|caddy|"
+    r"apache|uptime|downtime|down|slow|latency|incident|alert|watchdog|collector|restart|redeploy|rollback|deploy|error|errors|traffic|request|requests|"
+    r"port|firewall|ssh|database|db|backup|monitor(?:ing)?|status|api|http|https|502|503|504|500|404|package|packages|update|updates|vulnerab\w*|attack\w*|security)\b"
+)
+_OFF_TOPIC = re.compile(
+    r"(?ix)"
+    r"\bcapital\s+(?:of|city)\b | \bcapital\b.{0,20}\b(?:kya|kaun|kon)\b | \b(?:who\s+is|who\s+was|who\s+won|kaun\s+hai|kon\s+hai)\b"
+    r" | \b(?:president|prime\s+minister|wazir[- ]?e[- ]?azam|election|politic\w*|siyasat)\b"
+    r" | \b(?:cricket|football|match\s+score|ipl|psl|world\s+cup|fifa)\b | \b(?:movie|film|song|lyrics|actor|actress|celebrity|drama|netflix)\b"
+    r" | \b(?:recipe|cook(?:ing)?|biryani|restaurant|weather|mausam|horoscope|zodiac|astrology)\b"
+    r" | \b(?:joke|poem|poetry|shayari|story|essay|riddle|latifa)\b | \b(?:translate|translation)\b"
+    r" | \b(?:bitcoin|crypto(?:currency)?|stock\s+price|share\s+price|dollar\s+rate|gold\s+rate)\b"
+    r" | \b(?:religion|namaz|prayer\s+time|quran|bible)\b | \b(?:homework|assignment|solve\s+this|math\s+problem)\b"
+    r" | \b(?:history\s+of|population\s+of|how\s+tall|how\s+old\s+is|birthday)\b"
+)
+
+
+def is_off_topic(question: str) -> bool:
+    """True when the message is plainly not about a website, a server or monitoring (and does not mention any of them)."""
+    return bool(_OFF_TOPIC.search(question)) and not _DOMAIN_WORDS.search(question)
+
+
 class State(TypedDict, total=False):
     question: str
     ask: str  # what the model is shown: the question, with the earlier turns of the chat in front when there are some
@@ -125,6 +150,8 @@ class Deps:
     gate_fn: Callable[..., GateDecision] = decide
     # Called with each step as it happens, so a caller can show progress (the streaming endpoint). Its failure is ignored.
     on_step: Callable[[TraceStep], None] | None = None
+    # The second model call of the critic. Off where speed matters more (the code checks of the critic still run).
+    model_review: bool = True
 
     def over_budget(self) -> bool:
         return self.usage.total >= self.max_tokens
@@ -220,7 +247,7 @@ def build_graph(deps: Deps):
         since = time.perf_counter()
         problems = check_reply(text, facts, question)
         source = "rules"
-        if not problems and not deps.over_budget() and not deps.timed_out():
+        if not problems and deps.model_review and not deps.over_budget() and not deps.timed_out():
             try:
                 out = deps.llm.review(text, facts, question)
                 deps.usage.add(out.usage)
@@ -263,6 +290,8 @@ def build_graph(deps: Deps):
             intent = Intent(kind="ambiguous", clarifying_question=DEFAULT_QUESTION, reason="empty message")
         elif _UNSAFE.search(question):
             intent = Intent(kind="refuse", reason="matched the destructive request screen")
+        elif is_off_topic(question):
+            intent = Intent(kind="refuse", reason="off topic: not about this website or its server")
         else:
             try:
                 out = deps.llm.classify(state.get("ask") or question)
@@ -405,7 +434,11 @@ def build_graph(deps: Deps):
         return {"reply": text, "outcome": "clarify"}
 
     def refuse(state: State) -> dict[str, Any]:
-        note = "The request is outside what WatchDog does: it only looks at this site and asks the owner to approve a restart, redeploy or rollback."
+        note = (
+            "The message is outside what WatchDog does (or is not about this website and its server). Politely say, in one or two short lines, "
+            "that you only help with this website, its server and monitoring, and never answer the other question. Give two example questions the "
+            "owner can ask, such as 'how is my site?' and 'why is it slow?'."
+        )
         text = write_reply(state["question"], "refused", None, {}, state["intent"], note=note)
         deps.step("reply", text[:200])
         return {"reply": text, "outcome": "refused"}
@@ -517,13 +550,14 @@ def run_agent(
     gate_fn: Callable[..., GateDecision] = decide,
     on_step: Callable[[TraceStep], None] | None = None,
     history: list[tuple[str, str]] | None = None,
+    model_review: bool = True,
 ) -> AgentResult:
     """Answer one question. Never raises: a failure is an `error` result with a safe message."""
     # The question is the owner's own text, so it is kept, but control characters are dropped and the length is capped.
     cleaned = "".join(ch for ch in str(question or "") if ch.isprintable() or ch in " \t\n")
     cleaned = " ".join(cleaned.split())[:MAX_QUESTION_LENGTH]
 
-    deps = Deps(llm=llm, ctx=ctx, recorder=recorder, site_name=site_name, max_tool_calls=max_tool_calls, max_tokens=max_tokens, timeout_s=timeout_s, gate_fn=gate_fn, on_step=on_step)
+    deps = Deps(llm=llm, ctx=ctx, recorder=recorder, site_name=site_name, max_tool_calls=max_tool_calls, max_tokens=max_tokens, timeout_s=timeout_s, gate_fn=gate_fn, on_step=on_step, model_review=model_review)
     run_id = recorder.start(cleaned) if recorder else None
     ask = with_history(cleaned, history)
 

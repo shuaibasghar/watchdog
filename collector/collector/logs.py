@@ -36,6 +36,7 @@ MAX_4XX_PER_CYCLE = 10
 MAX_BYTES_PER_READ = 256 * 1024  # a flood is cut here: the newest part of it is read
 MAX_RAW_LINE = 4000  # a longer line is cut before parsing
 CONTAINER_TAIL = 200  # lines asked of Docker per container per cycle
+WEB_CONTAINER_TAIL = 2000  # a web server container writes a line per request, so it is read more deeply to count them
 MAX_MESSAGE = 300
 MAX_PATH = 200
 MAX_COUNTED_PATHS = 500  # distinct paths remembered per cycle; a scan with random paths cannot grow memory
@@ -296,6 +297,7 @@ class LogReader:
         self._since: datetime | None = None
         self._recent: deque[tuple] = deque(maxlen=1000)  # container lines already sent, for the one second of overlap
         self._warned: set[str] = set()
+        self._web: dict[str, str | None] = {}  # container name -> "nginx", "caddy" or None, found once from its image or its name
         self._last_read: datetime | None = None
         self.traffic: dict | None = None  # of the last read(): requests, seconds, top_path, top_path_requests
 
@@ -347,38 +349,78 @@ class LogReader:
         top_path, top_requests = (named[0][1], named[0][0]) if named else (None, 0)
         return {"requests": total, "seconds": seconds, "top_path": top_path, "top_path_requests": top_requests}
 
-    def _from_containers(self, now: datetime) -> list[LogLine]:
+    def _web_kind(self, name: str) -> str | None:
+        """"nginx" or "caddy" for a container that runs that web server (by its image, else by its name), else None. Looked at once."""
+        if name not in self._web:
+            kind = None
+            try:
+                info = self._containers.inspect(name) if self._containers is not None else None
+                image = (getattr(info, "image", "") or "").lower()
+            except Exception:  # noqa: BLE001 - not knowing the image only means the name is used
+                image = ""
+            for word in ("nginx", "caddy"):
+                if word in image or word in name.lower():
+                    kind = word
+                    break
+            self._web[name] = kind
+        return self._web[name]
+
+    def _from_containers(self, now: datetime, count_traffic: bool = False) -> tuple[list[LogLine], Counter | None]:
+        """The error lines of the containers and, when `count_traffic` (no access log FILE was found), how often each path was requested,
+        counted from the output of a web server container (its access log goes to its output, not to a file)."""
         if self._containers is None:
-            return []
+            return [], None
         # The first cycle starts from now: the history from before the collector started is not sent.
         since = self._since or now
         found: list[LogLine] = []
+        counted: Counter | None = None
         try:
             names = self._containers.list_monitored()
         except Exception as exc:  # Docker not reachable: the services report says so as well
             self._warn_once("docker-list", f"cannot list the containers for their logs: {type(exc).__name__}")
-            return []
+            return [], None
         for name in names:
+            web = self._web_kind(name)
             try:
-                text = self._containers.logs(name, since, CONTAINER_TAIL)
+                text = self._containers.logs(name, since, WEB_CONTAINER_TAIL if web else CONTAINER_TAIL)
             except (ActionFailed, OSError, AttributeError) as exc:
                 self._warn_once(f"docker-{name}", f"cannot read the logs of {name}: {type(exc).__name__}")
                 continue
+            # Only the first web server counts the visits (Nginx behind Caddy would count each visit twice).
+            count_here = bool(web) and count_traffic and counted is None
+            paths: Counter = Counter()
             for raw in text.splitlines():
-                if (line := parse_container_line(raw[:MAX_RAW_LINE], name)) is None:
+                raw = raw[:MAX_RAW_LINE]
+                line = None
+                if web:
+                    bare = _STAMP.sub(lambda m: m["rest"], raw, count=1)
+                    if count_here and (path := request_path(bare, web)) is not None:
+                        if path in paths or len(paths) < MAX_COUNTED_PATHS:
+                            paths[path] += 1
+                        else:
+                            paths[""] += 1
+                    line = (parse_caddy(bare) if web == "caddy" else parse_nginx_access(bare)) or parse_nginx_error(bare)
+                    if line is not None:
+                        line = LogLine(**{**asdict(line), "container_name": name})
+                if line is None:
+                    line = parse_container_line(raw, name)
+                if line is None:
                     continue
                 key = (name, line.occurred_at, line.message)
                 if key not in self._recent:
                     self._recent.append(key)
                     found.append(line)
-        return found
+            if count_here:
+                counted = paths
+        return found, counted
 
     def read(self) -> list[dict]:
         """The lines of this cycle, ready for the payload (an empty list when there is nothing)."""
         now = self._clock()
         file_lines, counted = self._files()
-        self.traffic = self._traffic(counted, now)
-        lines = file_lines + self._from_containers(now)
+        container_lines, container_counted = self._from_containers(now, count_traffic=counted is None)
+        self.traffic = self._traffic(counted if counted is not None else container_counted, now)
+        lines = file_lines + container_lines
         # One second of overlap, because Docker's `since` counts whole seconds; `_recent` drops the repeats.
         self._since = now - timedelta(seconds=1)
         return [asdict(l) for l in select(lines)]

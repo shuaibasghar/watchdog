@@ -61,6 +61,9 @@ class Settings(BaseSettings):
     # ---- reading error lines (only failures are sent, cleaned of secrets first; see collector/logs.py)
     # Caddy's JSON access log (add `log { output file /var/log/caddy/access.log; format json }` to the site block).
     caddy_log_path: str = ""
+    # When no path is given above, look for the access log in the usual places (see discover.py). A web server in a Docker container needs
+    # no path: its log is read from the container.
+    auto_find_logs: bool = True
     # Nginx: the access log in the default "combined" format, and the error log.
     nginx_access_log: str = ""
     nginx_error_log: str = ""

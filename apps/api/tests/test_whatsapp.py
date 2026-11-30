@@ -37,16 +37,19 @@ class FakeClient:
 
     def __init__(self, closed=False):
         self.sent, self.closed, self.n = [], closed, 0
+        self.quoted = []  # the message each send was a reply to
 
     def _result(self):
         self.n += 1
         return SendResult(False, error="window closed", window_closed=True) if self.closed else SendResult(True, wa_message_id=f"wamid.out{self.n}")
 
-    def send_text(self, to, body):
+    def send_text(self, to, body, reply_to=None):
+        self.quoted.append(reply_to)
         self.sent.append(("text", to, body))
         return self._result()
 
-    def send_buttons(self, to, body, buttons):
+    def send_buttons(self, to, body, buttons, reply_to=None):
+        self.quoted.append(reply_to)
         self.sent.append(("buttons", to, body, buttons))
         return self._result()
 

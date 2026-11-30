@@ -13,6 +13,7 @@ from collector.cert_check import CertWatcher
 from collector.commands import CommandApi, run_poller
 from collector.config import Settings, get_settings
 from collector.detect import EnvironmentReporter, Probe, detect
+from collector.discover import find_access_logs
 from collector.logs import LogReader
 from collector.metrics import collect_system_metrics, prime
 from collector.sender import Sender, build_payload
@@ -110,13 +111,20 @@ def run() -> int:
     # What is REPORTED may be every container; what an action may touch is still decided by the label (the plain `containers`).
     shown = ShowAll(containers) if settings.services_docker_all else containers
     reader = ServiceReader(shown, pm2, settings.pm2_monitored, docker=settings.services_docker)
+    caddy_log, nginx_access, nginx_error = settings.caddy_log_path, settings.nginx_access_log, settings.nginx_error_log
+    if settings.auto_find_logs and not (caddy_log and nginx_access):
+        # Nobody said where the web server's log is: look in the usual places. What was set by hand always wins.
+        found = find_access_logs()
+        caddy_log, nginx_access, nginx_error = caddy_log or found["caddy"], nginx_access or found["nginx_access"], nginx_error or found["nginx_error"]
+        if any(found.values()):
+            log.info("found web server logs by itself: %s", ", ".join(f"{k}={v}" for k, v in found.items() if v))
     logs = LogReader(
-        caddy=settings.caddy_log_path, nginx_access=settings.nginx_access_log, nginx_error=settings.nginx_error_log,
+        caddy=caddy_log, nginx_access=nginx_access, nginx_error=nginx_error,
         containers=shown, docker=settings.logs_docker and settings.services_docker,
     )
     certs = CertWatcher(settings.site_url)
     probe = Probe(
-        caddy_log_path=settings.caddy_log_path, nginx_access_log=settings.nginx_access_log,
+        caddy_log_path=caddy_log, nginx_access_log=nginx_access,
         services_docker=settings.services_docker, pm2_monitor_set=bool(settings.pm2_monitored or settings.pm2_names),
     )
     environment = EnvironmentReporter(lambda: detect(shown, pm2, probe), time.monotonic)

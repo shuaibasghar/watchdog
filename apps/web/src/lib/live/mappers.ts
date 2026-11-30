@@ -559,10 +559,35 @@ export function uptimePercent(rows: SeriesRow[]): number | null {
 // ---- incidents
 
 /** "limit_percent: 90, values_percent: 95, 96, 97" from the numbers the rule engine saved. */
+function describeSeconds(seconds: number): string {
+  if (seconds < 90) return `${Math.round(seconds)} s`;
+  const minutes = Math.round(seconds / 60);
+  return minutes < 90 ? `${minutes} min` : `${Math.round(minutes / 60)} h`;
+}
+
+/** One value of the saved evidence as words. A list of things (such as the containers that are down) never shows as "[object Object]". */
+function describeValue(value: unknown): string {
+  if (Array.isArray(value)) return value.map(describeValue).join(", ");
+  if (isRecord(value)) {
+    // A container or process: "staging-redis-1 (stopped for 12 min, 2 restarts)".
+    if (typeof value.name === "string") {
+      const facts = [
+        typeof value.state === "string" ? `${value.state}${typeof value.for_seconds === "number" ? ` for ${describeSeconds(value.for_seconds)}` : ""}` : null,
+        typeof value.restarts === "number" ? `${value.restarts} restart${value.restarts === 1 ? "" : "s"}` : null,
+      ].filter((fact): fact is string => fact !== null);
+      return facts.length > 0 ? `${value.name} (${facts.join(", ")})` : value.name;
+    }
+    return Object.entries(value)
+      .map(([key, inner]) => `${key.replace(/_/g, " ")} ${typeof inner === "object" && inner !== null ? JSON.stringify(inner).slice(0, 60) : String(inner)}`)
+      .join(" ");
+  }
+  return String(value);
+}
+
 export function describeEvidence(evidence: unknown): string {
   if (!isRecord(evidence) || Object.keys(evidence).length === 0) return "No details were saved.";
   return Object.entries(evidence)
-    .map(([key, value]) => `${key.replace(/_/g, " ")}: ${Array.isArray(value) ? value.join(", ") : String(value)}`)
+    .map(([key, value]) => `${key.replace(/_/g, " ")}: ${describeValue(value)}`)
     .join("; ")
     .slice(0, 400);
 }

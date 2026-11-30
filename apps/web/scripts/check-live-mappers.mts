@@ -184,6 +184,12 @@ check("evidence: readable text", () =>
 check("evidence: missing or odd values", () => {
   for (const odd of [null, undefined, {}, "x", []]) assert.equal(describeEvidence(odd), "No details were saved.");
 });
+check("evidence: containers that are down are named, never shown as [object Object]", () => {
+  const text = describeEvidence({ services: [{ name: "staging-redis-1", kind: "container", state: "stopped", for_seconds: 720, restarts: 2 }, { name: "staging-nginx-1", state: "restarting" }] });
+  assert.equal(text, "services: staging-redis-1 (stopped for 12 min, 2 restarts), staging-nginx-1 (restarting)");
+  assert.ok(!text.includes("[object Object]"));
+  assert.ok(!describeEvidence({ nested: { a: { b: 1 } }, list: [{ x: 1 }] }).includes("[object Object]"));
+});
 check("evidence: very long text is cut", () => assert.ok(describeEvidence({ values: Array(500).fill(12345) }).length <= 400));
 check("incident: in-progress statuses are all 'open'", () => {
   for (const s of ["open", "diagnosing", "awaiting_approval"]) assert.equal(mapIncident(incident("site_down", { status: s }), "Shop").status, "open");
