@@ -164,3 +164,5 @@ Last updated: 5 Nov 2026.
 - Dashboard add-site step 3 now shows the ready-made command (with the token) and keeps the manual `.env` under "Install by hand".
 - Tested: `sh -n` syntax, two API tests, web tsc and eslint. NOT tested: the script on a real Linux server with systemd, and the command from the dashboard.
 - Needs `NEXT_PUBLIC_API_URL` to be the public HTTPS address of the API (a `localhost` address cannot be reached from the server).
+
+- The installer now installs what is missing itself on Debian/Ubuntu (curl, tar, python3, python3-venv via apt) instead of stopping with a message. NOT tested on a real server. The API image must be rebuilt for the served installer to change.

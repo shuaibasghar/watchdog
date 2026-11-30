@@ -51,11 +51,25 @@ else
   case "$SITE" in http://*|https://*) ;; *) die "WD_SITE_URL must start with https://" ;; esac
 fi
 
-command -v python3 >/dev/null 2>&1 || die "python3 is not installed. On Ubuntu/Debian: apt install -y python3 python3-venv"
+# Missing pieces are installed by the script itself on Debian and Ubuntu (apt); elsewhere it says what to install.
+APT_DONE=0
+need_pkg() {  # need_pkg <apt package> <what is missing>
+  if command -v apt-get >/dev/null 2>&1; then
+    if [ "$APT_DONE" = "0" ]; then say "Installing what is missing ($2) ..."; apt-get update -qq >/dev/null 2>&1 || true; APT_DONE=1; fi
+    DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "$1" >/dev/null 2>&1 || die "could not install $1 with apt. Try: apt install -y $1"
+  else
+    die "$2 is missing. Please install the package $1 and run this command again."
+  fi
+}
+
+command -v curl >/dev/null 2>&1 || need_pkg curl curl
+command -v tar >/dev/null 2>&1 || need_pkg tar tar
+command -v python3 >/dev/null 2>&1 || need_pkg python3 python3
 python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 9) else 1)' || die "python3 is older than 3.9."
-python3 -c 'import venv, ensurepip' 2>/dev/null || die "python3-venv is missing. On Ubuntu/Debian: apt install -y python3-venv"
-command -v curl >/dev/null 2>&1 || die "curl is not installed."
-command -v tar >/dev/null 2>&1 || die "tar is not installed."
+python3 -c 'import venv, ensurepip' 2>/dev/null || need_pkg python3-venv "python3-venv"
+# On some systems the version-specific package is the one that carries ensurepip.
+python3 -c 'import venv, ensurepip' 2>/dev/null || need_pkg "python$(python3 -c 'import sys; print("%d.%d" % sys.version_info[:2])')-venv" "python venv"
+python3 -c 'import venv, ensurepip' 2>/dev/null || die "python venv is still missing."
 
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
