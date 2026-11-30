@@ -240,3 +240,10 @@ Last updated: 5 Nov 2026.
 - **Updates:** a message about updates, patches or packages (English or Roman Urdu) is decided by code as a question about the server and goes to the security tool; the answer names what is waiting, says WatchDog cannot install them and tells the owner to run `sudo apt update && sudo apt upgrade`. No model call is spent sorting it. The critic (code) now flags any offer to install updates or run a command.
 - `action_text.py` is separate from `owner_commands.py` so the agent modules still never import the approval code (a test checks this).
 - Prompts are version 5. Tests: API 1900+ passed (new `test_owner_clarity.py`). NOT tried with a real model or phone.
+
+## The collector finds Caddy (and Nginx) wherever it runs
+
+- **Why the dashboard said "no web server log" for a Caddy site:** detection only looked for log FILES. Now it also finds a web server running in a Docker container (by image or name: `caddy`, `nginx`) and one installed on the server (`/etc/caddy/Caddyfile`, `/etc/nginx/nginx.conf`), and says what to do: a container's log is read from the container; an installed Caddy with no access log is told to add `log { output file /var/log/caddy/access.log }`. Two kinds of web server at once are reported as "a web server, but not which one" (no false warning).
+- **Caddy as a system service that logs to the journal:** read with `journalctl -u caddy` (`CADDY_JOURNAL=true`, only the unit "caddy", only what is new, first read only starts the clock). The install command sets it up when it finds such a Caddy and no log file, and adds the collector's user to `systemd-journal`.
+- A log file set by hand or found at a usual place always wins; one visit is never counted twice.
+- Tests: collector 380 passed. NOT tried on a real server with Caddy.

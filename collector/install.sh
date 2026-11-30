@@ -108,6 +108,9 @@ CADDY_LOG=""; NGINX_ACCESS=""; NGINX_ERROR=""
 [ -f /var/log/caddy/access.log ] && CADDY_LOG=/var/log/caddy/access.log
 [ -f /var/log/nginx/access.log ] && NGINX_ACCESS=/var/log/nginx/access.log
 [ -f /var/log/nginx/error.log ] && NGINX_ERROR=/var/log/nginx/error.log
+# Caddy as a system service with no log file writes its access log to the journal: read it with journalctl (group systemd-journal).
+CADDY_JOURNAL=0
+if [ -z "$CADDY_LOG" ] && systemctl cat caddy >/dev/null 2>&1; then CADDY_JOURNAL=1; add_group systemd-journal; fi
 # Nginx writes its logs for the adm group.
 if [ -n "$NGINX_ACCESS" ] || [ -n "$NGINX_ERROR" ]; then add_group adm; fi
 
@@ -120,7 +123,7 @@ else
   INTERVAL="${WD_INTERVAL:-30}"
 fi
 # Lines somebody added by hand (for example ALLOW_ACTIONS) are kept; the ones this script manages are written again.
-MANAGED='API_URL|COLLECTOR_TOKEN|SITE_URL|COLLECT_INTERVAL_SEC|SERVICES_DOCKER|SERVICES_DOCKER_ALL|LOGS_DOCKER|CADDY_LOG_PATH|NGINX_ACCESS_LOG|NGINX_ERROR_LOG'
+MANAGED='API_URL|COLLECTOR_TOKEN|SITE_URL|COLLECT_INTERVAL_SEC|SERVICES_DOCKER|SERVICES_DOCKER_ALL|LOGS_DOCKER|CADDY_LOG_PATH|CADDY_JOURNAL|NGINX_ACCESS_LOG|NGINX_ERROR_LOG'
 [ -n "${WD_ACTIONS:-}" ] && MANAGED="$MANAGED|ALLOW_ACTIONS"
 EXTRA=""
 [ -f "$ENV_FILE" ] && EXTRA="$(grep -Ev "^($MANAGED)=" "$ENV_FILE" || true)"
@@ -132,6 +135,7 @@ umask 077
   printf 'COLLECT_INTERVAL_SEC=%s\n' "${INTERVAL:-30}"
   if [ "$DOCKER_ON" = "1" ]; then printf 'SERVICES_DOCKER=true\nSERVICES_DOCKER_ALL=true\nLOGS_DOCKER=true\n'; else printf 'SERVICES_DOCKER=false\nLOGS_DOCKER=false\n'; fi
   [ -n "$CADDY_LOG" ] && printf 'CADDY_LOG_PATH=%s\n' "$CADDY_LOG"
+  [ "$CADDY_JOURNAL" = "1" ] && printf 'CADDY_JOURNAL=true\n'
   [ -n "$NGINX_ACCESS" ] && printf 'NGINX_ACCESS_LOG=%s\n' "$NGINX_ACCESS"
   [ -n "$NGINX_ERROR" ] && printf 'NGINX_ERROR_LOG=%s\n' "$NGINX_ERROR"
   [ "${WD_ACTIONS:-}" = "1" ] && printf 'ALLOW_ACTIONS=true\n'

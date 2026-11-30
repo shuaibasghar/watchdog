@@ -64,6 +64,9 @@ class Settings(BaseSettings):
     # When no path is given above, look for the access log in the usual places (see discover.py). A web server in a Docker container needs
     # no path: its log is read from the container.
     auto_find_logs: bool = True
+    # Caddy runs as a system service and writes its access log to the system journal (no file): read it with journalctl. Needs the group
+    # systemd-journal for the collector's user; the install command sets this up when it finds such a Caddy.
+    caddy_journal: bool = False
     # Nginx: the access log in the default "combined" format, and the error log.
     nginx_access_log: str = ""
     nginx_error_log: str = ""

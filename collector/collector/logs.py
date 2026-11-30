@@ -35,6 +35,7 @@ MAX_LINES_PER_CYCLE = 50
 MAX_4XX_PER_CYCLE = 10
 MAX_BYTES_PER_READ = 256 * 1024  # a flood is cut here: the newest part of it is read
 MAX_RAW_LINE = 4000  # a longer line is cut before parsing
+MAX_LINES_PER_READ = 5000  # of the journal, per cycle
 CONTAINER_TAIL = 200  # lines asked of Docker per container per cycle
 WEB_CONTAINER_TAIL = 2000  # a web server container writes a line per request, so it is read more deeply to count them
 MAX_MESSAGE = 300
@@ -204,6 +205,37 @@ def request_path(raw: str, source: str) -> str | None:
 
 # ---- reading a file that grows
 
+class JournalTail:
+    """The access log of a Caddy that runs as a system service and writes to the system journal (its default, when its Caddyfile has a
+    `log` block with no file). Same shape as `FileTail`: `read()` gives the lines written since the last call. Only the unit "caddy"
+    is ever asked for, and the user running the collector needs read access to the journal (group systemd-journal)."""
+
+    TIMEOUT_SEC = 10
+
+    def __init__(self, unit: str = "caddy", run=None, clock=None):
+        self.path = f"journal:{unit}"
+        self._unit = unit
+        self._run = run or self._journalctl
+        self._clock = clock or (lambda: datetime.now(timezone.utc))
+        self._last: datetime | None = None
+
+    def _journalctl(self, args: list[str]) -> str:
+        import subprocess
+
+        done = subprocess.run(["journalctl", *args], capture_output=True, text=True, timeout=self.TIMEOUT_SEC)
+        if done.returncode != 0:
+            raise OSError("journalctl failed")
+        return done.stdout
+
+    def read(self) -> list[str]:
+        now = self._clock()
+        since, self._last = self._last, now
+        if since is None:
+            return []  # the first read only starts the clock: what was written before the collector started is not sent
+        out = self._run(["-u", self._unit, "-o", "cat", "--no-pager", "-q", "--since", f"@{int(since.timestamp())}"])
+        return [line for line in out.splitlines()[:MAX_LINES_PER_READ] if line.strip()]
+
+
 class FileTail:
     """The new complete lines of a log file since the last read. Follows rotation and truncation.
 
@@ -287,9 +319,10 @@ class LogReader:
 
     def __init__(
         self, *, caddy: str = "", nginx_access: str = "", nginx_error: str = "",
-        containers: ContainerRuntime | None = None, docker: bool = True, clock=lambda: datetime.now(timezone.utc),
+        containers: ContainerRuntime | None = None, docker: bool = True, clock=lambda: datetime.now(timezone.utc), caddy_journal: bool = False,
     ):
-        self._caddy = FileTail(caddy) if caddy else None
+        # A Caddy that logs to the system journal has no file: it is read with journalctl, only when asked for and no file is given.
+        self._caddy = FileTail(caddy) if caddy else (JournalTail("caddy") if caddy_journal else None)
         self._nginx_access = FileTail(nginx_access) if nginx_access else None
         self._nginx_error = FileTail(nginx_error) if nginx_error else None
         self._containers = containers if docker else None

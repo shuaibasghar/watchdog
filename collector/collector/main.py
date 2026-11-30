@@ -120,11 +120,11 @@ def run() -> int:
             log.info("found web server logs by itself: %s", ", ".join(f"{k}={v}" for k, v in found.items() if v))
     logs = LogReader(
         caddy=caddy_log, nginx_access=nginx_access, nginx_error=nginx_error,
-        containers=shown, docker=settings.logs_docker and settings.services_docker,
+        containers=shown, docker=settings.logs_docker and settings.services_docker, caddy_journal=settings.caddy_journal and not caddy_log,
     )
     certs = CertWatcher(settings.site_url)
     probe = Probe(
-        caddy_log_path=caddy_log, nginx_access_log=nginx_access,
+        caddy_log_path=caddy_log, caddy_journal=settings.caddy_journal, nginx_access_log=nginx_access,
         services_docker=settings.services_docker, pm2_monitor_set=bool(settings.pm2_monitored or settings.pm2_names),
     )
     environment = EnvironmentReporter(lambda: detect(shown, pm2, probe), time.monotonic)

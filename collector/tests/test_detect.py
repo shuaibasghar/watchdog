@@ -171,3 +171,49 @@ def test_a_cycle_sends_it_once_and_a_broken_reporter_never_costs_the_sample(monk
     collector_main.collect_and_send(Settings(), sender, None, None, None, r)
     assert sender.payloads[0]["environment"]["proxy"] == "caddy" and "environment" not in sender.payloads[1]
     assert sender.payloads[1]["cpu_percent"] == METRICS.cpu_percent
+
+
+# ---- a web server in a container, or installed without a log
+
+class WithImages(Containers):
+    def __init__(self, images, error=None):
+        super().__init__(list(images), error)
+        self.images = images
+
+    def inspect(self, name):
+        from collector.actions import ContainerInfo
+
+        return ContainerInfo(labels={}, running=True, restarting=False, health=None, name=name, image=self.images[name])
+
+
+def test_caddy_in_a_container_is_found_by_its_image_even_with_no_log_file():
+    d = look(WithImages({"proxy": "caddy:2-alpine", "app": "acme/app:1"}), Pm2Fake(error=ActionFailed("no pm2")))
+    assert d["proxy"] == "caddy" and d["docker"] is True
+    assert any("Caddy runs in the container proxy" in h and "log` to the site block" in h for h in d["hints"])
+
+
+def test_a_web_server_container_is_found_by_its_name_when_the_image_is_not_telling():
+    d = look(WithImages({"staging-nginx-1": "registry.local/web:7"}), Pm2Fake(error=ActionFailed("no pm2")))
+    assert d["proxy"] == "nginx"
+
+
+def test_two_kinds_of_web_server_are_said_to_be_there_but_none_is_named_as_the_one():
+    d = look(WithImages({"caddy": "caddy:2", "staging-nginx-1": "nginx:1.27"}), Pm2Fake(error=ActionFailed("no pm2")))
+    assert d["proxy"] == "unknown" and len([h for h in d["hints"] if "runs in the container" in h]) == 2
+
+
+def test_caddy_installed_on_the_server_without_an_access_log_is_found_by_its_config_and_told_how_to_turn_the_log_on():
+    d = look(None, Pm2Fake(error=ActionFailed("no pm2")), exists=files("/etc/caddy/Caddyfile"))
+    assert d["proxy"] == "caddy" and any("writes no access log" in h and "output file /var/log/caddy/access.log" in h for h in d["hints"])
+    n = look(None, Pm2Fake(error=ActionFailed("no pm2")), exists=files("/etc/nginx/nginx.conf"))
+    assert n["proxy"] == "nginx" and any("NGINX_ACCESS_LOG" in h for h in n["hints"])
+
+
+def test_a_real_log_file_still_wins_over_a_container():
+    d = look(WithImages({"proxy": "caddy:2"}), None, exists=files("/srv/n.log"), nginx_access_log="/srv/n.log")
+    assert d["proxy"] == "nginx"
+
+
+def test_nothing_that_looks_like_a_web_server_stays_none():
+    d = look(WithImages({"app": "acme/app:1", "db": "postgres:16"}), None)
+    assert d["proxy"] == "none" and d["hints"] == [h for h in d["hints"] if "runs in the container" not in h]
