@@ -12,6 +12,7 @@ from app.commands_api import sweep_loop
 from app.config import get_settings
 from app.db.client import get_supabase
 from app.domain_job import domain_loop
+from app.external_job import external_loop
 from app.ingest import router as ingest_router
 from app.onboarding import router as onboarding_router
 from app.people_api import router as people_router
@@ -27,7 +28,7 @@ from app.whatsapp.webhook import router as whatsapp_webhook_router
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     """Start the timers (silent collectors, stuck commands, domain expiry, domain ownership), and stop them on shutdown."""
-    timers = [asyncio.create_task(silence_loop()), asyncio.create_task(sweep_loop()), asyncio.create_task(domain_loop()), asyncio.create_task(ownership_loop())] if get_settings().supabase_url else []
+    timers = [asyncio.create_task(silence_loop()), asyncio.create_task(sweep_loop()), asyncio.create_task(domain_loop()), asyncio.create_task(ownership_loop()), asyncio.create_task(external_loop())] if get_settings().supabase_url else []
     yield
     for task in timers:
         task.cancel()

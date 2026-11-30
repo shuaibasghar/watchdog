@@ -30,6 +30,9 @@ class Settings(BaseSettings):
     # The one browser origin allowed to call the API (the dashboard). No trailing slash.
     web_origin: str = "http://localhost:3000"
 
+    # Seconds between the looks at every verified site from the internet (see app/external_job.py). 0 switches them off.
+    external_check_interval_sec: int = 300
+
     # DEVELOPMENT ONLY: answer a request for a phone code with the code itself, because WhatsApp sending is not built yet.
     # Never set this on a server that real people use: anyone who can call the API could then verify any number.
     dev_show_phone_codes: bool = False

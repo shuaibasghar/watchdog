@@ -191,3 +191,11 @@ Last updated: 5 Nov 2026.
 - **API / DB:** `site_services.image` (migration `0037_site_services_image.sql`, must be pushed BEFORE the new API is deployed, or the sample insert fails) and `ServiceIn.image`.
 - **Dashboard:** the Containers card says how many there are and how many run, shows each image and its log-line count; "Recent errors" became "Logs by container" (one expandable group per container, newest first). Only error and warning lines are collected, not the whole log (volume and privacy).
 - Tests: collector 353 passed, API 1725 passed, web tsc/eslint/mapper check/build pass. NOT tested: the installer on a real server, a real Docker socket, the dashboard in a browser.
+
+## Look from outside on a timer, and logs on WhatsApp
+
+- **`app/external_job.py`:** every 5 minutes (`EXTERNAL_CHECK_INTERVAL_SEC`, 0 = off) each verified site is looked at from the WatchDog server over the internet, like the "Scan all" button. Two failed looks in a row open an `unreachable_outside` incident (critical; the normal WhatsApp alert goes out when the 24 hour window is open), one good look closes it. "Slow" is not "unreachable"; a look this server was not allowed to make changes nothing. Same SSRF guard as the button: only verified host names. The failure counter is in memory (a restart of the API only delays an alert by a round).
+- **Migration `0038_incident_type_unreachable_outside.sql`** adds the incident type (push it before the new API starts, or opening the incident fails).
+- **WhatsApp / chat `logs`:** `logs`, `logs NAME`, "show logs", "logs bhejo" are handled in plain code (no model): the newest 12 error/warning lines the collectors reported, newest first, with the container, level and time, cut to fit a message. These are real lines as of the last sample (~30 s), cleaned of secrets by the collector. NOT the whole log and NOT fetched live from the server on demand: that needs a read-only "fetch logs" command through the collector (not built).
+- Not built: a message when an incident is resolved; the outside look only checks the host's front page over https then http.
+- Tests: API 1750 passed (new: `test_external_job.py`, logs cases in `test_owner_commands.py`); web tsc and eslint pass. NOT run against the real internet or WhatsApp.

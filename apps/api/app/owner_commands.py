@@ -25,12 +25,20 @@ CODE_LENGTH = 6
 MAX_LISTED = 20
 
 SIMPLE = {"help": "help", "?": "help", "menu": "help", "status": "status", "sites": "status", "pending": "pending", "approvals": "pending", "requests": "pending"}
+# "logs", "logs api", "show logs", "logs bhejo": words around the word logs that mean nothing, and an optional container name.
+LOG_FILLER = {"show", "send", "me", "give", "the", "please", "plz", "bhejo", "bhej", "do", "dikhao", "dikha", "de", "of", "from", "for", "ki", "ke", "ka", "last", "latest", "recent", "now", "abhi"}
+LOG_WORDS = {"log", "logs"}
+NAME_WORD = re.compile(r"^[a-z0-9][a-z0-9_.-]{0,39}$")
+MAX_LOG_LINES = 12
+MAX_LOG_LINE_CHARS = 220
+MAX_LOG_REPLY_CHARS = 3400
 DECISION = re.compile(r"^(approve|reject|deny)(?: ([0-9a-f]{4,32}))?$")
 
 HELP = (
     "You can type:\n"
     "- status: how your sites are\n"
     "- pending: the requests waiting for you\n"
+    "- logs (or logs NAME): the latest error and warning lines, with the container they came from\n"
     "- approve CODE or reject CODE: decide a request (the code is shown in the list)\n"
     "Or ask in your own words, for example: why is my site slow?"
 )
@@ -60,6 +68,9 @@ def parse(text: Any) -> tuple[str, str | None] | None:
     match = DECISION.match(clean)
     if match:
         return ("reject" if match.group(1) == "deny" else match.group(1)), match.group(2)
+    words = [w for w in clean.split() if w not in LOG_FILLER]
+    if words and words[0] in LOG_WORDS and len(words) <= 2 and (len(words) == 1 or NAME_WORD.match(words[1])):
+        return "logs", (words[1] if len(words) == 2 else None)
     return None
 
 
@@ -119,6 +130,38 @@ def _status_text(db: Any, tenant_id: UUID, now: datetime) -> str:
     return "Your sites:\n" + "\n".join(lines)
 
 
+def _logs_text(db: Any, tenant_id: UUID, name: str | None) -> str:
+    """The newest error and warning lines the collectors reported (already cleaned of secrets), newest first.
+
+    These are real lines from the server's logs, as of the last sample (every 30 seconds or so). Only failures are collected, not
+    the whole log, and what is shown is cut to fit a message."""
+    sites = {s["id"]: s["name"] for s in db.table("sites").select("id,name").eq("tenant_id", str(tenant_id)).execute().data}
+    if not sites:
+        return "You have no sites yet. Add one on the Sites page."
+    rows = db.table("error_logs").select("site_id,occurred_at,source,container_name,level,message").eq("tenant_id", str(tenant_id)).order("occurred_at", desc=True).limit(200).execute().data
+    where = lambda r: (r.get("container_name") or r.get("source") or "log")  # noqa: E731
+    if name:
+        rows = [r for r in rows if name in where(r).lower()]
+    if not rows:
+        if name:
+            known = sorted({where(r) for r in db.table("error_logs").select("container_name,source").eq("tenant_id", str(tenant_id)).limit(200).execute().data})
+            return f"No error or warning lines from {name}." + (f" Lines exist from: {', '.join(known[:10])}." if known else "")
+        return "No error or warning lines in the logs. Only failures are collected, so a quiet log means nothing went wrong lately."
+    several = len(sites) > 1
+    lines, used = [], 0
+    for row in rows[:MAX_LOG_LINES]:
+        stamp = parse_timestamp(row["occurred_at"]).strftime("%d %b %H:%M")
+        tag = f"{sites.get(row['site_id'], 'site')} / " if several else ""
+        message = " ".join(str(row["message"]).split())[:MAX_LOG_LINE_CHARS]
+        line = f"[{stamp} UTC] {tag}{where(row)} ({(row.get('level') or 'warning').lower()}): {message}"
+        if used + len(line) > MAX_LOG_REPLY_CHARS:
+            break
+        lines.append(line)
+        used += len(line)
+    title = f"Latest lines from {name}" if name else "Latest error and warning lines"
+    return f"{title} (newest first):\n" + "\n".join(lines) + "\nOnly errors and warnings are collected, not the whole log."
+
+
 def _decide(db: Any, user: CurrentUser, command: str, code: str | None, now: datetime, via: str = "dashboard") -> OwnerReply:
     requests = waiting(db, user.tenant_id, now)
     if code is None:
@@ -159,4 +202,6 @@ def handle(db: Any, user: CurrentUser, text: Any, now: datetime | None = None, v
     if command == "pending":
         requests = waiting(db, user.tenant_id, now)
         return OwnerReply(_pending_text(requests), requests)
+    if command == "logs":
+        return OwnerReply(_logs_text(db, user.tenant_id, code))
     return _decide(db, user, command, code, now, via)

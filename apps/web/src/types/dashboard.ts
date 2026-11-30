@@ -143,6 +143,7 @@ export type IncidentType = "site_down" | "high_cpu" | "high_memory" | "disk_pres
   | "redundant_polling"
   | "container_crash"
   | "collector_offline"
+  | "unreachable_outside"
   | "ssl_expiry"
   | "domain_expiry";
 
