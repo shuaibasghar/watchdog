@@ -1,4 +1,5 @@
 import re
+from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from postgrest.exceptions import APIError
@@ -6,6 +7,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from app.db.client import get_supabase
 from app.deps import AuthUser, get_auth_user
+from app.phone_numbers import taken_elsewhere
 
 router = APIRouter(prefix="/onboarding", tags=["onboarding"])
 
@@ -86,8 +88,12 @@ def complete_onboarding(body: OnboardingIn, user: AuthUser = Depends(get_auth_us
         tenant_id = _create_tenant(body.organization_name, user_id)
 
     if not profiles:
+        if body.phone and taken_elsewhere(db, body.phone, user_id):
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="This WhatsApp number is already used by another account.")
+        # A number the person typed is taken as confirmed: there is no code step (the dashboard never shows "not verified").
+        stamp = datetime.now(timezone.utc).isoformat() if body.phone else None
         try:
-            db.table("profiles").insert({"user_id": user_id, "full_name": body.full_name, "phone": body.phone}).execute()
+            db.table("profiles").insert({"user_id": user_id, "full_name": body.full_name, "phone": body.phone, "phone_verified_at": stamp}).execute()
         except APIError as exc:
             if exc.code == UNIQUE_VIOLATION:
                 raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="onboarding is already complete")

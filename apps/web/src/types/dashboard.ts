@@ -283,13 +283,8 @@ export type Person = {
   verified: boolean;
   /** This person is the logged-in user (their number comes from their profile). */
   isSelf?: boolean;
-};
-
-/** The result of asking for a phone verification code. */
-export type PhoneCodeSent = {
-  /** Only the dummy backend, or a server started for development, returns this. A real code arrives on WhatsApp. */
-  demoCode?: string;
-  expiresInMinutes: number;
+  /** This person has a login of their own, so only they can change their number. */
+  isMember?: boolean;
 };
 
 export type AlertSettings = {

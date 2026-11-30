@@ -8,7 +8,6 @@ import { useSession } from "@/features/auth/use-session";
 import { ChatWidget } from "@/features/dashboard/chat-view";
 import { usePendingApprovals } from "@/features/dashboard/hooks";
 import { DemoBanner } from "@/features/dashboard/demo-banner";
-import { RoleProvider, RoleSwitch, ViewerBanner } from "@/features/dashboard/role";
 import { useRealtimeSync } from "@/features/dashboard/use-realtime-sync";
 import { useOnboarding } from "@/features/onboarding/use-onboarding";
 
@@ -28,11 +27,7 @@ function isActive(pathname: string, href: string): boolean {
 
 /** The frame around every logged-in screen: a side menu on wide screens, a top menu on phones. */
 export function AppShell({ children }: { children: React.ReactNode }) {
-  return (
-    <RoleProvider>
-      <Frame>{children}</Frame>
-    </RoleProvider>
-  );
+  return <Frame>{children}</Frame>;
 }
 
 function Frame({ children }: { children: React.ReactNode }) {
@@ -80,7 +75,6 @@ function Frame({ children }: { children: React.ReactNode }) {
         </nav>
 
         <div className="mt-auto hidden space-y-3 border-t border-edge px-3 pt-4 md:block">
-          <RoleSwitch />
           <div className="text-[13px] leading-snug">
             <p className="truncate font-semibold uppercase">{profile?.fullName}</p>
             <p className="truncate text-xs text-dim">{session?.user.email}</p>
@@ -91,7 +85,6 @@ function Frame({ children }: { children: React.ReactNode }) {
 
       <main className="mx-auto min-w-0 w-full max-w-[1400px] flex-1 p-4 md:px-8 md:pt-6 md:pb-10">
         <DemoBanner />
-        <ViewerBanner />
         {children}
       </main>
       <ChatWidget />

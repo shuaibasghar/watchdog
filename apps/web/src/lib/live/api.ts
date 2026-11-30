@@ -21,7 +21,6 @@ import type {
   MetricPoint,
   MetricRange,
   Person,
-  PhoneCodeSent,
   Proxy,
   ScanResult,
   Runtime,
@@ -330,7 +329,7 @@ export async function listPeople(): Promise<Person[]> {
   return (await apiFetch<PersonRow[]>("/people")).map(mapPerson);
 }
 
-export async function addPerson(input: { name: string; phone: string; role: Person["role"] }): Promise<Person> {
+export async function addPerson(input: { name: string; phone: string }): Promise<Person> {
   return mapPerson(await apiFetch<PersonRow>("/people", { method: "POST", body: input }));
 }
 
@@ -338,18 +337,10 @@ export async function removePerson(personId: string): Promise<void> {
   await apiFetch(`/people/${personId}`, { method: "DELETE" });
 }
 
-export async function setPersonRole(personId: string, role: Person["role"]): Promise<Person> {
-  return mapPerson(await apiFetch<PersonRow>(`/people/${personId}`, { method: "PATCH", body: { role } }));
-}
-
-/** Ask for a code on WhatsApp. `demoCode` is only there when the server was started for development. */
-export async function sendPhoneCode(personId: string): Promise<PhoneCodeSent> {
-  const answer = await apiFetch<{ expires_in_minutes: number; demo_code?: string }>(`/people/${personId}/phone-code`, { method: "POST" });
-  return { expiresInMinutes: answer.expires_in_minutes, ...(typeof answer.demo_code === "string" ? { demoCode: answer.demo_code } : {}) };
-}
-
-export async function confirmPhoneCode(personId: string, code: string): Promise<Person> {
-  return mapPerson(await apiFetch<PersonRow>(`/people/${personId}/phone-confirm`, { method: "POST", body: { code } }));
+/** Change a person's name or WhatsApp number (a number that is typed in counts as confirmed). */
+export async function updatePerson(personId: string, changes: { name?: string; phone?: string }): Promise<Person> {
+  const body = { ...(changes.name !== undefined ? { name: changes.name } : {}), ...(changes.phone !== undefined ? { phone: changes.phone } : {}) };
+  return mapPerson(await apiFetch<PersonRow>(`/people/${personId}`, { method: "PATCH", body }));
 }
 
 // ---- WhatsApp

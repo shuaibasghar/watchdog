@@ -23,6 +23,7 @@ from app.config import get_settings
 from app.db.client import get_supabase
 from app.deps import CurrentUser, get_current_user
 from app.onboarding import clean_text, normalize_phone
+from app.phone_numbers import taken_elsewhere
 from app.security import hash_token
 
 log = logging.getLogger("watchdog.people")
@@ -59,7 +60,8 @@ class PersonIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     name: StrictStr = Field(max_length=160)
     phone: StrictStr = Field(max_length=40)
-    role: Literal["owner", "viewer"]
+    # Not shown or chosen any more: everyone added here gets alerts. Kept so older clients that still send it keep working.
+    role: Literal["owner", "viewer"] = "viewer"
 
     @field_validator("name")
     @classmethod
@@ -72,9 +74,22 @@ class PersonIn(BaseModel):
         return normalize_phone(value)
 
 
-class RoleIn(BaseModel):
+class PersonPatch(BaseModel):
+    """What can be changed about a person: the name and the WhatsApp number."""
+
     model_config = ConfigDict(extra="forbid")
-    role: Literal["owner", "viewer"]
+    name: StrictStr | None = Field(None, max_length=160)
+    phone: StrictStr | None = Field(None, max_length=40)
+
+    @field_validator("name")
+    @classmethod
+    def plain_name(cls, value: str | None) -> str | None:
+        return clean_text(value, "name") if value is not None else None
+
+    @field_validator("phone")
+    @classmethod
+    def e164(cls, value: str | None) -> str | None:
+        return normalize_phone(value) if value is not None else None
 
 
 class CodeIn(BaseModel):
@@ -142,7 +157,7 @@ def _verified_elsewhere(db: Any, phone: str, own_id: str) -> bool:
     contacts = db.table("people").select("id").eq("phone", phone).execute().data
     taken = [p for p in profiles if p["user_id"] != own_id and _is_verified(db, "profiles", "user_id", p["user_id"])]
     taken += [c for c in contacts if c["id"] != own_id and _is_verified(db, "people", "id", c["id"])]
-    return bool(taken)
+    return bool(taken) or taken_elsewhere(db, phone, own_id)
 
 
 def _is_verified(db: Any, table: str, key: str, value: str) -> bool:
@@ -166,7 +181,10 @@ def add_person(body: PersonIn, user: CurrentUser = Depends(get_current_user)) ->
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=f"An account can have at most {MAX_PEOPLE} people.")
     if any(p["phone"] == body.phone for p in existing):
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="This number is already added.")
-    row = db.table("people").insert({"tenant_id": str(user.tenant_id), "name": body.name, "phone": body.phone, "role": body.role}).execute().data[0]
+    if taken_elsewhere(db, body.phone):
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="This number is already used by another account.")
+    # A number that was typed in is taken as confirmed: there is no code step and nothing says "not verified".
+    row = _insert_contact(db, {"tenant_id": str(user.tenant_id), "name": body.name, "phone": body.phone, "role": body.role, "verified_at": _now().isoformat()})
     return _shape_contact(row)
 
 
@@ -180,14 +198,49 @@ def remove_person(person_id: UUID, user: CurrentUser = Depends(get_current_user)
     db.table("phone_codes").delete().eq("subject", person["id"]).execute()
 
 
+def _insert_contact(db: Any, row: dict[str, Any]) -> dict[str, Any]:
+    try:
+        return db.table("people").insert(row).execute().data[0]
+    except Exception as exc:  # noqa: BLE001 - the database lets one account hold a confirmed number
+        if getattr(exc, "code", None) == UNIQUE_VIOLATION:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="This number is already used by another account.") from exc
+        raise
+
+
 @router.patch("/{person_id}")
-def change_role(person_id: UUID, body: RoleIn, user: CurrentUser = Depends(get_current_user)) -> dict[str, Any]:
+def change_person(person_id: UUID, body: PersonPatch, user: CurrentUser = Depends(get_current_user)) -> dict[str, Any]:
+    """Change the name or the WhatsApp number. You change your own number; a colleague with a login changes theirs."""
     db = get_supabase()
     person = _find(db, user, person_id)
-    if person["is_member"]:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="A person with a login is always an owner.")
-    row = db.table("people").update({"role": body.role}).eq("id", person["id"]).eq("tenant_id", str(user.tenant_id)).execute().data[0]
-    return _shape_contact(row)
+    if body.name is None and body.phone is None:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Nothing to change.")
+    if person["is_member"] and not person["is_self"]:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Only this person can change their own number.")
+
+    changes: dict[str, Any] = {}
+    if body.name is not None:
+        changes["full_name" if person["is_member"] else "name"] = body.name
+    if body.phone is not None and body.phone != person["phone"]:
+        if any(p["phone"] == body.phone and p["id"] != person["id"] for p in list_people(db, user)):
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="This number is already added.")
+        if taken_elsewhere(db, body.phone, person["id"]):
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="This number is already used by another account.")
+        changes["phone"] = body.phone
+        changes["phone_verified_at" if person["is_member"] else "verified_at"] = _now().isoformat()
+    if changes:
+        try:
+            if person["is_member"]:
+                db.table("profiles").update(changes).eq("user_id", person["id"]).execute()
+            else:
+                db.table("people").update(changes).eq("id", person["id"]).eq("tenant_id", str(user.tenant_id)).execute()
+        except Exception as exc:  # noqa: BLE001
+            if getattr(exc, "code", None) == UNIQUE_VIOLATION:
+                raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="This number is already used by another account.") from exc
+            raise
+        if "phone" in changes:
+            # A code that was sent to the old number is no good for the new one.
+            db.table("phone_codes").delete().eq("subject", person["id"]).execute()
+    return _find(db, user, person_id)
 
 
 def _hash_code(code: str, salt: str) -> str:

@@ -599,6 +599,7 @@ export function mapPerson(row: PersonRow): Person {
     role: row.role === "owner" ? "owner" : "viewer",
     verified: row.verified === true,
     ...(row.is_self === true ? { isSelf: true } : {}),
+    ...(row.is_member === true ? { isMember: true } : {}),
   };
 }
 

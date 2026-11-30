@@ -11,24 +11,19 @@ import { useOnboarding } from "@/features/onboarding/use-onboarding";
 import type { Site } from "@/types/dashboard";
 import { describeDetected } from "@/lib/detected";
 import { usePeople, useRemoveSite, useRotateToken, useSetActions, useSetDeploys, useSites } from "./hooks";
-import { useRole } from "./role";
-import { VerifyPhone } from "./verify-phone";
-import { AlertSettingsCard, AllowlistEditor, PeopleCard } from "./settings-extra";
+import { AlertSettingsCard, AllowlistEditor, ChangeNumber, PeopleCard } from "./settings-extra";
 
 export function SettingsView() {
   const { session } = useSession();
   const { tenant, profile } = useOnboarding();
   const sites = useSites();
   const people = usePeople();
-  const { isOwner } = useRole();
   const self = people.data?.find((p) => p.isSelf);
-  const phoneVerified = Boolean(self?.verified || profile?.phoneVerified);
+  const number = self?.phone || profile?.phone || "";
 
   return (
-    // A disabled fieldset switches off every button and field inside it, which is how viewers get a read-only page.
-    <fieldset disabled={!isOwner} className="contents">
     <div className="max-w-3xl space-y-8">
-      <PageHeader title="Settings" subtitle={isOwner ? undefined : "Read only: only owners can change settings."} />
+      <PageHeader title="Settings" />
 
       <Card>
         <h2 className="mb-3 font-semibold">Your account</h2>
@@ -40,19 +35,11 @@ export function SettingsView() {
           <dt className="opacity-60">Organization</dt>
           <dd>{tenant?.name}</dd>
           <dt className="opacity-60">WhatsApp</dt>
-          <dd className="flex flex-wrap items-center gap-2">
-            {profile?.phone ?? <span className="text-dim">No number added</span>}
-            {profile?.phone && <Badge tone={phoneVerified ? "green" : "amber"}>{phoneVerified ? "Verified" : "Not verified"}</Badge>}
+          <dd className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            {number || <span className="text-dim">No number added</span>}
+            {self && <ChangeNumber personId={self.id} current={number} label={number ? "Change number" : "Add number"} />}
           </dd>
         </dl>
-        {!phoneVerified && self && profile?.phone && (
-          <div className="mt-4 space-y-2 border-t border-foreground/10 pt-4">
-            <p className="text-sm">
-              Confirm your number. Until then you cannot ask questions or approve actions on WhatsApp.
-            </p>
-            <VerifyPhone personId={self.id} label="Send me a code" />
-          </div>
-        )}
       </Card>
 
       <PeopleCard />
@@ -78,7 +65,6 @@ export function SettingsView() {
         )}
       </section>
     </div>
-    </fieldset>
   );
 }
 

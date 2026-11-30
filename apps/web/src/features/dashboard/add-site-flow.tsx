@@ -9,7 +9,6 @@ import { LoadError, Loading } from "@/components/ui/query-state";
 import { useToast } from "@/components/ui/toast";
 import type { Proxy, Runtime } from "@/types/dashboard";
 import { useAddSite, useSite, useVerifySite } from "./hooks";
-import { useRole } from "./role";
 
 const RUNTIMES: { value: Runtime; label: string; hint: string }[] = [
   { value: "docker", label: "Docker", hint: "Your site runs in containers." },
@@ -33,7 +32,6 @@ export function AddSiteFlow({ resumeSiteId }: { resumeSiteId?: string }) {
   const [siteId, setSiteId] = useState<string | null>(resumeSiteId ?? null);
   // Lives only in this component: it is never stored or fetched again once the page is left.
   const [token, setToken] = useState<string | null>(null);
-  const { isOwner } = useRole();
 
   // This page keeps its state while you are away from it. If the site it was working on has been removed since, show an empty
   // form again instead of an error for a site that no longer exists.
@@ -41,17 +39,6 @@ export function AddSiteFlow({ resumeSiteId }: { resumeSiteId?: string }) {
   const gone = siteId !== null && current.isError && /not found/i.test(current.error.message);
   const shownSite = gone ? null : siteId;
   const shownToken = gone ? null : token;
-
-  if (!isOwner) {
-    return (
-      <div className="mx-auto max-w-2xl">
-        <PageHeader title="Add a site" />
-        <Card>
-          <p className="text-sm">Only owners can add sites. Ask an owner of your organization.</p>
-        </Card>
-      </div>
-    );
-  }
 
   return (
     <div className="mx-auto max-w-2xl">

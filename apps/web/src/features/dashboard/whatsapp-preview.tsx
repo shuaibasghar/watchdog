@@ -10,7 +10,6 @@ import { describeAction } from "@/lib/format";
 import type { Command, Incident, Site } from "@/types/dashboard";
 import { useAskAgent, useCommands, useDecideCommand, useIncidents, usePeople, useSettings, useSites } from "./hooks";
 import { LiveNotice } from "./live-notice";
-import { useRole } from "./role";
 
 type Bubble = {
   id: string;
@@ -112,7 +111,6 @@ function statusText(sites: Site[]): string {
 
 export function WhatsAppPreview() {
   const toast = useToast();
-  const { isOwner } = useRole();
   const sites = useSites();
   const incidents = useIncidents();
   const commands = useCommands();
@@ -223,18 +221,12 @@ export function WhatsAppPreview() {
                   <p className="break-words whitespace-pre-wrap">{rich(bubble.text)}</p>
                   {bubble.command && (
                     <div className="mt-2 flex gap-2 border-t border-black/10 pt-2">
-                      {isOwner ? (
-                        <>
                           <button type="button" disabled={decide.isPending} onClick={() => answer(bubble.command!, "approve")} className="flex-1 rounded-md py-1 text-center text-sm font-medium text-[#027eb5] hover:bg-black/5 disabled:opacity-50">
                             Approve
                           </button>
                           <button type="button" disabled={decide.isPending} onClick={() => answer(bubble.command!, "reject")} className="flex-1 rounded-md py-1 text-center text-sm font-medium text-[#027eb5] hover:bg-black/5 disabled:opacity-50">
                             Reject
                           </button>
-                        </>
-                      ) : (
-                        <p className="text-xs opacity-60">Viewers get this alert but cannot approve.</p>
-                      )}
                     </div>
                   )}
                   <p className="mt-1 text-right text-[10px] opacity-50">{time(bubble.at)}</p>
@@ -280,14 +272,11 @@ export function WhatsAppPreview() {
                   <span>
                     {person.name} <span className="text-xs opacity-60">{person.phone || "your number"}</span>
                   </span>
-                  <span className="flex gap-1.5">
-                    <Badge tone={person.role === "owner" ? "green" : "gray"}>{person.role === "owner" ? "Alerts and approvals" : "Alerts only"}</Badge>
-                    <Badge tone={person.verified ? "green" : "amber"}>{person.verified ? "Verified" : "Not verified"}</Badge>
-                  </span>
+                  <Badge tone="green">Gets alerts</Badge>
                 </li>
               ))}
             </ul>
-            <p className="mt-3 text-xs opacity-60">Only an owner with a verified number can approve on WhatsApp.</p>
+            <p className="mt-3 text-xs opacity-60">Only people with a login can ask questions and approve on WhatsApp.</p>
           </Card>
 
           <Card>

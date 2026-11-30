@@ -42,12 +42,26 @@ def world(monkeypatch):
     monkeypatch.setattr(get_settings(), "dev_show_phone_codes", False)
     app.dependency_overrides[get_current_user] = lambda: CurrentUser(id=ME, tenant_id=TENANT)
     app.dependency_overrides[people_api.get_sender] = lambda: sender
+    global CURRENT_DB
+    CURRENT_DB = db
     yield TestClient(app), db, sender
     app.dependency_overrides.clear()
 
 
-def add(client, name="Bilal", phone="+92 300 7654321", role="viewer"):
-    return client.post("/people", json={"name": name, "phone": phone, "role": role})
+CURRENT_DB = None
+
+
+def add(client, name="Bilal", phone="+92 300 7654321", role="viewer", confirmed=False):
+    """Add a contact. A new contact is confirmed at once now; the code-flow tests below need one that is not, so by default the
+    confirmation is taken back (what an older, not yet confirmed contact looks like)."""
+    r = client.post("/people", json={"name": name, "phone": phone, "role": role})
+    if r.status_code == 201 and not confirmed:
+        for row in CURRENT_DB.rows("people"):
+            if row["id"] == r.json()["id"]:
+                row["verified_at"] = None
+        r_body = dict(r.json(), verified=False)
+        r.json = lambda body=r_body: body  # type: ignore[method-assign]
+    return r
 
 
 # ---- who is listed
@@ -68,7 +82,7 @@ def test_another_accounts_people_are_never_listed_or_reachable(world):
     db.rows("people").append({"id": str(uuid.uuid4()), "tenant_id": str(OTHER_TENANT), "name": "Theirs", "phone": "+923009999999", "role": "viewer", "verified_at": None})
     theirs = db.rows("people")[-1]["id"]
     assert client.delete(f"/people/{theirs}").status_code == 404
-    assert client.patch(f"/people/{theirs}", json={"role": "owner"}).status_code == 404
+    assert client.patch(f"/people/{theirs}", json={"phone": "+923008888888"}).status_code == 404
     assert client.post(f"/people/{theirs}/phone-code").status_code == 404
     assert client.post(f"/people/{theirs}/phone-confirm", json={"code": "123456"}).status_code == 404
     assert client.delete(f"/people/{THEIRS}").status_code == 404 and sender.sent == [] and other
@@ -81,20 +95,21 @@ def test_a_name_with_a_line_break_is_made_one_line_not_stored_as_it_is(world):
     assert add(client, name="Bil\nal\tAhmed").json()["name"] == "Bil al Ahmed"
 
 
-def test_a_contact_is_added_with_a_cleaned_number_and_is_not_verified(world):
+def test_a_contact_is_added_with_a_cleaned_number_and_is_confirmed_at_once(world):
     client, db, _ = world
-    r = add(client, name="  Bilal   Ahmed ", phone="0092 (300) 765-4321", role="owner")
+    r = client.post("/people", json={"name": "  Bilal   Ahmed ", "phone": "0092 (300) 765-4321"})
     assert r.status_code == 201
     body = r.json()
-    assert (body["name"], body["phone"], body["role"], body["verified"], body["is_member"]) == ("Bilal Ahmed", "+923007654321", "owner", False, False)
-    assert db.rows("people")[0]["tenant_id"] == str(TENANT)
+    # No code step: a number that was typed in counts as confirmed, and nobody picks a role any more.
+    assert (body["name"], body["phone"], body["verified"], body["is_member"]) == ("Bilal Ahmed", "+923007654321", True, False)
+    assert db.rows("people")[0]["tenant_id"] == str(TENANT) and db.rows("people")[0]["verified_at"]
 
 
 @pytest.mark.parametrize(
     "body",
     [
         {"name": "", "phone": PHONE, "role": "viewer"}, {"name": "x" * 200, "phone": PHONE, "role": "viewer"},        {"name": "Bilal", "phone": "03001234567", "role": "viewer"}, {"name": "Bilal", "phone": "+0123456789", "role": "viewer"}, {"name": "Bilal", "phone": "call me", "role": "viewer"},
-        {"name": "Bilal", "phone": PHONE, "role": "admin"}, {"name": "Bilal", "phone": PHONE, "role": "OWNER"}, {"name": "Bilal", "phone": PHONE},
+        {"name": "Bilal", "phone": PHONE, "role": "admin"}, {"name": "Bilal", "phone": PHONE, "role": "OWNER"},
         {"name": "Bilal", "phone": PHONE, "role": "viewer", "verified": True}, {"name": "Bilal", "phone": PHONE, "role": "viewer", "tenant_id": str(OTHER_TENANT)},
         {"name": 5, "phone": PHONE, "role": "viewer"}, {"name": "Bilal", "phone": 923001234567, "role": "viewer"},
     ],
@@ -112,9 +127,10 @@ def test_a_number_that_is_already_in_the_account_cannot_be_added_again_as_a_cont
     assert len(db.rows("people")) == 1
 
 
-def test_the_same_number_may_be_a_contact_of_another_account_until_one_of_them_verifies_it(world):
+def test_a_number_that_another_account_holds_cannot_be_added(world):
     client, db, _ = world
-    assert add(client, phone="+923003333333").status_code == 201  # it is another account's owner number
+    r = client.post("/people", json={"name": "Bilal", "phone": "+923003333333"})  # another account's owner number
+    assert r.status_code == 409 and "another account" in r.json()["detail"] and db.rows("people") == []
 
 
 def test_an_account_has_a_limit_on_how_many_people(world):
@@ -135,21 +151,53 @@ def test_a_contact_can_be_removed_and_its_pending_code_goes_with_it(world):
     assert db.rows("people") == [] and db.rows("phone_codes") == []
 
 
-def test_a_person_with_a_login_cannot_be_removed_or_demoted_here(world):
+def test_a_person_with_a_login_cannot_be_removed_here(world):
     client, _, _ = world
     for pid in (ME, COLLEAGUE):
         assert client.delete(f"/people/{pid}").status_code == 409
-        assert client.patch(f"/people/{pid}", json={"role": "viewer"}).status_code == 409
 
 
-def test_a_contacts_role_can_be_changed_both_ways_and_only_to_a_known_role(world):
+# ---- changing a number
+
+def test_a_contacts_number_and_name_can_be_changed_and_the_new_number_is_confirmed(world):
+    client, db, _ = world
+    pid = client.post("/people", json={"name": "Bilal", "phone": "+923007654321"}).json()["id"]
+    r = client.patch(f"/people/{pid}", json={"phone": "0092 301 1111111", "name": " Bilal  Ahmed "})
+    assert r.status_code == 200
+    body = r.json()
+    assert (body["name"], body["phone"], body["verified"]) == ("Bilal Ahmed", "+923011111111", True)
+    assert db.rows("people")[0]["phone"] == "+923011111111"
+
+
+def test_changing_a_number_drops_a_code_that_was_sent_to_the_old_one(world):
     client, db, _ = world
     pid = add(client).json()["id"]
-    assert client.patch(f"/people/{pid}", json={"role": "owner"}).json()["role"] == "owner"
-    assert client.patch(f"/people/{pid}", json={"role": "viewer"}).json()["role"] == "viewer"
-    assert client.patch(f"/people/{pid}", json={"role": "root"}).status_code == 422
-    assert client.patch(f"/people/{pid}", json={"role": "owner", "verified": True}).status_code == 422
-    assert db.rows("people")[0].get("verified_at") is None
+    assert client.post(f"/people/{pid}/phone-code").status_code == 200 and db.rows("phone_codes")
+    assert client.patch(f"/people/{pid}", json={"phone": "+923011111111"}).status_code == 200
+    assert db.rows("phone_codes") == []
+
+
+def test_you_can_change_your_own_number_but_not_a_colleagues(world):
+    client, db, _ = world
+    r = client.patch(f"/people/{ME}", json={"phone": "+923019999999"})
+    assert r.status_code == 200 and r.json()["phone"] == "+923019999999" and r.json()["verified"] is True
+    assert [p for p in db.rows("profiles") if p["user_id"] == str(ME)][0]["phone"] == "+923019999999"
+    assert client.patch(f"/people/{COLLEAGUE}", json={"phone": "+923018888888"}).status_code == 409
+
+
+def test_a_number_in_the_account_or_in_another_account_cannot_be_taken(world):
+    client, db, _ = world
+    pid = client.post("/people", json={"name": "Bilal", "phone": "+923007654321"}).json()["id"]
+    assert client.patch(f"/people/{pid}", json={"phone": "+923001111111"}).status_code == 409  # my own number
+    assert client.patch(f"/people/{pid}", json={"phone": "+923003333333"}).status_code == 409  # another account's owner
+    assert db.rows("people")[0]["phone"] == "+923007654321"
+
+
+def test_a_change_needs_something_to_change_and_refuses_unknown_fields_and_bad_numbers(world):
+    client, _, _ = world
+    pid = client.post("/people", json={"name": "Bilal", "phone": "+923007654321"}).json()["id"]
+    for body in ({}, {"role": "owner"}, {"phone": "call me"}, {"phone": "+923007654321", "verified": False}, {"name": ""}):
+        assert client.patch(f"/people/{pid}", json=body).status_code == 422, body
 
 
 def test_a_missing_person_and_a_bad_id_are_404_and_422(world):
@@ -276,7 +324,10 @@ def test_a_number_that_is_already_verified_gets_no_code(world):
 
 def test_a_number_verified_by_another_account_cannot_be_verified_again(world):
     client, db, sender = world
-    pid = add(client, phone="+923003333333").json()["id"]  # the other account's verified owner number
+    # Adding it is refused now; a contact that already had the number from before the rule is put in directly.
+    assert add(client, phone="+923003333333").status_code == 409
+    pid = str(uuid.uuid4())
+    db.rows("people").append({"id": pid, "tenant_id": str(TENANT), "name": "Bilal", "phone": "+923003333333", "role": "viewer", "verified_at": None, "created_at": "2026-11-01T00:00:00+00:00"})
     ask(client, pid)
     r = client.post(f"/people/{pid}/phone-confirm", json={"code": code_of(sender)})
     assert r.status_code == 409 and "another account" in r.json()["detail"]

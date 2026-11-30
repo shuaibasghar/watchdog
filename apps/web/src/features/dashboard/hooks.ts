@@ -9,7 +9,7 @@
  */
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { backend } from "@/lib/backend";
-import type { AlertSettings, ChatTurn, CommandAction, MetricRange, Person, Proxy, Runtime, TraceStep } from "@/types/dashboard";
+import type { AlertSettings, ChatTurn, CommandAction, MetricRange, Proxy, Runtime, TraceStep } from "@/types/dashboard";
 
 const dash = ["dash"] as const;
 /** How often the live screens ask again. The real API will use Supabase Realtime instead. */
@@ -177,19 +177,7 @@ export function useSaveSettings() {
 export function useAddPerson() {
   const refresh = useRefreshAll();
   return useMutation({
-    mutationFn: (input: { name: string; phone: string; role: Person["role"] }) => backend.addPerson(input),
-    onSettled: refresh,
-  });
-}
-
-export function useSendPhoneCode() {
-  return useMutation({ mutationFn: (personId: string) => backend.sendPhoneCode(personId) });
-}
-
-export function useConfirmPhoneCode() {
-  const refresh = useRefreshAll();
-  return useMutation({
-    mutationFn: (input: { personId: string; code: string }) => backend.confirmPhoneCode(input.personId, input.code),
+    mutationFn: (input: { name: string; phone: string }) => backend.addPerson(input),
     onSettled: refresh,
   });
 }
@@ -199,10 +187,10 @@ export function useRemovePerson() {
   return useMutation({ mutationFn: (id: string) => backend.removePerson(id), onSettled: refresh });
 }
 
-export function useSetPersonRole() {
+export function useUpdatePerson() {
   const refresh = useRefreshAll();
   return useMutation({
-    mutationFn: (input: { id: string; role: Person["role"] }) => backend.setPersonRole(input.id, input.role),
+    mutationFn: (input: { id: string; name?: string; phone?: string }) => backend.updatePerson(input.id, { name: input.name, phone: input.phone }),
     onSettled: refresh,
   });
 }

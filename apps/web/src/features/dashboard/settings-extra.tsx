@@ -5,37 +5,96 @@ import { Card, buttonClass, outlineButtonClass } from "@/components/ui/card";
 import { LoadError, Loading } from "@/components/ui/query-state";
 import { Badge } from "@/components/ui/status-badge";
 import { useToast } from "@/components/ui/toast";
-import type { AlertSettings, Person, SiteDetail } from "@/types/dashboard";
+import type { AlertSettings, SiteDetail } from "@/types/dashboard";
 import {
   useAddPerson,
   useRemovePerson,
   useSaveSettings,
   useSetAllowedTargets,
-  useSetPersonRole,
   useSettings,
   usePeople,
   useSite,
+  useUpdatePerson,
 } from "./hooks";
-import { VerifyPhone } from "./verify-phone";
 
 const inputClass =
   "w-full rounded-lg border border-foreground/25 bg-transparent px-3 py-2 text-sm outline-none focus:border-foreground";
 
-/** WhatsApp numbers that get alerts, and who may approve actions. */
+/** Change a WhatsApp number in place: one field, Save and Cancel. Used for your own number and for the people you added. */
+export function ChangeNumber({ personId, current, label = "Change number", onDone }: { personId: string; current: string; label?: string; onDone?: () => void }) {
+  const toast = useToast();
+  const update = useUpdatePerson();
+  const [editing, setEditing] = useState(false);
+  const [value, setValue] = useState(current);
+
+  function save(event: FormEvent) {
+    event.preventDefault();
+    if (update.isPending || !value.trim()) return;
+    update.mutate(
+      { id: personId, phone: value },
+      {
+        onSuccess: () => {
+          setEditing(false);
+          toast.success("Number saved.");
+          onDone?.();
+        },
+        onError: (error) => toast.error(error.message),
+      },
+    );
+  }
+
+  if (!editing) {
+    return (
+      <button
+        type="button"
+        onClick={() => {
+          setValue(current);
+          setEditing(true);
+        }}
+        className="text-xs underline opacity-70 hover:opacity-100"
+      >
+        {label}
+      </button>
+    );
+  }
+  return (
+    <form onSubmit={save} className="flex flex-wrap items-center gap-2">
+      <label className="sr-only" htmlFor={`number-${personId}`}>
+        WhatsApp number
+      </label>
+      <input
+        id={`number-${personId}`}
+        value={value}
+        onChange={(e) => setValue(e.target.value)}
+        placeholder="+923001234567"
+        inputMode="tel"
+        autoFocus
+        required
+        className="w-44 rounded-lg border border-foreground/25 bg-transparent px-2 py-1 text-sm outline-none focus:border-foreground"
+      />
+      <button type="submit" disabled={update.isPending} className={buttonClass}>
+        {update.isPending ? "Saving..." : "Save"}
+      </button>
+      <button type="button" disabled={update.isPending} onClick={() => setEditing(false)} className={outlineButtonClass}>
+        Cancel
+      </button>
+    </form>
+  );
+}
+
+/** WhatsApp numbers that get alerts. Everyone listed is confirmed as soon as the number is saved. */
 export function PeopleCard() {
   const toast = useToast();
   const people = usePeople();
   const add = useAddPerson();
   const remove = useRemovePerson();
-  const setRole = useSetPersonRole();
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
-  const [role, setRoleValue] = useState<Person["role"]>("viewer");
 
   function submit(event: FormEvent) {
     event.preventDefault();
     add.mutate(
-      { name, phone, role },
+      { name, phone },
       {
         onSuccess: () => {
           setName("");
@@ -51,10 +110,8 @@ export function PeopleCard() {
 
   return (
     <Card>
-      <h2 className="mb-1 font-semibold">People and roles</h2>
-      <p className="mb-4 text-xs opacity-60">
-        <strong>Owners</strong> get alerts and can approve actions. <strong>Viewers</strong> only get alerts.
-      </p>
+      <h2 className="mb-1 font-semibold">People</h2>
+      <p className="mb-4 text-xs opacity-60">Everyone here gets WhatsApp alerts. You can change a number or remove a person at any time.</p>
 
       {people.isPending && <Loading />}
       {people.isError && <LoadError onRetry={() => people.refetch()} />}
@@ -63,46 +120,33 @@ export function PeopleCard() {
           {people.data.map((person) => (
             <li key={person.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
               <div className="min-w-0">
-                <p className="font-medium">{person.name}</p>
-                <p className="flex flex-wrap items-center gap-2 text-xs opacity-60">
-                  {person.phone || "Your number from your profile"}
-                  <Badge tone={person.verified ? "green" : "amber"}>{person.verified ? "Verified" : "Not verified"}</Badge>
+                <p className="font-medium">
+                  {person.name}
+                  {person.isSelf && <span className="ml-2 text-xs font-normal text-dim">you</span>}
                 </p>
-                {!person.verified && !person.isSelf && (
-                  <div className="mt-2">
-                    <VerifyPhone personId={person.id} label="Verify" />
-                  </div>
-                )}
+                <p className="text-xs opacity-60">{person.phone || "No number added"}</p>
               </div>
-              <div className="flex items-center gap-2">
-                <label className="sr-only" htmlFor={`role-${person.id}`}>
-                  Role of {person.name}
-                </label>
-                <select
-                  id={`role-${person.id}`}
-                  value={person.role}
-                  disabled={setRole.isPending}
-                  onChange={(e) => setRole.mutate({ id: person.id, role: e.target.value as Person["role"] }, { onError: fail })}
-                  className="rounded-lg border border-foreground/25 bg-background px-2 py-1 text-sm"
-                >
-                  <option value="owner">Owner</option>
-                  <option value="viewer">Viewer</option>
-                </select>
-                <button
-                  type="button"
-                  disabled={remove.isPending}
-                  onClick={() => remove.mutate(person.id, { onError: fail })}
-                  className="text-xs underline opacity-70 hover:opacity-100"
-                >
-                  Remove
-                </button>
+              <div className="flex flex-wrap items-center gap-3">
+                {(person.isSelf || !person.isMember) && (
+                  <ChangeNumber personId={person.id} current={person.phone} label={person.phone ? "Change number" : "Add number"} />
+                )}
+                {!person.isSelf && !person.isMember && (
+                  <button
+                    type="button"
+                    disabled={remove.isPending}
+                    onClick={() => remove.mutate(person.id, { onError: fail })}
+                    className="text-xs underline opacity-70 hover:opacity-100"
+                  >
+                    Remove
+                  </button>
+                )}
               </div>
             </li>
           ))}
         </ul>
       )}
 
-      <form onSubmit={submit} className="mt-4 grid gap-2 border-t border-foreground/10 pt-4 sm:grid-cols-[1fr_1fr_auto_auto]">
+      <form onSubmit={submit} className="mt-4 grid gap-2 border-t border-foreground/10 pt-4 sm:grid-cols-[1fr_1fr_auto]">
         <label className="sr-only" htmlFor="person-name">
           Name
         </label>
@@ -111,13 +155,6 @@ export function PeopleCard() {
           WhatsApp number
         </label>
         <input id="person-phone" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+923001234567" inputMode="tel" required className={inputClass} />
-        <label className="sr-only" htmlFor="person-role">
-          Role
-        </label>
-        <select id="person-role" value={role} onChange={(e) => setRoleValue(e.target.value as Person["role"])} className="rounded-lg border border-foreground/25 bg-background px-2 py-2 text-sm">
-          <option value="viewer">Viewer</option>
-          <option value="owner">Owner</option>
-        </select>
         <button type="submit" disabled={add.isPending} className={buttonClass}>
           {add.isPending ? "Adding..." : "Add"}
         </button>

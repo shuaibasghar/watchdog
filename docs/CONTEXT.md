@@ -632,3 +632,5 @@ Open: API host (VPS / Render Free / Render Starter), Supabase local vs cloud, fi
 - WatchDog never sends a template. Plain text and buttons are allowed by WhatsApp only within 24 hours of the person's last message (the window), so a demo starts with the owner writing to the WatchDog number. Outside the window an alert is kept as "not sent" (table `wa_messages`, `is_template` is always false).
 - The webhook trusts nothing unsigned. The sender's number comes from WhatsApp, so writing VERIFY from a number confirms it; only a confirmed OWNER may ask questions or approve, a confirmed contact only receives alerts.
 - The agent has one more intent, `explain`, for general questions with no live data. The conversation history is shown to the model only; the screen for destructive requests, the saved question and the limits use the new message alone.
+
+> Update: a typed-in WhatsApp number is now taken as confirmed at once (migration 0036), and the owner/viewer choice was removed from the dashboard. See "Numbers confirmed by default" in PROGRESS.md for the trade-off (a number can be claimed first by someone else).

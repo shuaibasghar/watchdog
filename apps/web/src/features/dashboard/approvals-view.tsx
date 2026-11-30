@@ -11,7 +11,6 @@ import { useNow } from "@/lib/use-now";
 import { ALLOWED_ACTIONS } from "@/lib/allowed-actions";
 import type { Command, CommandStatus } from "@/types/dashboard";
 import { useCommands, useDecideCommand } from "./hooks";
-import { useRole } from "./role";
 
 const STATUS: Record<CommandStatus, { label: string; tone: "green" | "red" | "amber" | "gray" }> = {
   pending_approval: { label: "Waiting", tone: "amber" },
@@ -103,7 +102,6 @@ export function ApprovalsView() {
 
 export function PendingCard({ command }: { command: Command }) {
   const now = useNow(1000);
-  const { isOwner } = useRole();
   const toast = useToast();
   const decide = useDecideCommand();
   // Approving asks once more, so a mis-click cannot run an action on the server.
@@ -152,8 +150,6 @@ export function PendingCard({ command }: { command: Command }) {
       <div className="mt-4 flex flex-wrap items-center gap-2">
         {expired ? (
           <p className="text-sm opacity-70">This request expired. Nothing was run. Ask again if it is still needed.</p>
-        ) : !isOwner ? (
-          <p className="text-sm opacity-70">Only owners can approve or reject. An owner was asked.</p>
         ) : confirming ? (
           <>
             <span className="text-sm">

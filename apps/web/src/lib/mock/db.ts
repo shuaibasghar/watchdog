@@ -18,7 +18,6 @@ import type {
   MetricPoint,
   MetricRange,
   Person,
-  PhoneCodeSent,
   Proxy,
   Runtime,
   ScanResult,
@@ -390,7 +389,7 @@ function seedState(): State {
   ];
 
   const people: Person[] = [
-    { id: "p-1", name: "You", phone: "", role: "owner", verified: false, isSelf: true },
+    { id: "p-1", name: "You", phone: "+923001234567", role: "owner", verified: true, isSelf: true },
     { id: "p-2", name: "Hamza (ops)", phone: "+923331234567", role: "viewer", verified: true },
   ];
 
@@ -831,16 +830,16 @@ export async function saveSettings(next: AlertSettings): Promise<AlertSettings> 
   return structuredClone(db().settings);
 }
 
-export async function addPerson(input: { name: string; phone: string; role: Person["role"] }): Promise<Person> {
+export async function addPerson(input: { name: string; phone: string }): Promise<Person> {
   await sleep(350);
   const name = input.name.trim().replace(/\s+/g, " ");
   const phone = input.phone.replace(/[\s().-]/g, "");
   if (!name || name.length > 80) throw new Error("Enter a name of up to 80 characters.");
   if (!PHONE_RE.test(phone)) throw new Error("Enter the WhatsApp number with the country code, for example +923001234567.");
   if (db().people.some((p) => p.phone === phone)) throw new Error("This number is already added.");
-  const person: Person = { id: newId("p"), name, phone, role: input.role, verified: false };
+  const person: Person = { id: newId("p"), name, phone, role: "viewer", verified: true };
   db().people.push(person);
-  log("Owner", "Person added", `${name} can ${person.role === "owner" ? "approve actions and get alerts" : "get alerts"}.`);
+  log("Owner", "Person added", `${name} gets alerts on WhatsApp.`);
   return person;
 }
 
@@ -855,15 +854,23 @@ export async function removePerson(personId: string): Promise<void> {
   log("Owner", "Person removed", `${person.name} no longer gets alerts.`);
 }
 
-export async function setPersonRole(personId: string, role: Person["role"]): Promise<Person> {
+export async function updatePerson(personId: string, changes: { name?: string; phone?: string }): Promise<Person> {
   await sleep(300);
   const person = db().people.find((p) => p.id === personId);
   if (!person) throw new Error("Person not found");
-  if (person.role === "owner" && role !== "owner" && db().people.filter((p) => p.role === "owner").length === 1) {
-    throw new Error("There must be at least one owner.");
+  if (changes.name !== undefined) {
+    const name = changes.name.trim().replace(/\s+/g, " ");
+    if (!name || name.length > 80) throw new Error("Enter a name of up to 80 characters.");
+    person.name = name;
   }
-  person.role = role;
-  log("Owner", "Role changed", `${person.name} is now ${role === "owner" ? "an owner (can approve)" : "a viewer (alerts only)"}.`);
+  if (changes.phone !== undefined) {
+    const phone = changes.phone.replace(/[\s().-]/g, "");
+    if (!PHONE_RE.test(phone)) throw new Error("Enter the WhatsApp number with the country code, for example +923001234567.");
+    if (db().people.some((p) => p.id !== personId && p.phone === phone)) throw new Error("This number is already added.");
+    person.phone = phone;
+    person.verified = true;
+  }
+  log("Owner", "Number changed", `${person.isSelf ? "Your WhatsApp number" : person.name} was updated.`);
   return person;
 }
 
@@ -968,49 +975,6 @@ export async function askAgent(question: string, siteId?: string): Promise<ChatA
     answer: "I can check if a site is down, why it is slow, recent errors, and its CPU, memory and disk. I can only ask for restart, redeploy or rollback, and only you can approve it.",
     trace: [step(1, "decision", "No tool needed", "The question was general, so no data was read.")],
   };
-}
-
-const CODE_RESEND_MS = 30_000;
-const CODE_LIFETIME_MS = 10 * MINUTE;
-const CODE_MAX_TRIES = 5;
-const DEMO_CODE = "123456";
-
-/** Send a verification code to a person's WhatsApp number. The dummy backend returns the code so the demo works offline. */
-export async function sendPhoneCode(personId: string): Promise<PhoneCodeSent> {
-  await sleep(500);
-  const person = db().people.find((p) => p.id === personId);
-  if (!person) throw new Error("Person not found");
-  if (person.verified) throw new Error("This number is already verified.");
-  const now = Date.now();
-  const previous = db().codes[personId];
-  if (previous && now - previous.sentAt < CODE_RESEND_MS) {
-    throw new Error(`Wait ${Math.ceil((CODE_RESEND_MS - (now - previous.sentAt)) / 1000)} seconds before asking for another code.`);
-  }
-  db().codes[personId] = { code: DEMO_CODE, expiresAt: now + CODE_LIFETIME_MS, sentAt: now, attempts: 0 };
-  log("System", "Verification code sent", `A code was sent to ${person.isSelf ? "your WhatsApp number" : person.name}.`);
-  return { demoCode: DEMO_CODE, expiresInMinutes: CODE_LIFETIME_MS / MINUTE };
-}
-
-export async function confirmPhoneCode(personId: string, code: string): Promise<Person> {
-  await sleep(400);
-  const person = db().people.find((p) => p.id === personId);
-  if (!person) throw new Error("Person not found");
-  const entry = db().codes[personId];
-  if (!entry) throw new Error("Ask for a code first.");
-  if (Date.now() > entry.expiresAt) {
-    delete db().codes[personId];
-    throw new Error("That code expired. Ask for a new one.");
-  }
-  if (entry.attempts >= CODE_MAX_TRIES) throw new Error("Too many wrong tries. Ask for a new code.");
-  if (code.trim() !== entry.code) {
-    entry.attempts += 1;
-    const left = CODE_MAX_TRIES - entry.attempts;
-    throw new Error(left > 0 ? `That code is not right. ${left} ${left === 1 ? "try" : "tries"} left.` : "Too many wrong tries. Ask for a new code.");
-  }
-  person.verified = true;
-  delete db().codes[personId];
-  log("Owner", "WhatsApp number verified", `${person.isSelf ? "Your number" : person.name} can now ${person.role === "owner" ? "approve actions on WhatsApp" : "get alerts"}.`);
-  return person;
 }
 
 // ---- WhatsApp (the demo has no WhatsApp: this is a fixed picture of how the live page looks)

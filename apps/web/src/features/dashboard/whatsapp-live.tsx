@@ -18,7 +18,6 @@ function closesIn(iso: string, now: number): string {
 }
 
 function WindowBadge({ person, now }: { person: WhatsappPerson; now: number }) {
-  if (!person.verified) return <Badge tone="gray">Not confirmed</Badge>;
   if (person.windowOpen && person.windowClosesAt) return <Badge tone="green">Window open · {closesIn(person.windowClosesAt, now)}</Badge>;
   return <Badge tone="amber">Window closed</Badge>;
 }
@@ -86,7 +85,6 @@ export function WhatsAppLive() {
             )}
             .
           </li>
-          <li>If your number is not confirmed, send <strong>VERIFY</strong> from it. WhatsApp itself proves the number is yours.</li>
           <li>Now ask anything: <em>how is my site?</em>, <em>why is it slow?</em>, <em>what is CPU steal?</em>. Type <strong>pending</strong> to see requests, and press Approve or Reject.</li>
         </ol>
         <p className="mt-3 text-xs text-dim">
@@ -96,7 +94,7 @@ export function WhatsAppLive() {
           <button
             type="button"
             className={buttonClass}
-            disabled={test.isPending || !s.canSend || !me?.verified || !me.windowOpen}
+            disabled={test.isPending || !s.canSend || !me?.windowOpen}
             onClick={() => test.mutate(undefined, { onSuccess: () => toast.success("Test message sent."), onError: (error) => toast.error(error.message) })}
           >
             {test.isPending ? "Sending..." : "Send me a test message"}

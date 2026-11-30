@@ -457,8 +457,8 @@ check("answer: the requests of an answer are carried and the unknown ones droppe
 // ---- people
 check("person: roles and the verified flag are read strictly", () => {
   const row = { id: "p1", name: "Ali", phone: "+923001234567", role: "owner", verified: true, is_self: true, is_member: true };
-  assert.deepEqual(mapPerson(row), { id: "p1", name: "Ali", phone: "+923001234567", role: "owner", verified: true, isSelf: true });
-  assert.deepEqual(mapPerson({ ...row, role: "root", verified: "yes" as never, is_self: false }), { id: "p1", name: "Ali", phone: "+923001234567", role: "viewer", verified: false });
+  assert.deepEqual(mapPerson(row), { id: "p1", name: "Ali", phone: "+923001234567", role: "owner", verified: true, isSelf: true, isMember: true });
+  assert.deepEqual(mapPerson({ ...row, role: "root", verified: "yes" as never, is_self: false, is_member: false }), { id: "p1", name: "Ali", phone: "+923001234567", role: "viewer", verified: false });
 });
 
 // ---- alert settings

@@ -64,3 +64,23 @@ def test_a_code_cannot_be_sent_for_an_owner_with_no_number(client):
     assert answer.status_code == 422
     assert "no WhatsApp number" in answer.json()["detail"]
     assert db.rows("phone_codes") == []
+
+
+def test_a_given_number_is_confirmed_at_once_and_no_number_means_nothing_to_confirm(client):
+    http, db = client
+    assert http.post("/onboarding", json=body(phone="+92 300 1234567")).status_code == 201
+    assert db.rows("profiles")[0]["phone_verified_at"]
+
+
+def test_no_number_stays_unconfirmed(client):
+    http, db = client
+    assert http.post("/onboarding", json=body()).status_code == 201
+    assert db.rows("profiles")[0]["phone_verified_at"] is None
+
+
+def test_a_number_that_another_account_holds_is_refused(client):
+    http, db = client
+    db.rows("profiles").append({"user_id": str(uuid.uuid4()), "full_name": "Other", "phone": "+923001234567", "phone_verified_at": "2026-11-01T00:00:00+00:00"})
+    r = http.post("/onboarding", json=body(phone="+92 300 1234567"))
+    assert r.status_code == 409 and "another account" in r.json()["detail"]
+    assert [p for p in db.rows("profiles") if p["user_id"] == str(USER)] == []
