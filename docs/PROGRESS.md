@@ -156,3 +156,11 @@ Last updated: 5 Nov 2026.
 - API host (VPS / Render Free / Render Starter)
 - Supabase local vs cloud
 - Final deadline and team names
+
+## One-command collector install
+
+- `collector/install.sh`: run on the server as `curl -fsSL <api>/collector/install.sh | sudo WD_API_URL=... WD_TOKEN=... WD_SITE_URL=... sh`. It downloads the collector from the API, installs it in `/opt/watchdog-collector` (own venv), writes `/etc/watchdog-collector.env` (root only, mode 600) and starts a systemd service (restarts on failure, starts on boot, sandboxed, runs as the `watchdog` user). Re-running updates it and keeps the settings; `WD_UNINSTALL=1` removes it. `WD_DOCKER=1` also reports labelled Docker containers (adds the service to the docker group); `WD_INTERVAL` sets the sampling seconds.
+- `apps/api/app/collector_install.py`: public `GET /collector/install.sh` and `GET /collector/bundle.tgz` (only `*.py` and `requirements.txt`, so no `.env` can leak; no secret inside).
+- Dashboard add-site step 3 now shows the ready-made command (with the token) and keeps the manual `.env` under "Install by hand".
+- Tested: `sh -n` syntax, two API tests, web tsc and eslint. NOT tested: the script on a real Linux server with systemd, and the command from the dashboard.
+- Needs `NEXT_PUBLIC_API_URL` to be the public HTTPS address of the API (a `localhost` address cannot be reached from the server).
