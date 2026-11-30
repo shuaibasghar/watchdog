@@ -1,0 +1,8 @@
+# Send only the dashboard's source: no secrets, no installed packages, no build output.
+*
+!apps/web/
+apps/web/node_modules
+apps/web/.next
+apps/web/.env
+apps/web/.env.*
+!apps/web/.env.example

@@ -1,13 +1,22 @@
-# HTTPS for the WatchDog API. Caddy gets and renews the certificate by itself (the domain must already point at this server,
-# and ports 80 and 443 must be open).
+# One address for everything, with HTTPS from Caddy (certificate by itself; the domain must point at this server and ports
+# 80 and 443 must be open):
+#   https://DOMAIN/        the dashboard
+#   https://DOMAIN/api/    the API (the /api prefix is removed before it reaches the API)
 {
 	admin off
 }
 
-{$API_DOMAIN} {
+{$DOMAIN} {
 	encode gzip
-	# The agent streams its steps, so do not hold the answer back.
-	reverse_proxy api:8000 {
-		flush_interval -1
+
+	handle_path /api/* {
+		# The agent streams its steps, so do not hold the answer back.
+		reverse_proxy api:8000 {
+			flush_interval -1
+		}
+	}
+
+	handle {
+		reverse_proxy web:3000
 	}
 }

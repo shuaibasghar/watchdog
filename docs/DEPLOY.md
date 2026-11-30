@@ -1,17 +1,20 @@
-# Deploying WatchDog (API on one VPS, dashboard on Vercel)
+# Deploying WatchDog (API and dashboard on one VPS)
 
-1. **DNS:** an A record `api.<your domain>` pointing at the VPS address.
+One address serves both: `https://<DOMAIN>/` is the dashboard and `https://<DOMAIN>/api/` is the API (Caddy removes the `/api`
+prefix before the API sees it). The dashboard and the API are on the same origin, so there is no CORS to configure.
+
+1. **DNS:** an A record for `<DOMAIN>` (for example `watchdog.developershuaib.tech`) pointing at the VPS address.
 2. **Server (Ubuntu):** `apt update && apt install -y git ufw`, install Docker with `curl -fsSL https://get.docker.com | sh`, then
    `ufw allow 22 && ufw allow 80 && ufw allow 443 && ufw --force enable`. Reboot if the server asks for it.
 3. **Code:** `git clone <repo> watchdog && cd watchdog`.
-4. **`.env`** in the repo root (copy the values from your laptop's `.env`) plus:
-   `API_DOMAIN=api.<your domain>` and `WEB_ORIGIN=https://<the dashboard address>`.
+4. **`.env`** in the repo root: the values from your laptop's `.env` (Supabase, OpenAI, WhatsApp) plus
+   `DOMAIN=<DOMAIN>`, `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` (the same values as in `apps/web/.env`).
    Never set `DEV_SHOW_PHONE_CODES` or `FAULT_TOKEN` here. Keep it private: `chmod 600 .env`.
-5. **Start:** `docker compose --env-file .env -f infra/prod/docker-compose.yml up -d --build`.
-6. **Check:** `curl https://api.<your domain>/health` answers `{"status":"ok"}`; `docker logs watchdog-api` shows errors, if any.
-7. **Dashboard (Vercel):** import the repo, root directory `apps/web`, and set `NEXT_PUBLIC_API_URL=https://api.<your domain>`,
-   `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `NEXT_PUBLIC_DATA_SOURCE=live`. Then put the Vercel address in the
-   server's `WEB_ORIGIN` and run step 5 again.
-8. **Update later:** `git pull` then step 5 again.
+5. **Start:** `docker compose --env-file .env -f infra/prod/docker-compose.yml up -d --build` (the first build takes a few minutes).
+6. **Check:** `curl https://<DOMAIN>/api/health` answers `{"status":"ok"}` and `https://<DOMAIN>/` shows the login page.
+   `docker logs watchdog-api` (or `watchdog-web`, `watchdog-caddy`) shows errors, if any.
+7. **Update later:** `git pull` then step 5 again. A change to a `NEXT_PUBLIC_*` value needs the rebuild of step 5.
 
-Meta's WhatsApp webhook is `https://api.<your domain>/whatsapp/webhook`. The collector installer command comes from the dashboard.
+Addresses to use elsewhere:
+- Meta's WhatsApp webhook: `https://<DOMAIN>/api/whatsapp/webhook`.
+- Collector install (the dashboard prints the whole command, with the token): `WD_API_URL=https://<DOMAIN>/api`.
