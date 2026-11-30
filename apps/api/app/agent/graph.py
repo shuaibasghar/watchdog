@@ -53,6 +53,7 @@ from app.agent.schemas import (
     TraceStep,
     Usage,
 )
+from app.action_text import request_line
 from app.agent.taxonomy import CAUSES, tip_for
 from app.policy.store import load_site_context
 from app.redact import redact
@@ -105,6 +106,23 @@ _OFF_TOPIC = re.compile(
     r" | \b(?:religion|namaz|prayer\s+time|quran|bible)\b | \b(?:homework|assignment|solve\s+this|math\s+problem)\b"
     r" | \b(?:history\s+of|population\s+of|how\s+tall|how\s+old\s+is|birthday)\b"
 )
+
+
+# Talk about updates, upgrades, patches or packages: it is a question about the server's packages (the security tool answers it), and
+# sometimes a request to install them, which WatchDog cannot do. Handled here so that it is never mistaken for something to refuse.
+_UPDATE_TALK = re.compile(r"(?i)\b(?:updates?|upgrade[sd]?|upgrading|patch(?:es|ed)?|packages?|apt|outdated|purane|naye)\b")
+
+
+def is_update_talk(question: str) -> bool:
+    return bool(_UPDATE_TALK.search(question))
+
+
+def with_request_line(text: str, proposal: Any) -> str:
+    """The answer, then the request stated exactly (what, where, what it runs), whatever the model wrote about it."""
+    if proposal is None:
+        return text
+    line = request_line(proposal.action, proposal.target, proposal.command_id)
+    return _finalise(text)[: MAX_REPLY_LENGTH - len(line) - 2].rstrip() + "\n\n" + line
 
 
 def is_off_topic(question: str) -> bool:
@@ -292,6 +310,8 @@ def build_graph(deps: Deps):
             intent = Intent(kind="refuse", reason="matched the destructive request screen")
         elif is_off_topic(question):
             intent = Intent(kind="refuse", reason="off topic: not about this website or its server")
+        elif is_update_talk(question):
+            intent = Intent(kind="status", reason="about the server's updates: answered from the security tool")
         else:
             try:
                 out = deps.llm.classify(state.get("ask") or question)
@@ -411,6 +431,7 @@ def build_graph(deps: Deps):
         if proposal:
             outcome = "action_proposed"
         text = write_reply(state.get("ask") or question, outcome, decision, evidence, intent, note=note_for(proposal, refusal))
+        text = with_request_line(text, proposal)
         deps.step("reply", text[:200])
         return {"reply": text, "outcome": outcome, "decision": decision}
 
@@ -493,6 +514,7 @@ def build_graph(deps: Deps):
         proposal, refusal = update.get("proposal"), update.get("refusal")
         outcome: Outcome = "action_proposed" if proposal else "answered"
         text = write_reply(question, outcome, None, {}, intent, note=(f"Live state: {seen}. " if seen else "") + note_for(proposal, refusal))
+        text = with_request_line(text, proposal)
         deps.step("reply", text[:200])
         return {**update, "reply": text, "outcome": outcome}
 

@@ -1,0 +1,40 @@
+"""The words for an action request: what it is and exactly what it would run. Plain text only, no decisions.
+
+Kept apart from `owner_commands` on purpose: the agent may SAY what it asked for, but it must never import the code that approves
+or rejects (a test checks that the agent modules do not).
+"""
+
+CODE_LENGTH = 6
+
+_ACTIONS = {
+    "restart_container": "Restart the container {target}",
+    "restart_pm2_process": "Restart the process {target}",
+    "redeploy": "Redeploy {target}",
+    "rollback": "Roll back {target}",
+}
+
+
+def describe(action: str, target: str) -> str:
+    return _ACTIONS.get(action, f"{action} {target}").format(target=target)
+
+
+def code_of(command_id: str) -> str:
+    return command_id.replace("-", "")[:CODE_LENGTH]
+
+
+def runs(action: str, target: str) -> str:
+    """What the collector would run on the server for this action, said exactly, so the owner knows what they are approving."""
+    return {
+        "restart_container": f"it runs `docker restart {target}`: the container stops and starts again, so the site may be unreachable for a few seconds",
+        "restart_pm2_process": f"it runs `pm2 restart {target}`: the process stops and starts again, so the site may be unreachable for a few seconds",
+        "redeploy": f"it runs the redeploy command that you wrote in the collector's deploy file for {target}; it can change what the site serves and may take minutes",
+        "rollback": f"it runs the rollback command from the collector's deploy file for {target}, going back to the previous version; it may take minutes",
+    }.get(action, f"it runs {action} on {target}")
+
+
+def request_line(action: str, target: str, command_id: str) -> str:
+    """The sentence that states the request itself, added by code to an answer (never left to the model's wording)."""
+    return (
+        f"Request {code_of(command_id)} (waiting for you): {describe(action, target)}. If you approve, {runs(action, target)}. "
+        "Nothing runs unless you approve. WatchDog cannot install updates or run any other command."
+    )

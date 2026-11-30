@@ -27,6 +27,12 @@ _PROMISE = re.compile(
     r"|\bpakka\s+(?:theek|fix)\b",
     re.IGNORECASE,
 )
+# "should I install the updates", "I can run apt upgrade": WatchDog cannot, so offering it is a mistake.
+_CANNOT = re.compile(
+    r"\bshould\s+i\s+(?:run|install|apply|do|execute)\b[^.?!]{0,60}\b(?:updates?|upgrade|patch(?:es)?|apt|packages?)\b"
+    r"|\b(?:i|we)\s+(?:will|can|could|shall)\s+(?:now\s+)?(?:install|apply|run|execute)\b[^.?!]{0,60}\b(?:updates?|upgrade|patch(?:es)?|apt|packages?)\b",
+    re.IGNORECASE,
+)
 _NUMBER = re.compile(r"(?<![\w.])\d+(?:\.\d+)?(?![\w])")
 
 
@@ -35,6 +41,8 @@ def check_reply(text: str, facts: str, question: str = "") -> list[str]:
     problems: list[str] = []
     if _DONE.search(text):
         problems.append("It says that something was restarted, fixed or changed, but WatchDog only reads and asks. Nothing was done.")
+    if _CANNOT.search(text):
+        problems.append("It offers to install updates or run a command. WatchDog can only ask the owner to approve a restart, a redeploy or a rollback.")
     if _PROMISE.search(text):
         problems.append("It promises a fix. An action only MAY fix the problem.")
     known = facts + " " + question

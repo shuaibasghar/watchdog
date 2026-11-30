@@ -75,7 +75,10 @@ class Say:
 
     def request_buttons(self, requests: list[dict[str, Any]]) -> None:
         for request in requests[:MAX_BUTTON_REQUESTS]:
-            body = f"{owner_commands.describe(request['action'], request['target'])} on {request['site_name']}? About {request['minutes_left']} min left."
+            body = (
+                f"{owner_commands.describe(request['action'], request['target'])} on {request['site_name']}? If you approve, {owner_commands.runs(request['action'], request['target'])}. "
+                f"About {request['minutes_left']} min left."
+            )
             result = self.client.send_buttons(self.phone, body, [(f"approve:{request['code']}", "Approve"), (f"reject:{request['code']}", "Reject")], reply_to=self.reply_to)
             self._keep(result, body, "interactive")
 

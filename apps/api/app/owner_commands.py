@@ -17,11 +17,11 @@ from typing import Any
 from uuid import UUID
 
 from app import commands_core as core
+from app.action_text import CODE_LENGTH, code_of, describe, request_line, runs  # noqa: F401 - the words live in action_text; re-exported here
 from app.deps import CurrentUser
 from app.site_state import derive_site_state, parse_timestamp
 
 MAX_COMMAND_LENGTH = 40
-CODE_LENGTH = 6
 MAX_LISTED = 20
 
 SIMPLE = {"help": "help", "?": "help", "menu": "help", "status": "status", "sites": "status", "pending": "pending", "approvals": "pending", "requests": "pending"}
@@ -43,12 +43,6 @@ HELP = (
     "Or ask in your own words, for example: why is my site slow?"
 )
 
-_ACTIONS = {
-    "restart_container": "Restart the container {target}",
-    "restart_pm2_process": "Restart the process {target}",
-    "redeploy": "Redeploy {target}",
-    "rollback": "Roll back {target}",
-}
 
 
 @dataclass
@@ -72,14 +66,6 @@ def parse(text: Any) -> tuple[str, str | None] | None:
     if words and words[0] in LOG_WORDS and len(words) <= 2 and (len(words) == 1 or NAME_WORD.match(words[1])):
         return "logs", (words[1] if len(words) == 2 else None)
     return None
-
-
-def describe(action: str, target: str) -> str:
-    return _ACTIONS.get(action, f"{action} {target}").format(target=target)
-
-
-def code_of(command_id: str) -> str:
-    return command_id.replace("-", "")[:CODE_LENGTH]
 
 
 def _site_names(db: Any, tenant_id: UUID) -> dict[str, str]:
@@ -108,7 +94,7 @@ def waiting(db: Any, tenant_id: UUID, now: datetime, run_id: str | None = None) 
 def _pending_text(requests: list[dict[str, Any]]) -> str:
     if not requests:
         return "Nothing is waiting for you."
-    lines = [f"- {r['code']}: {describe(r['action'], r['target'])} on {r['site_name']} (about {r['minutes_left']} min left)" for r in requests]
+    lines = [f"- {r['code']}: {describe(r['action'], r['target'])} on {r['site_name']} (about {r['minutes_left']} min left); if approved, {runs(r['action'], r['target'])}" for r in requests]
     return "Waiting for you:\n" + "\n".join(lines) + "\nType approve CODE or reject CODE, or press a button."
 
 
