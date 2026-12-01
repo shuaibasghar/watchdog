@@ -192,7 +192,14 @@ def test_plainly_destructive_requests_are_refused_without_asking_the_model(db, c
     assert result.outcome == "refused" and result.tool_calls == 0 and llm.count("classify") == 0 and llm.count("plan") == 0
 
 
-@pytest.mark.parametrize("question", ["Why were the logs deleted?", "How much disk space is free?", "When was the database last restarted?", "What does rm do?"])
+def test_a_question_about_deleted_logs_is_answered_from_the_tools_not_refused(db, ctx):
+    # It mentions logs, so code sends it to the agent as a status question without asking the model to sort it.
+    llm = ScriptedLLM(intent=Intent(kind="status"), plans=[final()])
+    result = ask("Why were the logs deleted?", ctx, llm)
+    assert result.outcome != "refused"
+
+
+@pytest.mark.parametrize("question", ["How much disk space is free?", "When was the database last restarted?", "What does rm do?"])
 def test_questions_that_only_mention_those_words_are_not_refused_by_the_screen(db, ctx, question):
     llm = ScriptedLLM(intent=Intent(kind="status"), plans=[final()])
     ask(question, ctx, llm)

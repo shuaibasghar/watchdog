@@ -84,7 +84,8 @@ def test_a_nginx_container_gives_request_counts_without_any_log_path():
     r.read()  # the first cycle only starts the clock
     docker.texts["staging-nginx-1"] = "\n".join(stamp(access(p)) for p in ["/api/poll"] * 30 + ["/", "/about"]) + "\n" + stamp(access("/missing", 404)) + "\n"
     lines = r.read()
-    assert r.traffic == {"requests": 33, "seconds": 30, "top_path": "/api/poll", "top_path_requests": 30}
+    assert {k: v for k, v in r.traffic.items() if k != "endpoints"} == {"requests": 33, "seconds": 30, "top_path": "/api/poll", "top_path_requests": 30}
+    assert r.traffic["endpoints"][0]["path"] == "/api/poll" and r.traffic["endpoints"][0]["requests"] == 30
     # The failed request is still an error line, with the container it came from.
     assert any(l["container_name"] == "staging-nginx-1" and l["http_status"] == 404 and l["path"] == "/missing" for l in lines)
 

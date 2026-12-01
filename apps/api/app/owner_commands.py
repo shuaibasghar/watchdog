@@ -21,12 +21,20 @@ from app.action_text import CODE_LENGTH, code_of, describe, request_line, runs  
 from app.deps import CurrentUser
 from app.site_state import derive_site_state, parse_timestamp
 
-MAX_COMMAND_LENGTH = 40
+MAX_COMMAND_LENGTH = 60
 MAX_LISTED = 20
 
 SIMPLE = {"help": "help", "?": "help", "menu": "help", "status": "status", "sites": "status", "pending": "pending", "approvals": "pending", "requests": "pending"}
 # "logs", "logs api", "show logs", "logs bhejo": words around the word logs that mean nothing, and an optional container name.
-LOG_FILLER = {"show", "send", "me", "give", "the", "please", "plz", "bhejo", "bhej", "do", "dikhao", "dikha", "de", "of", "from", "for", "ki", "ke", "ka", "last", "latest", "recent", "now", "abhi"}
+LOG_FILLER = {
+    "show", "send", "me", "give", "the", "please", "plz", "bhejo", "bhej", "do", "dikhao", "dikha", "de", "of", "from", "for", "ki", "ke", "ka", "last", "latest", "recent", "now", "abhi",
+    # Roman Urdu / Hindi and English verbs and little words around "logs": none of them is a container name.
+    "daikho", "dekho", "dekh", "dekhna", "daikhna", "dikhana", "dikhaye", "dikhayen", "check", "karo", "kro", "kar", "karna", "kijiye", "kijye", "batao", "bata", "batana", "mujhe", "mjhe",
+    "mera", "meri", "mere", "my", "see", "view", "get", "fetch", "read", "nikalo", "lao", "chahiye", "chahye", "hain", "hai", "kya", "kia", "on", "in", "at", "to", "par", "pe", "per", "se",
+    "ja", "jakar", "jaker", "jake", "ja-kar", "andar", "ka", "wali", "wale", "server", "site", "website", "vps", "error", "errors", "warning", "warnings", "all", "sab", "saare", "sare",
+}
+# A message that asks to remove something is never the logs command, whatever else it says.
+LOG_DESTRUCTIVE = {"delete", "clear", "remove", "wipe", "erase", "rm", "truncate", "hata", "hatao", "mita", "mitao", "delet", "purge"}
 LOG_WORDS = {"log", "logs"}
 NAME_WORD = re.compile(r"^[a-z0-9][a-z0-9_.-]{0,39}$")
 MAX_LOG_LINES = 12
@@ -62,6 +70,8 @@ def parse(text: Any) -> tuple[str, str | None] | None:
     match = DECISION.match(clean)
     if match:
         return ("reject" if match.group(1) == "deny" else match.group(1)), match.group(2)
+    if LOG_DESTRUCTIVE & set(clean.split()):
+        return None
     words = [w for w in clean.split() if w not in LOG_FILLER]
     if words and words[0] in LOG_WORDS and len(words) <= 2 and (len(words) == 1 or NAME_WORD.match(words[1])):
         return "logs", (words[1] if len(words) == 2 else None)
@@ -126,12 +136,19 @@ def _logs_text(db: Any, tenant_id: UUID, name: str | None) -> str:
         return "You have no sites yet. Add one on the Sites page."
     rows = db.table("error_logs").select("site_id,occurred_at,source,container_name,level,message").eq("tenant_id", str(tenant_id)).order("occurred_at", desc=True).limit(200).execute().data
     where = lambda r: (r.get("container_name") or r.get("source") or "log")  # noqa: E731
+    note = ""
     if name:
-        rows = [r for r in rows if name in where(r).lower()]
+        named = [r for r in rows if name in where(r).lower()]
+        if named:
+            rows = named
+        elif rows:
+            # Not a container we have lines from (it may be a word that is not a name at all): show everything, and say so.
+            known = sorted({where(r) for r in rows})
+            note = f"No lines from \"{name}\", so here is everything. Lines exist from: {', '.join(known[:10])}.\n"
+            name = None
     if not rows:
         if name:
-            known = sorted({where(r) for r in db.table("error_logs").select("container_name,source").eq("tenant_id", str(tenant_id)).limit(200).execute().data})
-            return f"No error or warning lines from {name}." + (f" Lines exist from: {', '.join(known[:10])}." if known else "")
+            return f"No error or warning lines from {name}."
         return "No error or warning lines in the logs. Only failures are collected, so a quiet log means nothing went wrong lately."
     several = len(sites) > 1
     lines, used = [], 0
@@ -145,7 +162,7 @@ def _logs_text(db: Any, tenant_id: UUID, name: str | None) -> str:
         lines.append(line)
         used += len(line)
     title = f"Latest lines from {name}" if name else "Latest error and warning lines"
-    return f"{title} (newest first):\n" + "\n".join(lines) + "\nOnly errors and warnings are collected, not the whole log."
+    return f"{note}{title} (newest first):\n" + "\n".join(lines) + "\nOnly errors and warnings are collected, not the whole log."
 
 
 def _decide(db: Any, user: CurrentUser, command: str, code: str | None, now: datetime, via: str = "dashboard") -> OwnerReply:

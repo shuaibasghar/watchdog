@@ -186,10 +186,10 @@ def parse_container_line(raw: str, name: str) -> LogLine | None:
     return LogLine(occurred_at=when.isoformat(), source="docker", message=clean_line(text, MAX_MESSAGE), level=level, container_name=name)
 
 
-def request_path(raw: str, source: str) -> str | None:
-    """The path of a request line of the access log (any status), or None for a line that is not a request.
+def request_info(raw: str, source: str) -> tuple[str, str, int | None] | None:
+    """(method, path, status) of a request line of the access log (any status), or None for a line that is not a request.
 
-    Only the path is read: no query string, address, user agent or referrer. Used to count traffic, so the successful
+    Only these three are read: no query string, address, user agent or referrer. Used to count traffic, so the successful
     requests that are never sent are still counted."""
     if source == "caddy":
         try:
@@ -198,9 +198,24 @@ def request_path(raw: str, source: str) -> str | None:
             return None
         request = data.get("request") if isinstance(data, dict) else None
         uri = request.get("uri") if isinstance(request, dict) else None
-        return _path_only(uri) if isinstance(uri, str) and uri else None
+        if not (isinstance(uri, str) and uri):
+            return None
+        status = data.get("status") if isinstance(data.get("status"), int) else None
+        return str(request.get("method") or "GET")[:10].upper(), _path_only(uri), status if status and 100 <= status <= 599 else None
     m = _NGINX_ACCESS.match(raw)
-    return _path_only(m["target"]) if m else None
+    return (m["method"], _path_only(m["target"]), int(m["status"])) if m else None
+
+
+def request_path(raw: str, source: str) -> str | None:
+    """The path of a request line of the access log (any status), or None for a line that is not a request."""
+    info = request_info(raw, source)
+    return info[1] if info else None
+
+
+# Paths an owner asks about by name, kept in the per-endpoint counts even when they are rare (a sign-up is never one of the busiest paths).
+_INTERESTING = re.compile(r"(?i)sign[-_]?up|register|login|log[-_]?in|sign[-_]?in|auth|token|checkout|payment|order|contact|subscribe|webhook|admin|upload|password|reset|verify|logout|search")
+MAX_ENDPOINTS = 10  # the busiest (method, path) pairs sent per cycle
+MAX_INTERESTING = 10  # and as many more that match the words above
 
 
 # ---- reading a file that grows
@@ -332,7 +347,8 @@ class LogReader:
         self._warned: set[str] = set()
         self._web: dict[str, str | None] = {}  # container name -> "nginx", "caddy" or None, found once from its image or its name
         self._last_read: datetime | None = None
-        self.traffic: dict | None = None  # of the last read(): requests, seconds, top_path, top_path_requests
+        self.traffic: dict | None = None  # of the last read(): requests, seconds, top_path, top_path_requests, endpoints
+        self._endpoints: Counter[tuple] = Counter()  # of this cycle: (method, path, status class) -> requests
 
     @property
     def enabled(self) -> bool:
@@ -358,9 +374,11 @@ class LogReader:
             paths: Counter = Counter()
             try:
                 for raw in tail.read():
-                    if count_here and (path := request_path(raw, source)) is not None:
+                    if count_here and (info := request_info(raw, source)) is not None:
+                        path = info[1]
                         if path in paths or len(paths) < MAX_COUNTED_PATHS:
                             paths[path] += 1
+                            self._note_endpoint(info)
                         else:
                             paths[""] += 1  # counted in the total, never the top
                     if (line := parse(raw)) is not None:
@@ -371,6 +389,29 @@ class LogReader:
                 counted = paths
         return found, counted
 
+    def _note_endpoint(self, info: tuple[str, str, int | None]) -> None:
+        method, path, status = info
+        key = (method, path, (status // 100) if status else 0)
+        if key in self._endpoints or len(self._endpoints) < 2 * MAX_COUNTED_PATHS:
+            self._endpoints[key] += 1
+
+    def _endpoint_list(self) -> list[dict]:
+        """The busiest (method, path) pairs of the cycle, and the ones with a telling word in the path, with how many answered 4xx and 5xx."""
+        merged: dict[tuple, dict] = {}
+        for (method, path, klass), n in self._endpoints.items():
+            row = merged.setdefault((method, path), {"method": method, "path": path, "requests": 0, "client_errors": 0, "server_errors": 0, "ok": 0})
+            row["requests"] += n
+            if klass == 4:
+                row["client_errors"] += n
+            elif klass == 5:
+                row["server_errors"] += n
+            elif klass in (2, 3):
+                row["ok"] += n
+        ranked = sorted(merged.values(), key=lambda r: -r["requests"])
+        top = ranked[:MAX_ENDPOINTS]
+        extra = [r for r in ranked[MAX_ENDPOINTS:] if _INTERESTING.search(r["path"])][:MAX_INTERESTING]
+        return top + extra
+
     def _traffic(self, counted: Counter | None, now: datetime) -> dict | None:
         """Requests per window, from the access log. None on the first cycle (the window is unknown) and without a log."""
         previous, self._last_read = self._last_read, now
@@ -380,7 +421,7 @@ class LogReader:
         total = sum(counted.values())
         named = [(n, p) for p, n in counted.most_common(2) if p]
         top_path, top_requests = (named[0][1], named[0][0]) if named else (None, 0)
-        return {"requests": total, "seconds": seconds, "top_path": top_path, "top_path_requests": top_requests}
+        return {"requests": total, "seconds": seconds, "top_path": top_path, "top_path_requests": top_requests, "endpoints": self._endpoint_list()}
 
     def _web_kind(self, name: str) -> str | None:
         """"nginx" or "caddy" for a container that runs that web server (by its image, else by its name), else None. Looked at once."""
@@ -427,9 +468,11 @@ class LogReader:
                 line = None
                 if web:
                     bare = _STAMP.sub(lambda m: m["rest"], raw, count=1)
-                    if count_here and (path := request_path(bare, web)) is not None:
+                    if count_here and (info := request_info(bare, web)) is not None:
+                        path = info[1]
                         if path in paths or len(paths) < MAX_COUNTED_PATHS:
                             paths[path] += 1
+                            self._note_endpoint(info)
                         else:
                             paths[""] += 1
                     line = (parse_caddy(bare) if web == "caddy" else parse_nginx_access(bare)) or parse_nginx_error(bare)
@@ -450,6 +493,7 @@ class LogReader:
     def read(self) -> list[dict]:
         """The lines of this cycle, ready for the payload (an empty list when there is nothing)."""
         now = self._clock()
+        self._endpoints = Counter()
         file_lines, counted = self._files()
         container_lines, container_counted = self._from_containers(now, count_traffic=counted is None)
         self.traffic = self._traffic(counted if counted is not None else container_counted, now)

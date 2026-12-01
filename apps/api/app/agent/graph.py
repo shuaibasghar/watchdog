@@ -119,6 +119,15 @@ def is_update_talk(question: str) -> bool:
     return bool(_UPDATE_TALK.search(question))
 
 
+_LOG_TALK = re.compile(r"(?i)\blogs?\b")
+
+
+def is_log_talk(question: str) -> bool:
+    """Asking to look at the logs is a question about the server (the logs tool answers it). Checked after the destructive screen,
+    so "delete the logs" never gets here, and so the model can not mistake "go to the server and look at the logs" for running a command."""
+    return bool(_LOG_TALK.search(question))
+
+
 def with_request_line(text: str, proposal: Any, commands: list[str] | None = None) -> str:
     """The answer, then the request stated exactly (what, where, what it runs), whatever the model wrote about it."""
     if proposal is None:
@@ -314,6 +323,8 @@ def build_graph(deps: Deps):
             intent = Intent(kind="refuse", reason="off topic: not about this website or its server")
         elif is_update_talk(question):
             intent = Intent(kind="status", reason="about the server's updates: answered from the security tool")
+        elif is_log_talk(question):
+            intent = Intent(kind="status", reason="asks to see the logs: answered from the logs tool")
         else:
             try:
                 out = deps.llm.classify(state.get("ask") or question)

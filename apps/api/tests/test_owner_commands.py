@@ -311,7 +311,8 @@ def test_logs_of_one_container_shows_only_that_one_and_says_what_exists_when_the
     only = handle(db, "logs api").text
     assert "from api" in only and "from worker" not in only
     none = handle(db, "logs nginx").text
-    assert "No error or warning lines from nginx" in none and "api" in none and "worker" in none
+    # A name we have no lines from may not be a container at all: everything is shown, with a note saying what exists.
+    assert 'No lines from "nginx"' in none and "from api" in none and "from worker" in none
 
 
 def test_logs_with_nothing_collected_says_so_and_what_it_means():

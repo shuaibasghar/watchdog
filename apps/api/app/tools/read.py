@@ -386,6 +386,67 @@ def _whole(value: Any) -> bool:
     return isinstance(value, int) and not isinstance(value, bool)
 
 
+# ---- get_endpoints
+
+class EndpointsArgs(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    minutes: int = Field(60, ge=5, le=1440, description="How far back to look, in minutes (5 to 1440).")
+    contains: str | None = Field(None, max_length=40, pattern=r"^[A-Za-z0-9/_.\-]+$", description="Only endpoints whose path has this text, for example signup, login, api/orders.")
+    method: Literal["GET", "POST", "PUT", "PATCH", "DELETE"] | None = Field(None, description="Only this HTTP method (a sign-up is a POST).")
+    limit: int = Field(10, ge=1, le=20, description="Most endpoints to return (1 to 20).")
+
+
+def get_endpoints(ctx: ToolContext, args: EndpointsArgs) -> tuple[dict[str, Any], str]:
+    """Which endpoints (method + path) were requested over a window, how often, and how many answered fine, 4xx and 5xx, from the access log."""
+    _site_row(ctx)
+    since = (ctx.now - timedelta(minutes=args.minutes)).isoformat()
+    rows = (
+        ctx.db.table("metrics").select("collected_at,requests,top_endpoints")
+        .eq("site_id", str(ctx.site_id)).eq("tenant_id", str(ctx.tenant_id)).gte("collected_at", since)
+        .order("collected_at", desc=True).limit(MAX_TRAFFIC_ROWS).execute().data
+    )
+    with_counts = [r for r in rows if isinstance(r.get("top_endpoints"), list) and r["top_endpoints"]]
+    if not with_counts:
+        return (
+            {"window_minutes": args.minutes, "samples": 0, "note": "No per-endpoint counts in this window. The collector may be an older version (re-run the install command), or it is not reading the web server's access log."},
+            f"no per-endpoint counts in the last {args.minutes} minutes",
+        )
+    wanted = args.contains.lower() if args.contains else None
+    totals: dict[tuple[str, str], dict[str, int]] = {}
+    for r in with_counts:
+        for e in r["top_endpoints"]:
+            if not (isinstance(e, dict) and _whole(e.get("requests")) and isinstance(e.get("path"), str) and isinstance(e.get("method"), str)):
+                continue
+            if wanted and wanted not in e["path"].lower():
+                continue
+            if args.method and e["method"] != args.method:
+                continue
+            row = totals.setdefault((e["method"], sanitize_log_line(e["path"], MAX_PATH_LENGTH)), {"requests": 0, "ok": 0, "client_errors": 0, "server_errors": 0})
+            for key in row:
+                if _whole(e.get(key)):
+                    row[key] += e[key]
+    seen_requests = sum(r["requests"] for r in with_counts if _whole(r.get("requests")))
+    ranked = sorted(totals.items(), key=lambda kv: -kv[1]["requests"])[: args.limit]
+    data: dict[str, Any] = {
+        "window_minutes": args.minutes,
+        "samples": len(with_counts),
+        "all_requests_in_window": seen_requests,
+        "endpoints": [{"method": m, "path": p, **c} for (m, p), c in ranked],
+        "untrusted": True,
+        "note": UNTRUSTED_NOTE + " Only the busiest endpoints, and ones with words like signup or login in the path, are counted per sample, so a rare other path may be missing.",
+    }
+    if wanted or args.method:
+        data["filter"] = {"contains": args.contains, "method": args.method}
+        if not ranked:
+            data["note"] += " Nothing matched: either no such request was made in the window, or it was too rare to be counted."
+    if ranked:
+        top = ranked[0]
+        summary = f"{len(ranked)} endpoint(s); most hit: {top[0][0]} {top[0][1]} ({top[1]['requests']} requests)"
+    else:
+        summary = "no matching requests in the last %d minutes" % args.minutes
+    return data, summary[:MAX_EVIDENCE_TEXT]
+
+
 # ---- get_expiry
 
 def get_expiry(ctx: ToolContext, _args: NoArgs) -> tuple[dict[str, Any], str]:

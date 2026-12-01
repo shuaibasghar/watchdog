@@ -34,7 +34,23 @@ def test_successful_requests_are_counted_with_the_busiest_path(tmp_path):
     reader.read()
     write(path, "".join(hit("/api/poll") + "\n" for _ in range(40)) + hit("/") + "\n" + hit("/x", 404) + "\n")
     reader.read()
-    assert reader.traffic == {"requests": 42, "seconds": 30, "top_path": "/api/poll", "top_path_requests": 40}
+    traffic = dict(reader.traffic)
+    endpoints = traffic.pop("endpoints")
+    assert traffic == {"requests": 42, "seconds": 30, "top_path": "/api/poll", "top_path_requests": 40}
+    assert endpoints[0] == {"method": "GET", "path": "/api/poll", "requests": 40, "client_errors": 0, "server_errors": 0, "ok": 40}
+    assert {"method": "GET", "path": "/x", "requests": 1, "client_errors": 1, "server_errors": 0, "ok": 0} in endpoints
+
+
+def test_endpoints_keep_the_method_the_answers_and_a_rare_sign_up_among_busy_paths(tmp_path):
+    reader, path = reader_for(tmp_path)
+    reader.read()
+    lines = "".join(hit(f"/page{i}") + "\n" for i in range(30) for _ in range(5))
+    post = caddy(request={"remote_ip": "203.0.113.7", "method": "POST", "host": "x.example", "uri": "/api/signup?email=a@b.com"}, status=201) + "\n"
+    write(path, lines + post)
+    reader.read()
+    found = {(e["method"], e["path"]): e for e in reader.traffic["endpoints"]}
+    assert ("POST", "/api/signup") in found and found[("POST", "/api/signup")]["ok"] == 1
+    assert len(reader.traffic["endpoints"]) <= 20 and "a@b.com" not in json.dumps(reader.traffic)
 
 
 def test_the_query_string_is_never_part_of_the_top_path(tmp_path):
@@ -58,7 +74,7 @@ def test_no_requests_in_a_cycle_is_zero_not_missing(tmp_path):
     reader, _ = reader_for(tmp_path)
     reader.read()
     reader.read()
-    assert reader.traffic == {"requests": 0, "seconds": 30, "top_path": None, "top_path_requests": 0}
+    assert reader.traffic == {"requests": 0, "seconds": 30, "top_path": None, "top_path_requests": 0, "endpoints": []}
 
 
 def test_lines_that_are_not_requests_are_not_counted(tmp_path):
