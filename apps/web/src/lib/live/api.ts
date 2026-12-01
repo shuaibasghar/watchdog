@@ -59,16 +59,18 @@ import {
   type SeriesRow,
   type AlertSettingsRow,
   type AskResponse,
+  sslExpiresAt,
   type AuditRow,
   type PersonRow,
   type ScanRow,
   type CommandRow,
   type SiteRow,
+  type SslRow,
   type StatusRow,
   type VerifyAnswer,
 } from "./mappers";
 
-const SITE_COLUMNS = "id,name,url,hostname,status,settings,environment";
+const SITE_COLUMNS = "id,name,url,hostname,status,settings,environment,domain_expires_at";
 const STATUS_COLUMNS = "site_id,is_up,cpu_percent,ram_percent,disk_percent,response_time_ms,http_status,updated_at";
 const INCIDENT_COLUMNS = "id,site_id,type,severity,status,title,diagnosis,evidence,opened_at,resolved_at";
 const ERROR_LOG_LIMIT = 10;
@@ -95,16 +97,23 @@ export async function listSites(): Promise<Site[]> {
     db.from("site_status").select(STATUS_COLUMNS),
     db.from("incidents").select(INCIDENT_COLUMNS).neq("status", "resolved"),
   ]);
+  // The newest certificate reading of each site (the collector reports it now and then, so most samples hold none).
+  const readings = await db.from("metrics").select("site_id,ssl_days_left,collected_at").not("ssl_days_left", "is", null).order("collected_at", { ascending: false }).limit(300);
+  const sslBySite = new Map<string, string | null>();
+  for (const reading of readings.error ? [] : ((readings.data ?? []) as SslRow[])) {
+    if (reading.site_id && !sslBySite.has(reading.site_id)) sslBySite.set(reading.site_id, sslExpiresAt(reading));
+  }
   const statusBySite = new Map(rows<StatusRow>(statuses as Answer<StatusRow[]>).map((s) => [s.site_id, s]));
   const openBySite = openByIncidentSite(rows<IncidentRow>(open as Answer<IncidentRow[]>));
   const now = Date.now();
-  return rows<SiteRow>(sites as Answer<SiteRow[]>).map((row) => mapSite(row, statusBySite.get(row.id), openBySite.get(row.id) ?? [], now));
+  return rows<SiteRow>(sites as Answer<SiteRow[]>).map((row) => mapSite(row, statusBySite.get(row.id), openBySite.get(row.id) ?? [], now, sslBySite.get(row.id) ?? null));
 }
 
 export async function getSite(siteId: string): Promise<SiteDetail> {
   const db = getSupabase();
   const since = new Date(Date.now() - 24 * 60 * 60_000).toISOString();
-  const [site, status, open, logs, challenge, series, services] = await Promise.all([
+  const [site, status, open, logs, challenge, series, services, reading] = await Promise.all([
+
     db.from("sites").select(SITE_COLUMNS).eq("id", siteId).maybeSingle(),
     db.from("site_status").select(STATUS_COLUMNS).eq("site_id", siteId).maybeSingle(),
     db.from("incidents").select(INCIDENT_COLUMNS).eq("site_id", siteId).neq("status", "resolved"),
@@ -113,6 +122,8 @@ export async function getSite(siteId: string): Promise<SiteDetail> {
     // One big bucket per day is enough for the uptime figure.
     db.rpc("site_metric_series", { p_site_id: siteId, p_since: since, p_bucket_minutes: 1440 }),
     db.from("site_services").select("name,kind,state,health,uptime_seconds,restarts,image").eq("site_id", siteId).order("name"),
+    // The newest certificate reading (the collector reports it now and then, so most samples hold none).
+    db.from("metrics").select("ssl_days_left,collected_at").eq("site_id", siteId).not("ssl_days_left", "is", null).order("collected_at", { ascending: false }).limit(1),
   ]);
 
   if (site.error) throw new Error(site.error.message);
@@ -129,6 +140,7 @@ export async function getSite(siteId: string): Promise<SiteDetail> {
     uptimePercent(rows<SeriesRow>(series as Answer<SeriesRow[]>)),
     Date.now(),
     rows<ServiceRow>(services as Answer<ServiceRow[]>),
+    reading.error ? null : sslExpiresAt((reading.data as SslRow[] | null)?.[0]),
   );
 }
 

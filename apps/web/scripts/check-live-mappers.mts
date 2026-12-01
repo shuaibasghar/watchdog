@@ -23,6 +23,7 @@ import {
   mapSite,
   mapSiteDetail,
   pickIncident,
+  sslExpiresAt,
   tokenFromVerify,
   uptimePercent,
 } from "../src/lib/live/mappers.ts";
@@ -209,6 +210,18 @@ check("install command: reading the code is only added when chosen", () => {
 check("install command: a quote inside a value cannot end the quoting", () => {
   const text = buildInstallCommand({ apiUrl: "https://x/api", token: "a'; rm -rf / #", siteUrl: "https://s/" });
   assert.ok(text.includes("WD_TOKEN='a'\\''; rm -rf / #'"));
+});
+check("expiry: the certificate is the reading plus the days left, the domain comes from the site row", () => {
+  const reading = { ssl_days_left: 41, collected_at: "2026-12-01T12:00:00.000Z" };
+  assert.equal(sslExpiresAt(reading), "2027-01-11T12:00:00.000Z");
+  assert.equal(sslExpiresAt({ ssl_days_left: -3, collected_at: "2026-12-01T12:00:00.000Z" }), "2026-11-28T12:00:00.000Z");
+  for (const odd of [undefined, { ssl_days_left: null, collected_at: "2026-12-01T12:00:00Z" }, { ssl_days_left: 5, collected_at: "not a time" }]) assert.equal(sslExpiresAt(odd as never), null);
+  const known = mapSite({ ...site, domain_expires_at: "2027-06-01T00:00:00+00:00" }, undefined, [], NOW, sslExpiresAt(reading));
+  assert.equal(known.sslExpiresAt, "2027-01-11T12:00:00.000Z");
+  assert.equal(known.domainExpiresAt, "2027-06-01T00:00:00+00:00");
+  const unknown = mapSite(site, undefined, [], NOW);
+  assert.equal(unknown.sslExpiresAt, null);
+  assert.equal(unknown.domainExpiresAt, null);
 });
 check("evidence: very long text is cut", () => assert.ok(describeEvidence({ values: Array(500).fill(12345) }).length <= 400));
 check("incident: in-progress statuses are all 'open'", () => {

@@ -45,6 +45,8 @@ export type SiteRow = {
   settings: Record<string, unknown> | null;
   /** What the collector found on the server; written by the API. */
   environment?: unknown;
+  /** When the domain name expires, from the daily registry check (null until the first answer, or when the registry gives no date). */
+  domain_expires_at?: string | null;
 };
 
 export type StatusRow = {
@@ -209,7 +211,17 @@ function summaryOf(row: IncidentRow): IncidentSummary {
   };
 }
 
-export function mapSite(row: SiteRow, status: StatusRow | undefined, open: IncidentRow[], now: number): Site {
+/** The latest certificate reading of a site: the collector checks it now and then and reports the days left. */
+export type SslRow = { site_id?: string; ssl_days_left: number | null; collected_at: string };
+
+/** When the certificate expires: the moment of the reading plus the days left (a negative number is already past). Null when not known. */
+export function sslExpiresAt(reading: SslRow | undefined): string | null {
+  if (!reading || typeof reading.ssl_days_left !== "number" || !Number.isFinite(reading.ssl_days_left)) return null;
+  const at = Date.parse(reading.collected_at);
+  return Number.isNaN(at) ? null : new Date(at + reading.ssl_days_left * 86_400_000).toISOString();
+}
+
+export function mapSite(row: SiteRow, status: StatusRow | undefined, open: IncidentRow[], now: number, ssl: string | null = null): Site {
   const settings = readSettings(row);
   const picked = pickIncident(open);
   const quiet = !status || now - Date.parse(status.updated_at) > COLLECTOR_SILENT_MS;
@@ -242,10 +254,11 @@ export function mapSite(row: SiteRow, status: StatusRow | undefined, open: Incid
       : null,
     openIncidents: open.length,
     collector: { online: !quiet, lastReportAt: status?.updated_at ?? null },
-    // Filled in on the site page (needs a 24 hour query). Expiry checkers are not built yet.
+    // Filled in on the site page (needs a 24 hour query).
     uptime24h: null,
-    sslExpiresAt: null,
-    domainExpiresAt: null,
+    // The certificate from the collector's latest reading, the domain from the registry check that runs once a day.
+    sslExpiresAt: ssl,
+    domainExpiresAt: typeof row.domain_expires_at === "string" ? row.domain_expires_at : null,
     incident: picked ? summaryOf(picked) : null,
     allowedTargets: settings.allowedTargets,
   };
@@ -272,9 +285,10 @@ export function mapSiteDetail(
   uptime24h: number | null,
   now: number,
   services: ServiceRow[] = [],
+  ssl: string | null = null,
 ): SiteDetail {
   return {
-    ...mapSite(row, status, open, now),
+    ...mapSite(row, status, open, now, ssl),
     uptime24h,
     services: services.map(mapService),
     errorLogs: logs.map(mapErrorLog),
