@@ -227,6 +227,41 @@ function VerifiedSite({ site }: { site: SiteDetail }) {
               <TraceList steps={focus.steps} />
             </Card>
           )}
+
+        <Card>
+          <h2 className="mb-1 font-semibold">Logs by container</h2>
+          <p className="mb-3 text-xs opacity-60">
+            The error and warning lines of each container and of the web server, newest first. Passwords, tokens and keys are hidden before logs are stored.
+          </p>
+          {logGroups.length === 0 ? (
+            <p className="text-sm opacity-70">No errors in the logs.</p>
+          ) : (
+            <div className="space-y-2">
+              {logGroups.map((group) => (
+                <details key={group.source} open={group.lines.length > 0 && logGroups.length <= 3} className="rounded-xl border border-edge px-3 py-2">
+                  <summary className="flex cursor-pointer flex-wrap items-center gap-2 text-sm font-medium">
+                    {group.source}
+                    <Badge tone={group.errors > 0 ? "red" : "amber"}>
+                      {group.lines.length} line{group.lines.length === 1 ? "" : "s"}
+                    </Badge>
+                    {group.errors > 0 && group.errors !== group.lines.length && <span className="text-xs font-normal text-dim">{group.errors} error{group.errors === 1 ? "" : "s"}</span>}
+                  </summary>
+                  <ul className="mt-3 space-y-3">
+                    {group.lines.map((log) => (
+                      <li key={`${log.at}-${log.message.slice(0, 40)}`} className="text-sm">
+                        <p className="flex items-center gap-2 text-xs opacity-60">
+                          <Badge tone={log.level === "error" ? "red" : "amber"}>{log.level === "error" ? "Error" : "Warning"}</Badge>
+                          {formatDateTime(log.at)}
+                        </p>
+                        <p className="mt-1 font-mono text-xs break-words">{log.message}</p>
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              ))}
+            </div>
+          )}
+        </Card>
         </div>
 
         <div className="space-y-4">
@@ -366,41 +401,6 @@ function VerifiedSite({ site }: { site: SiteDetail }) {
           </Card>
         </div>
       </div>
-
-      <Card className="mt-4">
-        <h2 className="mb-1 font-semibold">Logs by container</h2>
-        <p className="mb-3 text-xs opacity-60">
-          The error and warning lines of each container and of the web server, newest first. Passwords, tokens and keys are hidden before logs are stored.
-        </p>
-        {logGroups.length === 0 ? (
-          <p className="text-sm opacity-70">No errors in the logs.</p>
-        ) : (
-          <div className="space-y-2">
-            {logGroups.map((group) => (
-              <details key={group.source} open={group.lines.length > 0 && logGroups.length <= 3} className="rounded-xl border border-edge px-3 py-2">
-                <summary className="flex cursor-pointer flex-wrap items-center gap-2 text-sm font-medium">
-                  {group.source}
-                  <Badge tone={group.errors > 0 ? "red" : "amber"}>
-                    {group.lines.length} line{group.lines.length === 1 ? "" : "s"}
-                  </Badge>
-                  {group.errors > 0 && group.errors !== group.lines.length && <span className="text-xs font-normal text-dim">{group.errors} error{group.errors === 1 ? "" : "s"}</span>}
-                </summary>
-                <ul className="mt-3 space-y-3">
-                  {group.lines.map((log) => (
-                    <li key={`${log.at}-${log.message.slice(0, 40)}`} className="text-sm">
-                      <p className="flex items-center gap-2 text-xs opacity-60">
-                        <Badge tone={log.level === "error" ? "red" : "amber"}>{log.level === "error" ? "Error" : "Warning"}</Badge>
-                        {formatDateTime(log.at)}
-                      </p>
-                      <p className="mt-1 font-mono text-xs break-words">{log.message}</p>
-                    </li>
-                  ))}
-                </ul>
-              </details>
-            ))}
-          </div>
-        )}
-      </Card>
     </>
   );
 }
