@@ -28,6 +28,7 @@ import type {
   WhatsappCheck,
   HistoryPage,
   ServerUpdates,
+  DeployProfile,
   SiteLibraries,
   TimelineEvent,
 } from "@/types/dashboard";
@@ -1038,5 +1039,18 @@ export async function getSiteLibraries(siteId: string): Promise<SiteLibraries | 
       { id: "GHSA-demo-0001", package: "lodash", version: "4.17.15", severity: "HIGH", fixedIn: "4.17.21", summary: "Prototype pollution in lodash" },
       { id: "GHSA-demo-0002", package: "express", version: "4.17.1", severity: "MEDIUM", fixedIn: "4.19.2", summary: "Open redirect in malformed URLs" },
     ],
+  };
+}
+
+export async function getDeployProfile(siteId: string): Promise<DeployProfile | null> {
+  void siteId;
+  await sleep();
+  return {
+    projects: [{ name: "shop", folder: "shop", services: ["web", "db"], git: { branch: "main", commit: "abc1234d", dirty: false } }],
+    runbooks: [
+      { target: "app-shop", kind: "app", actions: ["redeploy", "rollback"], project: "shop", commands: { redeploy: ["stop if the folder has uncommitted changes", "git pull --ff-only", "docker compose up -d --build"], rollback: ["git checkout --detach <the commit remembered before the last redeploy>", "docker compose up -d --build"] } },
+      { target: "shop-web-1", kind: "service", actions: ["redeploy"], project: "shop", commands: { redeploy: ["docker compose up -d --build web"] } },
+    ],
+    learnedAt: iso(Date.now() - 2 * HOUR),
   };
 }

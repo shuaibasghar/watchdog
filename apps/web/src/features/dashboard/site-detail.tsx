@@ -10,7 +10,7 @@ import { formatDateTime, formatPercent, formatUptime, humanize, shortAgo } from 
 import { useNow } from "@/lib/use-now";
 import type { MetricRange, SiteDetail } from "@/types/dashboard";
 import { ActionsCard } from "./actions-card";
-import { useIncidents, useMetrics, useServerUpdates, useSite, useSiteLibraries, useStartReverify } from "./hooks";
+import { useDeployProfile, useIncidents, useMetrics, useServerUpdates, useSite, useSiteLibraries, useStartReverify } from "./hooks";
 import { LiveIndicator } from "./live-indicator";
 import { MetricCharts } from "./metric-charts";
 import { ScanButton } from "./scan-button";
@@ -102,6 +102,7 @@ function VerifiedSite({ site }: { site: SiteDetail }) {
   const incidents = useIncidents();
   const updates = useServerUpdates(site.id);
   const libraries = useSiteLibraries(site.id);
+  const profile = useDeployProfile(site.id);
   const now = useNow(1000);
   const latest = site.latest;
   const proxyName = site.proxy === "caddy" ? "Caddy" : site.proxy === "nginx" ? "Nginx" : null;
@@ -230,6 +231,45 @@ function VerifiedSite({ site }: { site: SiteDetail }) {
 
         <div className="space-y-4">
           <ActionsCard site={site} />
+
+          <Card>
+            <h2 className="mb-1 font-semibold">What WatchDog can run</h2>
+            {profile.isPending ? (
+              <p className="text-sm opacity-70">Checking...</p>
+            ) : !profile.data ? (
+              <p className="text-sm opacity-70">
+                Nothing learned yet. Run the install command again on the server with <code className="font-mono">WD_RUNBOOKS=1</code>: it reads how your app is deployed once and writes the runbooks below.
+              </p>
+            ) : (
+              <>
+                {profile.data.projects.map((p) => (
+                  <p key={p.name} className="text-xs opacity-70">
+                    {p.name} · {p.services.length} service{p.services.length === 1 ? "" : "s"}
+                    {p.git ? ` · git ${p.git.branch || "detached"} ${p.git.commit}${p.git.dirty ? " (has uncommitted changes)" : ""}` : " · not a git repository (no rollback)"}
+                  </p>
+                ))}
+                <ul className="mt-3 space-y-3">
+                  {profile.data.runbooks.map((rb) => (
+                    <li key={rb.target} className="text-xs">
+                      <p className="flex flex-wrap items-center gap-2">
+                        <span className="font-mono font-medium">{rb.target}</span>
+                        <Badge tone={rb.kind === "app" ? "amber" : "gray"}>{rb.kind === "app" ? "whole app" : "one service"}</Badge>
+                      </p>
+                      {rb.actions.map((action) => (
+                        <p key={action} className="mt-1 opacity-80">
+                          <strong>{action}</strong>: {(rb.commands[action] ?? []).join("; ")}
+                        </p>
+                      ))}
+                    </li>
+                  ))}
+                </ul>
+                <p className="mt-3 text-xs opacity-60">
+                  Learned {shortAgo(profile.data.learnedAt, now)}. They run only after you approve a request (here, on WhatsApp or in the chat), as the owner of the project folder, and need
+                  &quot;Allow redeploy and rollback&quot; in Settings. Ask the chat: &quot;redeploy the whole app&quot; or &quot;rollback&quot;.
+                </p>
+              </>
+            )}
+          </Card>
 
           <Card>
             <h2 className="mb-1 font-semibold">Website libraries</h2>

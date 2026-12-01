@@ -9,6 +9,7 @@ can reject, and that never runs without approval.
 """
 
 import logging
+import re
 from dataclasses import dataclass
 from typing import Any
 
@@ -93,6 +94,53 @@ def live_line(ctx: ToolContext, target: str) -> str:
         state = f"running for {minutes // 60} h {minutes % 60} min" if minutes >= 60 else f"running for {minutes} min"
     health = f", health {row['health']}" if row.get("health") else ""
     return f"{target} is {state}{health}, {row.get('restarts') or 0} restart(s) so far (as of the collector's last report)"
+
+
+WHOLE_APP_WORDS = re.compile(r"(?i)\b(?:app|application|whole|entire|everything|all|poori|poora|pura|puri|saari|saara|sab|sabhi|project|stack|compose)\b")
+
+
+def app_runbooks(ctx: ToolContext) -> list[dict[str, Any]]:
+    """The whole-app runbooks the collector learned (kind app)."""
+    try:
+        rows = ctx.db.table("site_runbooks").select("runbooks").eq("site_id", str(ctx.site_id)).eq("tenant_id", str(ctx.tenant_id)).limit(1).execute().data
+    except Exception:  # noqa: BLE001
+        return []
+    found = rows[0].get("runbooks") if rows else None
+    return [r for r in found if isinstance(r, dict) and r.get("kind") == "app"] if isinstance(found, list) else []
+
+
+def runbook_commands(ctx: ToolContext, action: str, target: str) -> list[str] | None:
+    """The commands, in words, of the learned runbook this request is for, or None when it is not a learned runbook."""
+    try:
+        rows = ctx.db.table("site_runbooks").select("runbooks").eq("site_id", str(ctx.site_id)).eq("tenant_id", str(ctx.tenant_id)).limit(1).execute().data
+    except Exception:  # noqa: BLE001
+        return None
+    for r in (rows[0].get("runbooks") if rows and isinstance(rows[0].get("runbooks"), list) else []):
+        if isinstance(r, dict) and r.get("target") == target:
+            shown = (r.get("commands") or {}).get(action)
+            return [str(x) for x in shown] if isinstance(shown, list) and shown else None
+    return None
+
+
+def whole_app_target(ctx: ToolContext, action: str, named: str | None, question: str) -> tuple[str | None, str]:
+    """For a redeploy or a rollback of the whole app: the runbook to ask for. Returns (target, problem).
+
+    The owner named it ("app-shop" or the project's name), or said "the whole app" and there is exactly one; with no target at all and a
+    single learned app, that app is what a redeploy or a rollback means. A restart is per container: there is no restart of the app."""
+    apps = [a for a in app_runbooks(ctx) if action in (a.get("actions") or [])]
+    if not apps:
+        return None, ""
+    by_name = {a["target"]: a for a in apps}
+    if named:
+        for a in apps:
+            if named.strip().lower() in (a["target"].lower(), str(a.get("project", "")).lower()):
+                return a["target"], ""
+    asks_for_app = bool(WHOLE_APP_WORDS.search(question)) or not named
+    if asks_for_app and len(by_name) == 1:
+        return next(iter(by_name)), ""
+    if asks_for_app and not named:
+        return None, f"Several apps were found ({', '.join(by_name)}). Tell me which one."
+    return None, ""
 
 
 def pick_target(allowed: tuple[str, ...], named: str | None, down: tuple[str, ...] = ()) -> tuple[str | None, str]:

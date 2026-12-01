@@ -32,6 +32,8 @@ import type {
   HistoryItem,
   HistoryPage,
   ServerUpdates,
+  DeployProfile,
+  Runbook,
   SiteLibraries,
   LibraryProblem,
   TimelineEvent,
@@ -495,4 +497,30 @@ export async function getSiteLibraries(siteId: string): Promise<SiteLibraries | 
   });
   const names = (Array.isArray(row.projects) ? row.projects : []).flatMap((p) => (typeof (p as { name?: unknown })?.name === "string" ? [(p as { name: string }).name] : []));
   return { projects: names, count: row.package_count, truncated: row.truncated === true, checkedAt: row.scanned_at, reportedAt: row.reported_at, problems };
+}
+
+/** How the app is deployed on the server and what WatchDog can run after an approval, or null when the collector has not learned it yet. */
+export async function getDeployProfile(siteId: string): Promise<DeployProfile | null> {
+  const { data, error } = await getSupabase().from("site_runbooks").select("projects,runbooks,reported_at").eq("site_id", siteId).maybeSingle();
+  if (error) throw new Error(error.message);
+  if (!data) return null;
+  const row = data as { projects: unknown; runbooks: unknown; reported_at: string };
+  const runbooks = (Array.isArray(row.runbooks) ? row.runbooks : []).flatMap((r): Runbook[] => {
+    const x = r as Record<string, unknown>;
+    if (typeof x?.target !== "string" || (x.kind !== "app" && x.kind !== "service") || !Array.isArray(x.actions)) return [];
+    const actions = x.actions.filter((a): a is "redeploy" | "rollback" => a === "redeploy" || a === "rollback");
+    const commands = (x.commands ?? {}) as Record<string, unknown>;
+    const lines = (key: string): string[] => (Array.isArray(commands[key]) ? (commands[key] as unknown[]).filter((c): c is string => typeof c === "string") : []);
+    return [{ target: x.target, kind: x.kind, actions, commands: { redeploy: lines("redeploy"), rollback: lines("rollback") }, project: typeof x.project === "string" ? x.project : "" }];
+  });
+  const projects = (Array.isArray(row.projects) ? row.projects : []).flatMap((p) => {
+    const x = p as Record<string, unknown>;
+    if (typeof x?.name !== "string" || typeof x.folder !== "string") return [];
+    const git = x.git as { branch?: unknown; commit?: unknown; dirty?: unknown } | null;
+    return [{
+      name: x.name, folder: x.folder, services: Array.isArray(x.services) ? x.services.filter((s): s is string => typeof s === "string") : [],
+      git: git ? { branch: typeof git.branch === "string" ? git.branch : "", commit: typeof git.commit === "string" ? git.commit : "", dirty: git.dirty === true } : null,
+    }];
+  });
+  return { projects, runbooks, learnedAt: row.reported_at };
 }

@@ -40,6 +40,8 @@ from app.agent.propose import (
     incident_for,
     live_line,
     not_running,
+    runbook_commands,
+    whole_app_target,
     note_for,
     pick_target,
 
@@ -117,11 +119,11 @@ def is_update_talk(question: str) -> bool:
     return bool(_UPDATE_TALK.search(question))
 
 
-def with_request_line(text: str, proposal: Any) -> str:
+def with_request_line(text: str, proposal: Any, commands: list[str] | None = None) -> str:
     """The answer, then the request stated exactly (what, where, what it runs), whatever the model wrote about it."""
     if proposal is None:
         return text
-    line = request_line(proposal.action, proposal.target, proposal.command_id)
+    line = request_line(proposal.action, proposal.target, proposal.command_id, commands)
     return _finalise(text)[: MAX_REPLY_LENGTH - len(line) - 2].rstrip() + "\n\n" + line
 
 
@@ -431,7 +433,7 @@ def build_graph(deps: Deps):
         if proposal:
             outcome = "action_proposed"
         text = write_reply(state.get("ask") or question, outcome, decision, evidence, intent, note=note_for(proposal, refusal))
-        text = with_request_line(text, proposal)
+        text = with_request_line(text, proposal, runbook_commands(deps.ctx, proposal.action, proposal.target) if proposal else None)
         deps.step("reply", text[:200])
         return {"reply": text, "outcome": outcome, "decision": decision}
 
@@ -501,7 +503,12 @@ def build_graph(deps: Deps):
             deps.step("reply", text[:200])
             return {"reply": text, "outcome": "clarify"}
         site = load_site_context(deps.ctx.db, deps.ctx.tenant_id, deps.ctx.site_id)
-        target, problem = pick_target(site.allowed_targets if site else (), intent.target, not_running(deps.ctx))
+        target, problem = None, ""
+        if intent.action in ("redeploy", "rollback"):
+            # "redeploy the whole app": the app runbook the collector learned from the server (its commands are shown before approval).
+            target, problem = whole_app_target(deps.ctx, intent.action, intent.target, question)
+        if target is None and not problem:
+            target, problem = pick_target(site.allowed_targets if site else (), intent.target, not_running(deps.ctx))
         if target is None:
             text = _finalise(problem)
             deps.step("reply", text[:200])
@@ -514,7 +521,7 @@ def build_graph(deps: Deps):
         proposal, refusal = update.get("proposal"), update.get("refusal")
         outcome: Outcome = "action_proposed" if proposal else "answered"
         text = write_reply(question, outcome, None, {}, intent, note=(f"Live state: {seen}. " if seen else "") + note_for(proposal, refusal))
-        text = with_request_line(text, proposal)
+        text = with_request_line(text, proposal, runbook_commands(deps.ctx, proposal.action, proposal.target) if proposal else None)
         deps.step("reply", text[:200])
         return {**update, "reply": text, "outcome": outcome}
 

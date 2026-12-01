@@ -481,7 +481,8 @@ class Executor:
         if entry is None or argv is None:
             raise ActionRefused(f"the deploy file has no {kind} command for {name}")
 
-        runtime = self._deploy_runtime(name)
+        # A whole-app entry names the containers to check; a single-container entry is checked like a restart, with the same opt-in label.
+        runtime = "app" if entry.verify else self._deploy_runtime(name)
         verb = "Redeployed" if kind == "redeploy" else "Rolled back"
         # After a redeploy that did not work, the way back is the owner's rollback command, if there is one.
         hint = " A rollback can be requested." if kind == "redeploy" and entry.rollback is not None else ""
@@ -494,7 +495,17 @@ class Executor:
         seconds = self._deploy_verify_sec
         deadline = self._clock() + seconds
         try:
-            if runtime == "docker":
+            if runtime == "app":
+
+                def all_ready() -> bool:
+                    for container in entry.verify:
+                        now = self._containers.inspect(container)
+                        if not (now and now.running and not now.restarting and now.health in (None, "healthy")):
+                            return False
+                    return True
+
+                took = self._verify(deadline, all_ready, f"Not every container of {name} came back up", seconds)
+            elif runtime == "docker":
 
                 def ready() -> bool:
                     now = self._containers.inspect(name)

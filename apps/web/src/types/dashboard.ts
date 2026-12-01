@@ -292,6 +292,16 @@ export type LibraryProblem = { id: string; package: string; version: string; sev
 /** The website's own libraries (from its lock files) and what is known about them. `checkedAt` is null until the first check. */
 export type SiteLibraries = { projects: string[]; count: number; truncated: boolean; checkedAt: string | null; reportedAt: string; problems: LibraryProblem[] };
 
+/** A runbook the collector learned from the server: a name that can be asked for, and the commands it runs after an approval, in words. */
+export type Runbook = { target: string; kind: "app" | "service"; actions: ("redeploy" | "rollback")[]; commands: Partial<Record<"redeploy" | "rollback", string[]>>; project: string };
+
+/** How the app is deployed on the server and the runbooks learned from it. */
+export type DeployProfile = {
+  projects: { name: string; folder: string; services: string[]; git: { branch: string; commit: string; dirty: boolean } | null }[];
+  runbooks: Runbook[];
+  learnedAt: string;
+};
+
 /** What the collector last said is out of date on the server. */
 export type ServerUpdates = {
   upgradable: number;

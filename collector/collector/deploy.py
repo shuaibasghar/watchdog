@@ -39,6 +39,7 @@ MIN_TIMEOUT_SEC = 10
 DEFAULT_TIMEOUT_SEC = 600
 MAX_TIMEOUT_SEC = 1200  # the API gives a deploy longer than this before it calls it lost (see DEPLOY_RUN_TIMEOUT)
 MAX_ARGUMENTS = 20
+MAX_VERIFY = 40
 MAX_ARGUMENT_LENGTH = 500
 MAX_FILE_BYTES = 64 * 1024
 SAFE_PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
@@ -54,6 +55,9 @@ class Entry:
     redeploy: tuple[str, ...] | None = None
     rollback: tuple[str, ...] | None = None
     timeout_sec: int = DEFAULT_TIMEOUT_SEC
+    # An entry for a WHOLE APP (several containers) rather than one container: the containers that must be running again afterwards.
+    # Without it the entry is for the container or process of that name.
+    verify: tuple[str, ...] = ()
 
     def command(self, kind: str) -> tuple[str, ...] | None:
         return self.redeploy if kind == "redeploy" else self.rollback
@@ -103,16 +107,20 @@ def _argv(value: object, what: str) -> tuple[str, ...]:
 def _entry(raw: object) -> Entry:
     if not isinstance(raw, dict):
         raise ValueError("an entry must be an object with redeploy and rollback")
-    unknown = sorted(set(raw) - {"redeploy", "rollback", "timeout_sec"})
+    unknown = sorted(set(raw) - {"redeploy", "rollback", "timeout_sec", "verify"})
     if unknown:
         raise ValueError(f"unknown setting {unknown[0]!r} (a typo would silently turn a command off)")
     timeout = raw.get("timeout_sec", DEFAULT_TIMEOUT_SEC)
     if isinstance(timeout, bool) or not isinstance(timeout, int) or not MIN_TIMEOUT_SEC <= timeout <= MAX_TIMEOUT_SEC:
         raise ValueError(f"timeout_sec must be a whole number from {MIN_TIMEOUT_SEC} to {MAX_TIMEOUT_SEC}")
+    verify = raw.get("verify", [])
+    if not isinstance(verify, list) or len(verify) > MAX_VERIFY or not all(isinstance(v, str) and NAME_PATTERN.fullmatch(v) for v in verify):
+        raise ValueError(f"verify must be a list of up to {MAX_VERIFY} plain container names")
     entry = Entry(
         redeploy=_argv(raw["redeploy"], "redeploy") if "redeploy" in raw else None,
         rollback=_argv(raw["rollback"], "rollback") if "rollback" in raw else None,
         timeout_sec=timeout,
+        verify=tuple(verify),
     )
     if entry.redeploy is None and entry.rollback is None:
         raise ValueError("an entry needs a redeploy or a rollback command")

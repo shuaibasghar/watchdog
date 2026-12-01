@@ -68,6 +68,8 @@ class MetricsIn(BaseModel):
     updates: Any = None
     # The website's own libraries (names and versions from its lock files), sent now and then. Checked in libraries_store.
     libraries: Any = None
+    # What the collector learned about how the app is deployed (runbook names and their commands in words). Checked in runbooks_store.
+    runbooks: Any = None
 
     @field_validator("error_kind")
     @classmethod

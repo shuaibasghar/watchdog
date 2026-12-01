@@ -44,7 +44,24 @@ def load_site_context(db: Any, tenant_id: UUID, site_id: UUID) -> SiteContext | 
         .execute()
         .data
     )
-    return site_context_from_row(rows[0]) if rows else None
+    if not rows:
+        return None
+    context = site_context_from_row(rows[0])
+    # The runbooks the collector learned on the server (the whole app, each service) can be asked for without being typed into the list
+    # by hand. This only widens WHICH NAMES may be asked for: the switches, the limits and the owner's approval apply as before, and the
+    # collector still runs only what is written on its own server.
+    try:
+        learned = (
+            db.table("site_runbooks").select("runbooks").eq("site_id", str(site_id)).eq("tenant_id", str(tenant_id)).limit(1).execute().data
+        )
+    except Exception:  # noqa: BLE001 - without the table (not migrated yet) only the typed list is used
+        learned = []
+    names = [r["target"] for r in (learned[0].get("runbooks") if learned and isinstance(learned[0].get("runbooks"), list) else []) if isinstance(r, dict) and isinstance(r.get("target"), str)]
+    if names:
+        from dataclasses import replace
+
+        context = replace(context, allowed_targets=tuple(dict.fromkeys([*context.allowed_targets, *names])))
+    return context
 
 
 def load_past_commands(db: Any, tenant_id: UUID, site_id: UUID, now: datetime, exclude_id: str | None = None) -> list[PastCommand]:

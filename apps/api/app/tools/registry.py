@@ -71,6 +71,13 @@ TOOLS: dict[str, ToolSpec] = {
             read.get_expiry,
         ),
         ToolSpec(
+            "get_runbooks",
+            "How the app is deployed on the server (its Docker Compose projects, git branch and commit) and the runbooks that can be asked for: "
+            "redeploy or roll back the whole app, rebuild one service. Use it when the owner asks what you can do for the app, or how it is deployed.",
+            read.NoArgs,
+            read.get_runbooks,
+        ),
+        ToolSpec(
             "get_security",
             "Security: signs of an attack or someone probing the site, serious messages in the logs, and server packages that are "
             "out of date (security updates waiting, a restart needed). Use it for questions about attacks, vulnerabilities, "

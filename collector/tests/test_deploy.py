@@ -329,3 +329,56 @@ def test_a_deploy_with_parameters_or_a_bad_name_is_refused_before_anything_else(
 def test_the_restart_call_is_never_used_by_a_deploy(tmp_path):
     world = World(container(), [container()])
     assert executor(world, tmp_path).run(cmd()).ok  # World.restart raises if it is called
+
+
+# ---- a whole app: no label on a container is needed, every container named in "verify" must be running again
+
+class App:
+    """Several containers; they are all down until the app command has run, then they come back one after the other."""
+
+    def __init__(self, names, back_after=2, exit_code=0):
+        self.names, self.back_after, self.exit_code = names, back_after, exit_code
+        self.ran, self.polls, self.calls = False, 0, []
+
+    def inspect(self, name):
+        if not self.ran:
+            return container(running=False)
+        self.polls += 1
+        return container() if self.polls > self.back_after * len(self.names) else container(running=False)
+
+    def restart(self, name):
+        raise AssertionError("an app deploy must never use the restart call")
+
+    def run(self, argv, timeout, env):
+        self.calls.append((argv, env))
+        self.ran = True
+        return self.exit_code, "done"
+
+
+def app_entry(verify):
+    return {"app-shop": {"redeploy": [PROGRAM, "-c", "redeploy"], "rollback": [PROGRAM, "-c", "rollback"], "verify": verify}}
+
+
+def test_a_whole_app_is_redeployed_and_every_container_of_it_must_be_back(tmp_path):
+    app = App(["shop-web-1", "shop-db-1"])
+    result = executor(app, tmp_path, app_entry(["shop-web-1", "shop-db-1"])).run(cmd(target="app-shop"))
+    assert result.ok and "Redeployed app-shop" in result.output
+    assert app.calls[0][1]["WATCHDOG_TARGET"] == "app-shop" and "COLLECTOR_TOKEN" not in app.calls[0][1]
+
+
+def test_a_whole_app_is_not_called_back_while_one_of_its_containers_is_still_down(tmp_path):
+    app = App(["shop-web-1"], back_after=10_000)
+    result = executor(app, tmp_path, app_entry(["shop-web-1"]), verify=10).run(cmd(target="app-shop"))
+    assert not result.ok and "Not every container of app-shop came back up" in result.error
+
+
+def test_a_whole_app_rollback_runs_the_rollback_command(tmp_path):
+    app = App(["shop-web-1"], back_after=0)
+    result = executor(app, tmp_path, app_entry(["shop-web-1"])).run(cmd("rollback", target="app-shop"))
+    assert result.ok and "Rolled back app-shop" in result.output and app.calls[0][0] == (PROGRAM, "-c", "rollback")
+
+
+def test_a_failing_app_command_is_reported_with_its_output_and_nothing_is_verified(tmp_path):
+    app = App(["shop-web-1"], exit_code=2)
+    result = executor(app, tmp_path, app_entry(["shop-web-1"])).run(cmd(target="app-shop"))
+    assert not result.ok and "failed (exit 2)" in result.error and app.polls == 0

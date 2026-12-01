@@ -14,6 +14,10 @@
 #                   folders in WD_APP_PATHS=/a,/b, are searched for package-lock.json, requirements.txt, Pipfile.lock, poetry.lock and
 #                   composer.lock, so WatchDog can say which library versions have known security problems; the service user gets read
 #                   access to THOSE FILES ONLY, not to the rest of the folder, so a .env next to them stays private)
+#   WD_RUNBOOKS=1   learn, once, how the app is deployed here (its Docker Compose projects, whether the folder is a git repository, who owns
+#                   it) and write runbooks to redeploy the whole app, roll it back (to the version that was running before the last
+#                   redeploy) and rebuild each service. They only run after you approve a request, and only as the owner of the
+#                   project's folder. See collector/profile.py for exactly what is written. Run the command again to learn again.
 #   WD_DOCKER=0     do not look at Docker (by default Docker is used when it is found on the server: every container is
 #                   listed with its state and its error lines, and the service gets read access to the Docker socket)
 #   WD_INTERVAL=30  seconds between samples
@@ -149,6 +153,19 @@ $extra"; done
   echo "$LIB_FOLDERS" | while IFS= read -r folder; do [ -n "$folder" ] && grant_lock_access "$folder"; done
 fi
 
+# ---- runbooks: learn how the app is deployed, once, and write what the collector may run after an approval (root only)
+RUNBOOKS_DONE=0
+if [ "${WD_RUNBOOKS:-}" = "1" ]; then
+  say "Learning how your app is deployed ..."
+  if [ "$DOCKER_ON" != "1" ]; then
+    say "  Docker was not found, so there is nothing to learn (runbooks need Docker Compose)."
+  elif PYTHONPATH="$DIR" "$DIR/venv/bin/python" -m collector.profile --apply; then
+    RUNBOOKS_DONE=1
+  else
+    say "  The runbooks could not be written (see the message above). The collector still works without them."
+  fi
+fi
+
 say "3/4 Writing the settings to $ENV_FILE (private) ..."
 if [ "$KEEP" = "1" ]; then
   get_old() { sed -n "s/^$1=//p" "$ENV_FILE" | head -n1; }
@@ -160,6 +177,7 @@ fi
 # Lines somebody added by hand (for example ALLOW_ACTIONS) are kept; the ones this script manages are written again.
 MANAGED='API_URL|COLLECTOR_TOKEN|SITE_URL|COLLECT_INTERVAL_SEC|SERVICES_DOCKER|SERVICES_DOCKER_ALL|LOGS_DOCKER|CADDY_LOG_PATH|CADDY_JOURNAL|NGINX_ACCESS_LOG|NGINX_ERROR_LOG|APP_PATHS|CHECK_LIBRARIES'
 [ -n "${WD_ACTIONS:-}" ] && MANAGED="$MANAGED|ALLOW_ACTIONS"
+[ "$RUNBOOKS_DONE" = "1" ] && MANAGED="$MANAGED|DEPLOY_CONFIG"
 EXTRA=""
 [ -f "$ENV_FILE" ] && EXTRA="$(grep -Ev "^($MANAGED)=" "$ENV_FILE" || true)"
 umask 077
@@ -173,6 +191,7 @@ umask 077
   [ "$CADDY_JOURNAL" = "1" ] && printf 'CADDY_JOURNAL=true\n'
   [ -n "$APP_PATHS" ] && printf 'APP_PATHS=%s\n' "$APP_PATHS"
   [ "${WD_LIBRARIES:-}" = "0" ] && printf 'CHECK_LIBRARIES=false\n'
+  [ "$RUNBOOKS_DONE" = "1" ] && printf 'DEPLOY_CONFIG=/etc/watchdog-collector/deploy.json\n'
   [ -n "$NGINX_ACCESS" ] && printf 'NGINX_ACCESS_LOG=%s\n' "$NGINX_ACCESS"
   [ -n "$NGINX_ERROR" ] && printf 'NGINX_ERROR_LOG=%s\n' "$NGINX_ERROR"
   [ "${WD_ACTIONS:-}" = "1" ] && printf 'ALLOW_ACTIONS=true\n'

@@ -314,6 +314,7 @@ const TOOL_TITLES: Record<string, string> = {
   get_traffic: "Read the traffic",
   get_expiry: "Checked the certificate and domain expiry",
   get_security: "Checked security and package updates",
+  get_runbooks: "Looked at how the app is deployed",
 };
 
 const OUTCOMES: AgentOutcome[] = ["answered", "unsure", "refused", "clarify", "report_limit", "action_proposed", "command", "step_limit", "budget", "error"];

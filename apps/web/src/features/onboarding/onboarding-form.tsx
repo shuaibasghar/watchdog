@@ -97,7 +97,7 @@ export function OnboardingForm({ needsOrganization }: { needsOrganization: boole
           className={inputClass}
         />
         <p className="text-xs opacity-60">
-          With the country code. You can leave it empty for now. Checking the number with a code is not switched on yet.
+          With the country code, for example +923001234567. You can add it later in Settings.
         </p>
       </div>
 

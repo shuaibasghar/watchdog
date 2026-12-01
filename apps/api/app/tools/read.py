@@ -439,6 +439,30 @@ def get_expiry(ctx: ToolContext, _args: NoArgs) -> tuple[dict[str, Any], str]:
     return data, ", ".join(parts)
 
 
+# ---- get_runbooks
+
+def get_runbooks(ctx: ToolContext, _args: NoArgs) -> tuple[dict[str, Any], str]:
+    """How the app is deployed on the server and what WatchDog can run after an approval (learned once by the collector)."""
+    _site_row(ctx)
+    rows = ctx.db.table("site_runbooks").select("projects,runbooks,reported_at").eq("site_id", str(ctx.site_id)).eq("tenant_id", str(ctx.tenant_id)).limit(1).execute().data
+    if not rows:
+        return (
+            {"learned": False, "note": "The collector has not learned how the app is deployed. The owner runs the install command again with WD_RUNBOOKS=1; "
+                                       "until then only restarts of labelled containers and the owner's own deploy file can be used."},
+            "nothing learned yet",
+        )
+    row = rows[0]
+    runbooks = [
+        {"target": r.get("target"), "kind": r.get("kind"), "actions": r.get("actions"), "commands": r.get("commands"), "containers_checked_afterwards": r.get("verify")}
+        for r in (row.get("runbooks") or [])[:40]
+    ]
+    return (
+        {"learned": True, "projects": row.get("projects") or [], "runbooks": runbooks, "learned_hours_ago": round(_minutes_ago(ctx, row["reported_at"]) / 60, 1),
+         "rule": "Only a restart, a redeploy or a rollback of these names can be asked for, and only the owner's approval runs it."},
+        f"{len(runbooks)} runbook(s) learned",
+    )
+
+
 # ---- get_security
 
 SECURITY_TYPES = ("security_probe", "suspected_attack", "log_alert", "outdated_packages")

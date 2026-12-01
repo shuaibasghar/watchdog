@@ -15,6 +15,8 @@ _ACTIONS = {
 
 
 def describe(action: str, target: str) -> str:
+    if target.startswith("app-") and action in ("redeploy", "rollback"):
+        return f"{'Redeploy' if action == 'redeploy' else 'Roll back'} the whole app ({target[4:]})"
     return _ACTIONS.get(action, f"{action} {target}").format(target=target)
 
 
@@ -32,9 +34,15 @@ def runs(action: str, target: str) -> str:
     }.get(action, f"it runs {action} on {target}")
 
 
-def request_line(action: str, target: str, command_id: str) -> str:
-    """The sentence that states the request itself, added by code to an answer (never left to the model's wording)."""
+def request_line(action: str, target: str, command_id: str, commands: list[str] | None = None) -> str:
+    """The sentence that states the request itself, added by code to an answer (never left to the model's wording).
+
+    `commands`: for a runbook the collector learned, the commands it will run, in words (written by the collector's own templates)."""
+    what = (
+        f"it runs, on your server and as the owner of the project folder: {'; '.join(commands)}"
+        if commands else runs(action, target)
+    )
     return (
-        f"Request {code_of(command_id)} (waiting for you): {describe(action, target)}. If you approve, {runs(action, target)}. "
+        f"Request {code_of(command_id)} (waiting for you): {describe(action, target)}. If you approve, {what}. "
         "Nothing runs unless you approve. WatchDog cannot install updates or run any other command."
     )

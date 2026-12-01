@@ -7,6 +7,7 @@ from app.alert_settings import thresholds_for
 from app.deps import CurrentSite, get_current_site
 from app.environment_store import store_environment
 from app.libraries_store import store_libraries
+from app.runbooks_store import store_runbooks
 from app.logs_store import store_logs
 from app.rules.store import apply_evaluation, run_rules
 from app.schemas import MetricsIn
@@ -31,7 +32,7 @@ def ingest(
     """
     db = get_supabase()
     # The containers and the log lines go to their own tables, not into the metrics row.
-    sample = payload.model_dump(mode="json", exclude={"services", "logs", "traffic", "environment", "updates", "libraries"})
+    sample = payload.model_dump(mode="json", exclude={"services", "logs", "traffic", "environment", "updates", "libraries", "runbooks"})
 
     # site_id and tenant_id come from the token lookup, not from the request body.
     row = {"site_id": str(site.id), "tenant_id": str(site.tenant_id), **sample, **traffic_columns(payload.traffic)}
@@ -90,6 +91,13 @@ def ingest(
                 store_environment(db, site.tenant_id, site.id, payload.environment)
             except Exception:
                 log.exception("could not store the environment of site %s", site.id)
+
+        # The runbooks the collector learned (how the app is deployed). Names and words only; what runs stays on the server.
+        if fresh and payload.runbooks is not None:
+            try:
+                store_runbooks(db, site.tenant_id, site.id, payload.runbooks)
+            except Exception:
+                log.exception("could not store the runbooks of site %s", site.id)
 
         # The website's own libraries. They are looked up in the vulnerability database a little later by the library job.
         if fresh and payload.libraries is not None:
