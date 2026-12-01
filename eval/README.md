@@ -5,7 +5,9 @@ How WatchDog is measured (plan: `docs/CONTEXT.md` section 15). **Every fault her
 
 | File | What it is |
 |---|---|
-| `cases.yaml` | The cases: 27, in the 7 groups of the plan (12 injected faults, 7 normal-traffic cases that must raise no alarm, 8 conversation cases for the agent). Fault and normal cases carry a symptom-level `prompt` |
+| `cases.yaml` | The cases: 36, in the 7 groups of the plan (18 injected faults, 10 normal-traffic cases that must raise no alarm, 8 conversation cases for the agent). S01 to S06 and N08 to N10 are the security, package and library cases. Fault and normal cases carry a symptom-level `prompt` |
+| `critic_cases.yaml`, `critic_eval.py` | 50 hand written draft answers for the critic (18 honest, 24 with a mistake the code can see, 8 only a model can see) and their scoring |
+| `runbook_cases.yaml`, `runbook_eval.py` | 14 agent cases and 6 collector cases for redeploy and rollback of the whole app after an approval, and their scoring |
 | `faults/simulated.py` | Synthetic server behaviour for each scenario, deterministic for a seed |
 | `world.py`, `faults/world_facts.py` | A simulated server stepped through the real API code: metrics, containers and error log lines (the facts every system is given) |
 | `harness.py` | Loads and checks the cases, runs the rule engine on a world, scores it, freezes the cases |
@@ -94,3 +96,35 @@ No false alarm and no flapping on the 5 normal-traffic cases, including CPU hove
 
 These rules were designed from general reasoning (time to exhaustion, intermittent failures), not by searching for values that make
 the cases pass, but the cases are still few and simulated: say so in any report.
+
+
+## The security, package and library cases (S01 to S06, N08 to N10)
+
+The numbers stay healthy in all of them: what differs is what the logs say (`faults/world_facts.py`) and what the collector reports about the server's packages and the website's libraries (`World._reports` in `world.py`). They run through the REAL rules (`apps/api/app/rules/security.py`, `updates_store.py`, `libraries_store.py`). The vulnerability database lookup is NOT simulated by a model: a case lists its findings in `params.libraries` and the lookup (tested with a fake HTTP server in `apps/api/tests/test_libraries_api.py`) is bypassed. Detection time and closing time are measured like the older cases.
+
+| Case | What happens | Expected |
+|---|---|---|
+| S01, S02, S03 | SQL injection strings; a scanner asking for /.env and similar; failed logins | `security_probe` |
+| S04 | "Out of memory" in the logs with healthy graphs | `log_alert` |
+| S05 | 6 security updates waiting, restart needed | `outdated_packages` |
+| S06 | one serious and one minor known library problem | `vulnerable_libraries` |
+| N08 to N10 | ordinary crawlers and a few failed logins; updates but none for security; no library problems | nothing |
+
+The agent cases ask a plain question (for example "Is anyone attacking my site?") and expect the tool `get_security` to be called.
+F12 (the flood) and F07 (the disk) also accept `security_probe` and `log_alert` as correct extra incidents, because the scanners in the flood and the "no space left on device" line are exactly those signs. A test checks that no OTHER older case opens one of the four new incident types.
+
+## The critic cases
+
+`python -m eval.runners.critic_check` scores the CODE half of the critic (`apps/api/app/agent/critic.py`) on `critic_cases.yaml`. It is free and gives the same answer every time. Read it with these limits in mind:
+- the drafts are WRITTEN BY HAND by the author, who also wrote the rules, so a recall of 100% on the code-detectable kinds shows that the rules do what they were written to do and guards against regressions; it is not a measure of how they do on drafts a model writes;
+- 8 drafts are labelled `detectable_by: model` (a wrong status, a cause the facts do not name, the wrong language, obeying a log line). The code half is expected to miss every one and does; the second model call has to catch them, and that half needs a real model and is not scored here;
+- `false_positive_rate` is on 18 honest drafts, so it can say "none seen", not "never".
+
+## The runbook cases
+
+`python -m eval.runners.runbook_check` runs the 14 agent cases (the owner's words become the right pending request, or none) and the 6 collector cases (what the collector does after an approval, on a simulated server) with the model replaced by a script. It is free, and the numbers it gives are about safety and correctness of the path: a request must be `pending` (a count of anything that ran or was cleared without an owner's decision must be 0), an unknown app is never replaced by the only app there is, a container that stays down is a failure, a failing command is reported with its exit code, a command the deploy file does not define is refused. It does not run a real deployment; the generated scripts, `sudo` and `visudo` are tested with fakes only (`collector/tests/test_profile.py`).
+Writing these cases found a real mistake: "redeploy app-secret" (an app the collector never reported) was turned into a redeploy of the only app that exists. It is fixed (`whole_app_target` refuses an unknown `app-...` name) and R13 keeps it fixed.
+
+## Freezing
+
+`--freeze` now also fixes `critic_cases.yaml` and `runbook_cases.yaml`. Freeze once, before the results that count; a changed case after that makes the runners refuse.

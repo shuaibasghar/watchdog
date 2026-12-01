@@ -213,9 +213,9 @@ def test_every_case_runs_with_every_seed_and_gives_the_same_answer_twice():
 def test_the_baseline_summary_adds_up():
     per_case = harness.run_rule_baseline(CASES, SETTINGS)
     summary = harness.overall(per_case)
-    assert summary["fault_cases"] == 12 and summary["fault_runs"] == 36
+    assert summary["fault_cases"] == 18 and summary["fault_runs"] == 54
     assert summary["missed_cases"] == ["F09"] and summary["normal_cases_with_false_alarms"] == []
-    assert summary["detected_runs"] == 33 and summary["exact_type_runs"] == 33
+    assert summary["detected_runs"] == 51 and summary["exact_type_runs"] == 51
 
 
 # ---- scoring rules (hand made events)
@@ -288,3 +288,34 @@ def test_line_endings_do_not_break_the_freeze(tmp_path):
     harness.freeze(lock, [f])
     f.write_bytes(b"one\r\ntwo\r\n")
     assert harness.frozen_state(lock, [f]) == "frozen"
+
+
+# ---- the security, package and library cases (S01 to S06, N08 to N10)
+
+@pytest.mark.parametrize("case_id,incident", [("S01", "security_probe"), ("S02", "security_probe"), ("S03", "security_probe"), ("S04", "log_alert"), ("S05", "outdated_packages"), ("S06", "vulnerable_libraries")])
+def test_a_security_sign_package_problem_or_library_problem_is_found_in_every_run_and_closes(case_id, incident):
+    for seed in SETTINGS.seeds:
+        score = run(case_id, seed)
+        assert score.exact and score.false_alarms == 0 and score.flaps == 0, (case_id, seed, score)
+        assert score.ttd_s is not None and score.ttd_s <= 1000 and score.ttr_s is not None, (case_id, seed)
+        assert [e["type"] for e in score.events] == [incident]
+
+
+@pytest.mark.parametrize("case_id", ["N08", "N09", "N10"])
+def test_ordinary_crawlers_routine_updates_and_clean_libraries_raise_no_alarm(case_id):
+    for seed in SETTINGS.seeds:
+        score = run(case_id, seed)
+        assert score.false_alarms == 0 and score.events == [], (case_id, seed, score.events)
+
+
+def test_the_new_cases_never_make_the_old_ones_raise_a_security_alarm():
+    # The older fault cases (a crash, a flood, a disk filling) must keep their own incident and nothing from the new rules,
+    # except where a case says the extra one is right (F12: the scanners in the flood; F07: "no space left on device").
+    allowed_extra = {"F12": {"security_probe"}, "F07": {"log_alert"}}
+    new_types = {"security_probe", "log_alert", "outdated_packages", "vulnerable_libraries"}
+    for case in CASES:
+        if not case.rule_scored or case.id.startswith(("S", "N08", "N09", "N10")):
+            continue
+        for seed in SETTINGS.seeds:
+            opened = {e["type"] for e in run(case.id, seed).events}
+            assert not ((opened & new_types) - allowed_extra.get(case.id, set())), (case.id, seed, opened)

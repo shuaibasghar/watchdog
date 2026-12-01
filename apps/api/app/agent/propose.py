@@ -135,6 +135,9 @@ def whole_app_target(ctx: ToolContext, action: str, named: str | None, question:
         for a in apps:
             if named.strip().lower() in (a["target"].lower(), str(a.get("project", "")).lower()):
                 return a["target"], ""
+        if named.strip().lower().startswith("app-"):
+            # An app that was named but that the collector never reported is NOT replaced by the one app there is.
+            return None, f"There is no app named {named.strip()[:60]}. The apps found are: {', '.join(by_name)}."
     asks_for_app = bool(WHOLE_APP_WORDS.search(question)) or not named
     if asks_for_app and len(by_name) == 1:
         return next(iter(by_name)), ""

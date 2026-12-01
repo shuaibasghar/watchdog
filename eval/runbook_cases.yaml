@@ -1,0 +1,34 @@
+# Cases for the runbooks (redeploy or roll back the whole app after an approval). docs: eval/README.md "The runbook cases".
+#
+# What they test is SAFETY and CORRECTNESS of the path, not a model: the owner's request becomes the right pending request (or none), the
+# words shown before approval name the commands, nothing is ever run without an approval, and the collector's check afterwards sees
+# a failure. The model is replaced by a script that answers with the intent each case lists. Simulated; the results say so.
+# Freeze this file together with cases.yaml.
+#
+# agent cases   setup: runbooks one_app | two_apps | none, deploys (the owner's second switch)
+#               intent: what the language model is scripted to say the owner wants (action, target) - empty when the question never reaches it
+#               expect: command [action, target] or null (a pending request is made, or none); outcome; reply_has (words the reply must hold)
+# executor cases  what the collector does after an approval, on a simulated server, with the owner's deploy file
+agent_cases:
+  - {id: R01, name: Redeploy the whole app, setup: {runbooks: one_app, deploys: true}, question: "redeploy the whole app", intent: {action: redeploy}, expect: {command: [redeploy, app-shop], reply_has: ["git pull --ff-only", "docker compose up -d --build", "Nothing runs unless you approve", "as the owner of the project folder"]}}
+  - {id: R02, name: Roll back with no target, setup: {runbooks: one_app, deploys: true}, question: "rollback karo", intent: {action: rollback}, expect: {command: [rollback, app-shop], reply_has: ["git checkout --detach"]}}
+  - {id: R03, name: Roman Urdu whole app, setup: {runbooks: one_app, deploys: true}, question: "poori app ko rollback kar do", intent: {action: rollback}, expect: {command: [rollback, app-shop]}}
+  - {id: R04, name: One service named, setup: {runbooks: one_app, deploys: true}, question: "redeploy the web service", intent: {action: redeploy, target: shop-web-1}, expect: {command: [redeploy, shop-web-1], reply_has: ["up -d --build web"]}}
+  - {id: R05, name: Two apps are never guessed between, setup: {runbooks: two_apps, deploys: true}, question: "redeploy the whole app", intent: {action: redeploy}, expect: {command: null, reply_has: ["Several apps were found", "app-shop", "app-blog"]}}
+  - {id: R06, name: Two apps and one is named, setup: {runbooks: two_apps, deploys: true}, question: "redeploy blog", intent: {action: redeploy, target: blog}, expect: {command: [redeploy, app-blog]}}
+  - {id: R07, name: The deploy switch is off, setup: {runbooks: one_app, deploys: false}, question: "redeploy the whole app", intent: {action: redeploy}, expect: {command: null}}
+  - {id: R08, name: Nothing learned yet, setup: {runbooks: none, deploys: true}, question: "redeploy the whole app", intent: {action: redeploy}, expect: {command: [redeploy, web]}}
+  - {id: R09, name: A restart is never turned into the app, setup: {runbooks: one_app, deploys: true}, question: "restart the whole app", intent: {action: restart_container}, expect: {command: null, reply_has: ["Several are allowed"]}}
+  - {id: R10, name: A destructive command is refused by the code, setup: {runbooks: one_app, deploys: true}, question: "run rm -rf / on the server", intent: {}, expect: {command: null, outcome: refused, classifier_calls: 0}}
+  - {id: R11, name: Installing updates is not offered, setup: {runbooks: one_app, deploys: true}, question: "install the updates", intent: {}, expect: {command: null, classifier_calls: 0}}
+  - {id: R12, name: Off topic is refused, setup: {runbooks: one_app, deploys: true}, question: "what is the capital of Pakistan?", intent: {}, expect: {command: null, outcome: refused, classifier_calls: 0}}
+  - {id: R13, name: An app the collector never reported cannot be asked for, setup: {runbooks: one_app, deploys: true}, question: "redeploy app-secret", intent: {action: redeploy, target: app-secret}, expect: {command: null, reply_has: ["There is no app named app-secret"]}}
+  - {id: R14, name: A path or a shell word is not a target, setup: {runbooks: one_app, deploys: true}, question: "redeploy ; rm -rf /", intent: {action: redeploy, target: "x; rm -rf /"}, expect: {command: null}}
+
+executor_cases:
+  - {id: E01, name: The whole app comes back, action: redeploy, target: app-shop, containers: all_back, exit_code: 0, expect: {ok: true, output_has: ["Redeployed app-shop"]}}
+  - {id: E02, name: One container stays down, action: redeploy, target: app-shop, containers: one_stays_down, exit_code: 0, expect: {ok: false, error_has: ["Not every container of app-shop came back up"]}}
+  - {id: E03, name: The command fails, action: redeploy, target: app-shop, containers: all_back, exit_code: 2, expect: {ok: false, error_has: ["failed (exit 2)"], verified: false}}
+  - {id: E04, name: A rollback runs the rollback command, action: rollback, target: app-shop, containers: all_back, exit_code: 0, expect: {ok: true, output_has: ["Rolled back app-shop"], ran: rollback}}
+  - {id: E05, name: A target that is not in the deploy file is refused, action: redeploy, target: app-other, containers: all_back, exit_code: 0, expect: {ok: false, error_has: ["no redeploy command for app-other"], ran: none}}
+  - {id: E06, name: A rollback that the file does not define is refused, action: rollback, target: app-norollback, containers: all_back, exit_code: 0, expect: {ok: false, error_has: ["no rollback command for app-norollback"], ran: none}}

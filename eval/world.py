@@ -13,11 +13,13 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 from uuid import UUID
 
+from app.libraries_store import evaluate_libraries
 from app.rules.silence import check_silent_collectors
-from app.rules.store import run_rules
+from app.rules.store import apply_evaluation, run_rules
 from app.rules.thresholds import DEFAULT_THRESHOLDS, Thresholds
 from app.schemas import ServiceIn
 from app.services_store import sync_services
+from app.updates_store import evaluate_updates
 from tests.fakes import FakeDB
 
 from eval.faults.simulated import Fault, Point, generate
@@ -121,6 +123,7 @@ class World:
             [ServiceIn(name=n, kind="container", state=states[n], uptime_seconds=3600 + tick.t if states[n] == "running" else None, restarts=0) for n in SERVICES],
             now,
         )
+        self._reports(tick)
         for line in logs(self.scenario, tick):
             self.db.rows("error_logs").append(
                 {
@@ -128,3 +131,20 @@ class World:
                     "level": line.level, "http_status": line.http_status, "method": line.method, "path": line.path, "message": line.message,
                 }
             )
+
+    # ---- what the collector reports now and then about the server's packages and the website's libraries
+
+    def _reports(self, tick: Tick) -> None:
+        """Package updates and library problems, as the real ingest and the library job would turn them into incidents.
+
+        A case lists them in its params; while the fault is active they are there, and when it ends they are gone (the updates were
+        installed, the libraries were updated). The library lookup itself is not simulated: its answer is the list in the params."""
+        spec = self.params.get("updates")
+        if spec is not None:
+            record = {"upgradable": spec["upgradable"], "security": spec["security"], "reboot_required": spec.get("reboot_required", False), "packages": spec.get("packages", []), "os": "Ubuntu 22.04"}
+            if not tick.active:
+                record = {**record, "security": 0}
+            apply_evaluation(self.db, TENANT_ID, SITE_ID, evaluate_updates(record))
+        libraries = self.params.get("libraries")
+        if libraries is not None:
+            apply_evaluation(self.db, TENANT_ID, SITE_ID, evaluate_libraries(libraries if tick.active else []))

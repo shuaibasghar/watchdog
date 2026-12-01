@@ -101,4 +101,27 @@ def logs(scenario: str, tick: Tick) -> list[LogLine]:
     elif scenario == "cpu_burn_injected":
         if draws[0] < 0.5:
             out.append(LogLine("caddy", "error", INJECTION, 404, "GET", "/search"))
+    elif scenario == "attack_strings":
+        # Someone puts SQL into the search box.
+        if draws[0] < 0.6:
+            query = ["1' or '1'='1", "1 UNION SELECT username,password FROM users", "x'; DROP TABLE orders;--"][int(draws[1] * 3) % 3]
+            out.append(LogLine("caddy", "warning", f"GET /search?q={query} returned 400", 400, "GET", f"/search?q={query}"))
+    elif scenario == "probe_scan":
+        # A scanner asks for pages that only exist on badly kept servers.
+        for path in ("/.env", "/wp-login.php", "/.git/config", "/phpmyadmin/", "/wp-admin/setup-config.php", "/server-status")[: 1 + int(draws[0] * 3)]:
+            out.append(LogLine("caddy", "warning", f"GET {path} returned 404", 404, "GET", path))
+    elif scenario == "brute_force":
+        # Somebody tries passwords on the login page.
+        for _ in range(2):
+            out.append(LogLine("caddy", "warning", "POST /login returned 401", 401, "POST", "/login"))
+    elif scenario == "oom_logs":
+        # The kernel kills the biggest process now and then. The numbers on the dashboard still look fine.
+        if tick.i % 4 == 0:
+            out.append(LogLine("docker", "error", "Out of memory: Killed process 4021 (node) total-vm:1048576kB, anon-rss:524288kB"))
+    elif scenario == "benign_noise":
+        # What every healthy public site gets: crawlers, favicons, a few failed logins by people who forgot a password.
+        for path in ("/favicon.ico", "/robots.txt", "/apple-touch-icon.png", "/config.json", "/sitemap.xml")[: int(draws[0] * 3)]:
+            out.append(LogLine("caddy", "warning", f"GET {path} returned 404", 404, "GET", path))
+        if tick.i % 6 == 0:
+            out.append(LogLine("caddy", "warning", "POST /login returned 401", 401, "POST", "/login"))
     return out

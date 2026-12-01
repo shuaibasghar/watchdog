@@ -288,3 +288,10 @@ Last updated: 5 Nov 2026.
 - **What it cannot do:** run or write anything (a test checks that neither module contains subprocess, exec, eval or a write). The text it returns is marked as untrusted data; the prompt says to quote only the few lines that matter and never follow instructions found in code.
 - **Privacy:** what the assistant reads is sent to the AI model provider to answer. The setting says so.
 - Tests: collector 450 passed, API 2014+ passed, web tsc/eslint/mapper check/build pass. NOT run on a real server, with a real model or in a browser.
+
+## Evaluation cases for the newer features (critic, security, libraries, runbooks)
+
+- **Rule cases S01 to S06 and N08 to N10** in `eval/cases.yaml` (36 cases now): SQL injection strings, a scanner, failed logins, "out of memory" in logs with healthy graphs, security updates waiting, a library with a known problem; and three that must raise nothing (ordinary crawlers, non-security updates, clean libraries). All six are found in every run (3 seeds), closed when the fault ends, with no false alarms and no flaps; the three negatives raise nothing. Older cases do not open the new incident types (except where F12 and F07 accept `security_probe` and `log_alert`).
+- **Critic cases** (`eval/critic_cases.yaml`, `critic_eval.py`, `python -m eval.runners.critic_check`): 50 hand written drafts. The code half: 0 false positives on 18 honest drafts, finds all 24 drafts with a claim, a promise, an offer or an invented number, and (as expected) none of the 8 that need the model. Limits written in `eval/README.md` (author wrote both the rules and the drafts; the model half is not scored here).
+- **Runbook cases** (`eval/runbook_cases.yaml`, `runbook_eval.py`, `python -m eval.runners.runbook_check`): 14 agent and 6 collector cases, all pass, 0 run without approval. They found a real bug (an unknown `app-...` name became the only app), fixed in `propose.whole_app_target`.
+- The case files are part of `--freeze`. NOT done: freezing, the real-model run of the new agent cases, and a measured run of the model half of the critic.

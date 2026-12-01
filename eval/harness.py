@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parent
 CASES_FILE = ROOT / "cases.yaml"
 LOCK_FILE = ROOT / "cases.lock"
 # Everything a case result depends on is frozen: the case list and the scenario code.
-FROZEN_FILES = [CASES_FILE, ROOT / "faults" / "simulated.py", ROOT / "faults" / "world_facts.py"]
+FROZEN_FILES = [CASES_FILE, ROOT / "faults" / "simulated.py", ROOT / "faults" / "world_facts.py", ROOT / "critic_cases.yaml", ROOT / "runbook_cases.yaml"]
 
 # The rule engine and the in-memory database used to run it live in apps/api.
 # The approval path runs the collector's own Executor on the simulated server (eval/sim_collector.py). The collector is

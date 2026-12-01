@@ -220,6 +220,17 @@ SCENARIOS: dict[str, Callable[[Context, Point], Point | None]] = {
     "traffic_ramp": sc_traffic_ramp,
     "threshold_hover": sc_threshold_hover,
     "diurnal_load": sc_diurnal_load,
+    # Security, package and library cases: the numbers stay healthy. What differs is what the logs say (world_facts.py) and what the
+    # collector reports about the server's packages and the website's libraries (world.py).
+    "attack_strings": sc_healthy,
+    "probe_scan": sc_healthy,
+    "brute_force": sc_healthy,
+    "oom_logs": sc_healthy,
+    "benign_noise": sc_healthy,
+    "pending_updates": sc_healthy,
+    "clean_updates": sc_healthy,
+    "vulnerable_libs": sc_healthy,
+    "clean_libs": sc_healthy,
 }
 
 
