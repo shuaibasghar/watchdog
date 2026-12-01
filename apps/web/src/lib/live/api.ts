@@ -249,6 +249,12 @@ export async function setDeploysEnabled(siteId: string, enabled: boolean): Promi
   return getSite(siteId);
 }
 
+/** The switch that lets the assistant read the website's code (read only; the collector must also allow it). */
+export async function setCodeAccess(siteId: string, enabled: boolean): Promise<Site> {
+  await apiFetch(`/sites/${siteId}/settings`, { method: "POST", body: { code_access: enabled } });
+  return getSite(siteId);
+}
+
 export async function setAllowedTargets(siteId: string, targets: string[]): Promise<Site> {
   await apiFetch(`/sites/${siteId}/settings`, { method: "POST", body: { allowed_targets: targets } });
   return getSite(siteId);

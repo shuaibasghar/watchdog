@@ -28,6 +28,7 @@ import {
 } from "../src/lib/live/mappers.ts";
 import { describeDetected } from "../src/lib/detected.ts";
 import { signupOutcome, validateSignup } from "../src/features/auth/signup-rules.ts";
+import { buildInstallCommand } from "../src/lib/install-command.ts";
 import { MAX_PENDING_CHARS, SseParser } from "../src/lib/sse.ts";
 
 let failures = 0;
@@ -189,6 +190,25 @@ check("evidence: containers that are down are named, never shown as [object Obje
   assert.equal(text, "services: staging-redis-1 (stopped for 12 min, 2 restarts), staging-nginx-1 (restarting)");
   assert.ok(!text.includes("[object Object]"));
   assert.ok(!describeEvidence({ nested: { a: { b: 1 } }, list: [{ x: 1 }] }).includes("[object Object]"));
+});
+check("install command: the base one, and the two choices only when they are chosen", () => {
+  const base = { apiUrl: "https://wd.example.com/api", token: "wd_abc-123", siteUrl: "https://dsgro.tech/" };
+  assert.equal(buildInstallCommand(base), "curl -fsSL https://wd.example.com/api/collector/install.sh | sudo WD_API_URL='https://wd.example.com/api' WD_TOKEN='wd_abc-123' WD_SITE_URL='https://dsgro.tech/' sh");
+  assert.ok(!buildInstallCommand(base).includes("WD_ACTIONS") && !buildInstallCommand(base).includes("WD_RUNBOOKS"));
+  assert.match(buildInstallCommand({ ...base, allowActions: true }), /WD_SITE_URL='https:\/\/dsgro.tech\/' WD_ACTIONS=1 sh$/);
+  assert.match(buildInstallCommand({ ...base, learnDeployment: true }), / WD_RUNBOOKS=1 sh$/);
+  const both = buildInstallCommand({ ...base, allowActions: true, learnDeployment: true });
+  assert.ok(both.includes("WD_ACTIONS=1 WD_RUNBOOKS=1 sh"));
+});
+check("install command: reading the code is only added when chosen", () => {
+  const base = { apiUrl: "https://wd.example.com/api", token: "wd_x", siteUrl: "https://s/" };
+  assert.ok(!buildInstallCommand(base).includes("WD_CODE"));
+  assert.match(buildInstallCommand({ ...base, allowCodeRead: true }), / WD_CODE=1 sh$/);
+  assert.ok(buildInstallCommand({ ...base, allowActions: true, learnDeployment: true, allowCodeRead: true }).includes("WD_ACTIONS=1 WD_RUNBOOKS=1 WD_CODE=1 sh"));
+});
+check("install command: a quote inside a value cannot end the quoting", () => {
+  const text = buildInstallCommand({ apiUrl: "https://x/api", token: "a'; rm -rf / #", siteUrl: "https://s/" });
+  assert.ok(text.includes("WD_TOKEN='a'\\''; rm -rf / #'"));
 });
 check("evidence: very long text is cut", () => assert.ok(describeEvidence({ values: Array(500).fill(12345) }).length <= 400));
 check("incident: in-progress statuses are all 'open'", () => {

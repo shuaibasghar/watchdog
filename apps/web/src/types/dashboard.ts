@@ -90,6 +90,8 @@ export type Site = {
   actionsEnabled: boolean;
   /** A second switch, only for redeploy and rollback (they run the owner's own deploy command). Off until turned on. */
   deploysEnabled: boolean;
+  /** The owner let the assistant READ the website's code and configuration (read only; secrets are never shown). */
+  codeAccess: boolean;
   latest: LatestMetrics | null;
   openIncidents: number;
   /** The collector on the server. Offline means the site status is "unknown". */

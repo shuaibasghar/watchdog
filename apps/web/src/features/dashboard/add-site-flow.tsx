@@ -9,6 +9,7 @@ import { LoadError, Loading } from "@/components/ui/query-state";
 import { useToast } from "@/components/ui/toast";
 import type { Proxy, Runtime } from "@/types/dashboard";
 import { useAddSite, useSite, useVerifySite } from "./hooks";
+import { InstallCommand } from "./install-command";
 
 const RUNTIMES: { value: Runtime; label: string; hint: string }[] = [
   { value: "docker", label: "Docker", hint: "Your site runs in containers." },
@@ -252,7 +253,6 @@ function TokenStep({ siteId, token }: { siteId: string; token: string }) {
     "COLLECT_INTERVAL_SEC=30",
   ].join("\n");
   const siteUrl = site?.url ?? "https://your-domain";
-  const installCommand = `curl -fsSL ${apiUrl}/collector/install.sh | sudo WD_API_URL='${apiUrl}' WD_TOKEN='${token}' WD_SITE_URL='${siteUrl}' sh`;
 
   return (
     <Card className="space-y-5">
@@ -270,11 +270,7 @@ function TokenStep({ siteId, token }: { siteId: string; token: string }) {
       </div>
 
       <div>
-        <p className="mb-1 text-xs font-medium uppercase tracking-wide opacity-60">Install on your server (one command)</p>
-        <div className="flex items-start gap-2">
-          <pre className="min-w-0 flex-1 overflow-x-auto rounded-lg bg-foreground/10 px-3 py-2 text-xs whitespace-pre-wrap break-all">{installCommand}</pre>
-          <CopyButton value={installCommand} label="Copy" />
-        </div>
+        <InstallCommand token={token} siteUrl={siteUrl} />
         <p className="mt-2 text-xs opacity-60">
           Log in to your server (SSH), paste this and press Enter. It installs the collector, saves the settings privately and keeps it running, also
           after a reboot. The site turns green here within a minute. The command contains your token, so do not share it.

@@ -41,7 +41,7 @@ def stored(db, site=SITE):
 
 def test_actions_start_off_and_the_owner_can_turn_them_on_and_off(client, db):
     assert "actions_enabled" not in stored(db)
-    assert change(client, actions_enabled=True).json() == {"actions_enabled": True, "deploys_enabled": False, "allowed_targets": ["web"]}
+    assert change(client, actions_enabled=True).json() == {"actions_enabled": True, "deploys_enabled": False, "code_access": False, "allowed_targets": ["web"]}
     assert stored(db)["actions_enabled"] is True
     assert change(client, actions_enabled=False).json()["actions_enabled"] is False
     assert stored(db)["actions_enabled"] is False
@@ -49,7 +49,7 @@ def test_actions_start_off_and_the_owner_can_turn_them_on_and_off(client, db):
 
 def test_the_allowed_list_is_replaced_and_duplicates_are_dropped(client, db):
     response = change(client, allowed_targets=["web", "worker", "web"])
-    assert response.json() == {"actions_enabled": False, "deploys_enabled": False, "allowed_targets": ["web", "worker"]}
+    assert response.json() == {"actions_enabled": False, "deploys_enabled": False, "code_access": False, "allowed_targets": ["web", "worker"]}
     assert stored(db)["containers"] == ["web", "worker"]
     assert change(client, allowed_targets=[]).json()["allowed_targets"] == []
 

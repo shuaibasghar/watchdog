@@ -14,6 +14,7 @@ from app.db.client import get_supabase
 from app.domain_job import domain_loop
 from app.external_job import external_loop
 from app.libraries_store import library_loop
+from app.code_reads_api import router as code_reads_router
 from app.signup_api import router as signup_router
 from app.ingest import router as ingest_router
 from app.onboarding import router as onboarding_router
@@ -62,6 +63,7 @@ app.include_router(commands_router)
 app.include_router(collector_commands_router)
 app.include_router(collector_install_router)
 app.include_router(signup_router)
+app.include_router(code_reads_router)
 
 
 @app.get("/health")

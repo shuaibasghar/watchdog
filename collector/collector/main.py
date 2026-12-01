@@ -19,6 +19,7 @@ from collector.metrics import collect_system_metrics, prime
 from collector.sender import Sender, build_payload
 from collector.services import ServiceReader
 from collector.site_check import check_site
+from collector.codepoller import CodeReadApi, run_code_poller
 from collector.libraries import LibrariesReporter, compose_folders, read_libraries
 from collector.profile import RunbooksReporter, read_report
 from collector.updates import UpdatesReporter, read_updates
@@ -150,6 +151,11 @@ def run() -> int:
         kwargs={"allow_actions": settings.allow_actions, "interval_sec": settings.command_poll_sec, "stop": stop},
     )
     poller.start()
+    if settings.allow_code_read:
+        threading.Thread(
+            target=run_code_poller, args=(CodeReadApi(settings.api_url, settings.collector_token), library_roots, stop), name="code-reads", daemon=True,
+        ).start()
+        log.info("the assistant may read the website's code when the owner has allowed it for the site")
 
     prime()
     stop.wait(1)  # let the CPU counters cover a moment before the first reading

@@ -62,7 +62,7 @@ def add_log(db, message="boom", *, site=SITE, tenant=TENANT, minutes_ago=5, **ov
 # ---- the registry
 
 def test_seven_read_tools_exist_and_none_of_them_is_an_action():
-    assert set(TOOLS) == {"get_status", "get_container_status", "get_metrics", "get_error_logs", "get_incidents", "get_traffic", "get_expiry", "get_security", "get_runbooks"}
+    assert set(TOOLS) == {"get_status", "get_container_status", "get_metrics", "get_error_logs", "get_incidents", "get_traffic", "get_expiry", "get_security", "get_runbooks", "read_code"}
 
 
 def test_no_tool_takes_a_site_or_tenant_id():

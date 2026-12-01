@@ -18,6 +18,8 @@
 #                   it) and write runbooks to redeploy the whole app, roll it back (to the version that was running before the last
 #                   redeploy) and rebuild each service. They only run after you approve a request, and only as the owner of the
 #                   project's folder. See collector/profile.py for exactly what is written. Run the command again to learn again.
+#   WD_CODE=1      let the assistant READ the website's code and configuration when you also allow it for the site in the dashboard (read only;
+#                   never .env files, keys or certificates; only inside the project folders; secrets in what it reads are hidden)
 #   WD_DOCKER=0     do not look at Docker (by default Docker is used when it is found on the server: every container is
 #                   listed with its state and its error lines, and the service gets read access to the Docker socket)
 #   WD_INTERVAL=30  seconds between samples
@@ -175,7 +177,7 @@ else
   INTERVAL="${WD_INTERVAL:-30}"
 fi
 # Lines somebody added by hand (for example ALLOW_ACTIONS) are kept; the ones this script manages are written again.
-MANAGED='API_URL|COLLECTOR_TOKEN|SITE_URL|COLLECT_INTERVAL_SEC|SERVICES_DOCKER|SERVICES_DOCKER_ALL|LOGS_DOCKER|CADDY_LOG_PATH|CADDY_JOURNAL|NGINX_ACCESS_LOG|NGINX_ERROR_LOG|APP_PATHS|CHECK_LIBRARIES'
+MANAGED='API_URL|COLLECTOR_TOKEN|SITE_URL|COLLECT_INTERVAL_SEC|SERVICES_DOCKER|SERVICES_DOCKER_ALL|LOGS_DOCKER|CADDY_LOG_PATH|CADDY_JOURNAL|NGINX_ACCESS_LOG|NGINX_ERROR_LOG|APP_PATHS|CHECK_LIBRARIES|ALLOW_CODE_READ'
 [ -n "${WD_ACTIONS:-}" ] && MANAGED="$MANAGED|ALLOW_ACTIONS"
 [ "$RUNBOOKS_DONE" = "1" ] && MANAGED="$MANAGED|DEPLOY_CONFIG"
 EXTRA=""
@@ -191,6 +193,7 @@ umask 077
   [ "$CADDY_JOURNAL" = "1" ] && printf 'CADDY_JOURNAL=true\n'
   [ -n "$APP_PATHS" ] && printf 'APP_PATHS=%s\n' "$APP_PATHS"
   [ "${WD_LIBRARIES:-}" = "0" ] && printf 'CHECK_LIBRARIES=false\n'
+  [ "${WD_CODE:-}" = "1" ] && printf 'ALLOW_CODE_READ=true\n'
   [ "$RUNBOOKS_DONE" = "1" ] && printf 'DEPLOY_CONFIG=/etc/watchdog-collector/deploy.json\n'
   [ -n "$NGINX_ACCESS" ] && printf 'NGINX_ACCESS_LOG=%s\n' "$NGINX_ACCESS"
   [ -n "$NGINX_ERROR" ] && printf 'NGINX_ERROR_LOG=%s\n' "$NGINX_ERROR"

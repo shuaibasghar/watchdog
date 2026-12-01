@@ -42,6 +42,8 @@ class SiteSettingsIn(BaseModel):
     actions_enabled: StrictBool | None = None
     # A second, separate switch for redeploy and rollback (they run the owner's deploy command). Off by default.
     deploys_enabled: StrictBool | None = None
+    # Let the assistant READ the website's code and configuration (read only; the collector hides secrets and refuses .env files and keys). Off by default.
+    code_access: StrictBool | None = None
     allowed_targets: list[str] | None = Field(None, max_length=MAX_ALLOWED_TARGETS)
 
     @field_validator("allowed_targets")
@@ -266,7 +268,7 @@ def change_settings(site_id: UUID, body: SiteSettingsIn, user: CurrentUser = Dep
 
     Actions are off until the owner turns them on here. Every change goes to the audit log.
     """
-    if body.actions_enabled is None and body.deploys_enabled is None and body.allowed_targets is None:
+    if body.actions_enabled is None and body.deploys_enabled is None and body.code_access is None and body.allowed_targets is None:
         raise HTTPException(status_code=422, detail="nothing to change")
 
     db = get_supabase()
@@ -292,6 +294,8 @@ def change_settings(site_id: UUID, body: SiteSettingsIn, user: CurrentUser = Dep
         settings["actions_enabled"] = body.actions_enabled
     if body.deploys_enabled is not None:
         settings["deploys_enabled"] = body.deploys_enabled
+    if body.code_access is not None:
+        settings["code_access"] = body.code_access
     if body.allowed_targets is not None:
         settings[key] = body.allowed_targets
 
@@ -300,12 +304,13 @@ def change_settings(site_id: UUID, body: SiteSettingsIn, user: CurrentUser = Dep
         db, user.tenant_id, site["id"], "settings_changed", audit.owner(user.id),
         details={
             "site": site.get("name"), "actions_enabled": settings.get("actions_enabled") is True,
-            "deploys_enabled": settings.get("deploys_enabled") is True, "allowed_targets": settings.get(key, []),
+            "deploys_enabled": settings.get("deploys_enabled") is True, "code_access": settings.get("code_access") is True, "allowed_targets": settings.get(key, []),
         },
     )
     return {
         "actions_enabled": settings.get("actions_enabled") is True,
         "deploys_enabled": settings.get("deploys_enabled") is True,
+        "code_access": settings.get("code_access") is True,
         "allowed_targets": settings.get(key, []),
     }
 

@@ -130,7 +130,7 @@ const strings = (value: unknown): string[] =>
 
 // ---- sites
 
-export function readSettings(row: SiteRow): { runtime: Runtime; proxy: Proxy; actionsEnabled: boolean; deploysEnabled: boolean; allowedTargets: string[] } {
+export function readSettings(row: SiteRow): { runtime: Runtime; proxy: Proxy; actionsEnabled: boolean; deploysEnabled: boolean; codeAccess: boolean; allowedTargets: string[] } {
   const settings = isRecord(row.settings) ? row.settings : {};
   return {
     runtime: settings.runtime === "pm2" ? "pm2" : "docker",
@@ -139,6 +139,8 @@ export function readSettings(row: SiteRow): { runtime: Runtime; proxy: Proxy; ac
     actionsEnabled: settings.actions_enabled === true,
     // Its own switch: a real true only, and turning actions on does not turn it on.
     deploysEnabled: settings.deploys_enabled === true,
+    // Reading the code is off unless the owner turned it on: a real true only.
+    codeAccess: settings.code_access === true,
     allowedTargets: [...strings(settings.containers), ...strings(settings.processes)],
   };
 }
@@ -225,6 +227,7 @@ export function mapSite(row: SiteRow, status: StatusRow | undefined, open: Incid
     proxy: settings.proxy,
     actionsEnabled: settings.actionsEnabled,
     deploysEnabled: settings.deploysEnabled,
+    codeAccess: settings.codeAccess,
     latest: status
       ? {
           cpu: status.cpu_percent ?? 0,
@@ -315,6 +318,7 @@ const TOOL_TITLES: Record<string, string> = {
   get_expiry: "Checked the certificate and domain expiry",
   get_security: "Checked security and package updates",
   get_runbooks: "Looked at how the app is deployed",
+  read_code: "Read the code",
 };
 
 const OUTCOMES: AgentOutcome[] = ["answered", "unsure", "refused", "clarify", "report_limit", "action_proposed", "command", "step_limit", "budget", "error"];

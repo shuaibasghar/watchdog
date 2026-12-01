@@ -56,6 +56,9 @@ class Settings(BaseSettings):
     # composer.lock) so WatchDog can say which versions have known security problems. The folders Docker Compose started the containers from
     # are found by themselves; list more here, separated by commas. Only the folder name, the library names and versions are sent.
     check_libraries: bool = True
+    # Let the assistant READ the website's code and configuration (never secrets, never outside the project folders) when the owner has also
+    # switched it on for the site in the dashboard. Off unless this server's owner turns it on here (the install command: WD_CODE=1).
+    allow_code_read: bool = False
     app_paths: str = ""
     # Report EVERY container on the server (name, image, state, uptime, error lines), not only the labelled ones. Actions are not
     # affected: a restart still needs the label watchdog.allow=true on the container and ALLOW_ACTIONS here.

@@ -10,7 +10,8 @@ import { useSession } from "@/features/auth/use-session";
 import { useOnboarding } from "@/features/onboarding/use-onboarding";
 import type { Site } from "@/types/dashboard";
 import { describeDetected } from "@/lib/detected";
-import { usePeople, useRemoveSite, useRotateToken, useSetActions, useSetDeploys, useSites } from "./hooks";
+import { usePeople, useRemoveSite, useRotateToken, useSetActions, useSetCodeAccess, useSetDeploys, useSites } from "./hooks";
+import { InstallCommand } from "./install-command";
 import { AlertSettingsCard, AllowlistEditor, ChangeNumber, PeopleCard } from "./settings-extra";
 
 export function SettingsView() {
@@ -89,6 +90,7 @@ function SiteSettings({ site }: { site: Site }) {
   const toast = useToast();
   const setActions = useSetActions();
   const setDeploys = useSetDeploys();
+  const setCode = useSetCodeAccess();
   const rotate = useRotateToken();
   const remove = useRemoveSite();
   const [token, setToken] = useState<string | null>(null);
@@ -100,6 +102,16 @@ function SiteSettings({ site }: { site: Site }) {
       { siteId: site.id, enabled: !site.actionsEnabled },
       {
         onSuccess: (updated) => toast.success(updated.actionsEnabled ? "Actions turned on." : "Actions turned off."),
+        onError: (error) => toast.error(error.message),
+      },
+    );
+  }
+
+  function toggleCode() {
+    setCode.mutate(
+      { siteId: site.id, enabled: !site.codeAccess },
+      {
+        onSuccess: (updated) => toast.success(updated.codeAccess ? "The assistant may read your code now." : "The assistant can no longer read your code."),
         onError: (error) => toast.error(error.message),
       },
     );
@@ -204,6 +216,29 @@ function SiteSettings({ site }: { site: Site }) {
         </div>
       )}
 
+      {verified && (
+        <div className="mt-4 flex items-center justify-between gap-4 border-t border-foreground/10 pt-4">
+          <div className="text-sm">
+            <p className="font-medium">Let the assistant read my code</p>
+            <p className="text-xs opacity-60">
+              Read only, inside your project folders. It never shows .env files, keys or certificates, and hides passwords and tokens. What it reads is sent to the AI model to answer you.
+              The collector also has to allow it (install command: &quot;Let the assistant read my code&quot;).
+            </p>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={site.codeAccess}
+            aria-label={`Let the assistant read the code of ${site.name}`}
+            disabled={setCode.isPending}
+            onClick={toggleCode}
+            className={`relative h-6 w-11 shrink-0 rounded-full transition-colors disabled:opacity-40 ${site.codeAccess ? "bg-green-600" : "bg-foreground/30"}`}
+          >
+            <span aria-hidden className={`absolute top-0.5 left-0.5 size-5 rounded-full bg-white transition-transform ${site.codeAccess ? "translate-x-5" : ""}`} />
+          </button>
+        </div>
+      )}
+
       {verified && site.actionsEnabled && (
         <div className="mt-4 border-t border-foreground/10 pt-4">
           <AllowlistEditor siteId={site.id} />
@@ -213,14 +248,13 @@ function SiteSettings({ site }: { site: Site }) {
       {verified && (
         <div className="mt-4 space-y-3 border-t border-foreground/10 pt-4">
           <p className="text-xs opacity-60">
-            Collector: run <code className="rounded bg-foreground/10 px-1">python -m collector</code> on the server with the
-            token below in its .env file.
+            The collector is installed on the server with one command. Create a new token below to get that command again (for a new server, or to
+            update the collector).
           </p>
           {token && (
             <div className="rounded-lg border border-amber-500/50 bg-amber-500/10 p-3 text-sm">
               <p className="mb-2">
-                New collector token. It is shown only once, and the old one has stopped working. Put it in the .env file on
-                your server.
+                New collector token. It is shown only once, and the old one has stopped working. Run the command below on your server.
               </p>
               <div className="flex items-center gap-2">
                 <code className="min-w-0 flex-1 rounded bg-foreground/10 px-2 py-1 text-xs break-all">{token}</code>
@@ -228,6 +262,9 @@ function SiteSettings({ site }: { site: Site }) {
                 <button type="button" onClick={() => setToken(null)} className="text-xs underline">
                   Hide
                 </button>
+              </div>
+              <div className="mt-3">
+                <InstallCommand token={token} siteUrl={site.url} />
               </div>
             </div>
           )}

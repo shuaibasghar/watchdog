@@ -136,6 +136,14 @@ export function useSetDeploys() {
   });
 }
 
+export function useSetCodeAccess() {
+  const refresh = useRefreshAll();
+  return useMutation({
+    mutationFn: (input: { siteId: string; enabled: boolean }) => backend.setCodeAccess(input.siteId, input.enabled),
+    onSettled: refresh,
+  });
+}
+
 export function useAddSite() {
   const refresh = useRefreshAll();
   return useMutation({
