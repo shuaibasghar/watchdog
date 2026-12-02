@@ -103,6 +103,13 @@ def _pick_site(db: Any, tenant_id: UUID, text: str) -> tuple[dict | None, str]:
     return None, "Which site do you mean? " + ", ".join(s["name"] for s in sites[:8])
 
 
+def _make_llm(provider: Callable[[], AgentLLM], tenant_id: UUID) -> AgentLLM:
+    """The account's model (the provider and model it chose in the dashboard); a test's replacement is called as it is."""
+    from app.agent_api import make_llm  # here, not at the top: agent_api is a heavy module that imports a lot
+
+    return make_llm(provider, tenant_id)
+
+
 def _ask_agent(db: Any, provider: Callable[[], AgentLLM], user: CurrentUser, text: str, prior: list[tuple[str, str]], say: Say, now: datetime) -> None:
     site, problem = _pick_site(db, user.tenant_id, text)
     if site is None:
@@ -113,7 +120,7 @@ def _ask_agent(db: Any, provider: Callable[[], AgentLLM], user: CurrentUser, tex
         say.text(decision.message)
         return
     try:
-        llm = provider()
+        llm = _make_llm(provider, user.tenant_id)
     except HTTPException:
         say.text(NO_ASSISTANT)
         return
@@ -138,7 +145,7 @@ def _ask_agent(db: Any, provider: Callable[[], AgentLLM], user: CurrentUser, tex
     try:
         result = run_agent(
             text, ToolContext(db=db, tenant_id=user.tenant_id, site_id=site_id), llm,
-            recorder=RunRecorder(db, user.tenant_id, site_id, channel="whatsapp"), site_name=site["name"], model=get_settings().openai_model, history=prior,
+            recorder=RunRecorder(db, user.tenant_id, site_id, channel="whatsapp"), site_name=site["name"], model=getattr(llm, "model", None) or get_settings().openai_model, history=prior,
             on_step=lambda step: seen.append(step.summary[:60]) if step.type == "tool" else None, model_review=False,
         )
     finally:

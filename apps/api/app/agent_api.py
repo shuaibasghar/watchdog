@@ -16,6 +16,7 @@ from sse_starlette.sse import EventSourceResponse
 from app.agent.graph import MAX_QUESTION_LENGTH, run_agent
 from app import owner_commands
 from app.agent.limits import check_quota
+from app import ai_settings
 from app.agent.llm import AgentLLM, LLMNotConfigured, OpenAILLM, estimate_cost_usd
 from app.agent.recorder import RunRecorder
 from app.agent.schemas import AgentResult, TraceStep
@@ -47,16 +48,26 @@ class AskIn(BaseModel):
     history: list[Turn] = Field(default_factory=list, max_length=12)
 
 
-def get_llm() -> AgentLLM:
-    """The model the agent uses. A dependency, so tests can replace it with a scripted one."""
+def get_llm(tenant_id: UUID | None = None) -> AgentLLM:
+    """The model the agent uses. A dependency, so tests can replace it with a scripted one.
+
+    With a tenant it is the provider and the model that account chose in the dashboard (the key comes from the server's environment);
+    without one it is the server's default (OpenAI, OPENAI_MODEL)."""
     settings = get_settings()
     try:
-        return OpenAILLM(api_key=settings.openai_api_key, model=settings.openai_model)
-    except LLMNotConfigured:
+        if tenant_id is None:
+            return OpenAILLM(api_key=settings.openai_api_key, model=settings.openai_model)
+        return ai_settings.llm_for(get_supabase(), tenant_id)
+    except LLMNotConfigured as exc:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="The assistant is not set up on this server (no OPENAI_API_KEY).",
+            detail=f"The assistant is not set up on this server ({exc}). Add the key to the server's .env, or pick another provider in Settings.",
         )
+
+
+def make_llm(provider: Callable[..., AgentLLM], tenant_id: UUID) -> AgentLLM:
+    """The model for an account. The real `get_llm` is told the account; a replacement (a test's scripted model) is called as it is."""
+    return provider(tenant_id) if provider is get_llm else provider()
 
 
 def llm_provider(request: Request) -> Callable[[], AgentLLM]:
@@ -120,7 +131,7 @@ def _run(body: AskIn, user: CurrentUser, llm: AgentLLM, db: Any, site: dict, on_
         llm,
         recorder=RunRecorder(db, user.tenant_id, UUID(site["id"]), channel="web"),
         site_name=site["name"],
-        model=get_settings().openai_model,
+        model=getattr(llm, "model", None) or get_settings().openai_model,
         on_step=on_step,
         history=[(turn.role, turn.text) for turn in body.history],
     )
@@ -136,9 +147,9 @@ def ask(body: AskIn, user: CurrentUser = Depends(get_current_user), provider: Ca
     handled = owner_commands.handle(get_supabase(), user, body.question)
     if handled is not None:
         return _command_answer(handled)
-    llm = provider()
+    llm = make_llm(provider, user.tenant_id)
     db, site = _prepare(body, user)
-    return _answer(_run(body, user, llm, db, site), site, db, user)
+    return _answer(_run(body, user, llm, db, site), site, db, user, model=getattr(llm, "model", None))
 
 
 @router.post("/ask/stream")
@@ -156,7 +167,7 @@ async def ask_stream(body: AskIn, user: CurrentUser = Depends(get_current_user),
             yield {"event": "done", "data": json.dumps(_command_answer(handled))}
 
         return EventSourceResponse(only_answer(), headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
-    llm = provider()
+    llm = make_llm(provider, user.tenant_id)
     db, site = _prepare(body, user)
     queue: asyncio.Queue[tuple[str, Any]] = asyncio.Queue()
     loop = asyncio.get_running_loop()
@@ -167,7 +178,7 @@ async def ask_stream(body: AskIn, user: CurrentUser = Depends(get_current_user),
     def work() -> None:
         try:
             result = _run(body, user, llm, db, site, on_step=lambda step: push("step", _step_payload(step)))
-            push("done", _answer(result, site, db, user))
+            push("done", _answer(result, site, db, user, model=getattr(llm, "model", None)))
         except Exception:
             # `run_agent` does not raise, but the stream must always end properly.
             log.exception("the streamed agent run failed")
@@ -190,8 +201,8 @@ async def ask_stream(body: AskIn, user: CurrentUser = Depends(get_current_user),
     return EventSourceResponse(events(), headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
 
 
-def _answer(result: AgentResult, site: dict, db: Any = None, user: CurrentUser | None = None) -> dict:
-    model = get_settings().openai_model
+def _answer(result: AgentResult, site: dict, db: Any = None, user: CurrentUser | None = None, model: str | None = None) -> dict:
+    model = model or get_settings().openai_model
     decision_made = result.decision
     # The requests this run asked for, so the chat can show the same Approve and Reject buttons WhatsApp would.
     requests: list[dict] = []

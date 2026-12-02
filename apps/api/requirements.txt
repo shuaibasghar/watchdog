@@ -12,6 +12,7 @@ langgraph
 langgraph-checkpoint-postgres
 langchain-core
 langchain-openai
+langchain-anthropic
 openai
 
 # Site ownership (DNS TXT lookup)

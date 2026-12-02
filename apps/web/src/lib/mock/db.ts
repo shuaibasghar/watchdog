@@ -6,6 +6,8 @@
  * and the types stay as they are.
  */
 import type {
+  AiProviderId,
+  AiSettings,
   AlertSettings,
   AuditEntry,
   ChatAnswer,
@@ -572,6 +574,28 @@ export async function listCommands(): Promise<Command[]> {
 export async function listAudit(): Promise<AuditEntry[]> {
   await sleep();
   return [...db().audit].sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+}
+
+// The demo has a key for OpenAI only, like a server that was set up with just OPENAI_API_KEY.
+let demoAi: { provider: AiProviderId; model: string } = { provider: "openai", model: "gpt-4o-mini" };
+const demoProviders: AiSettings["providers"] = [
+  { id: "openai", label: "OpenAI", models: ["gpt-4o-mini", "gpt-4o", "gpt-4.1-nano", "gpt-4.1-mini", "gpt-4.1"], configured: true, keyEnv: "OPENAI_API_KEY" },
+  { id: "anthropic", label: "Anthropic (Claude)", models: ["claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5", "claude-fable-5-2"], configured: false, keyEnv: "ANTHROPIC_API_KEY" },
+];
+
+export async function getAiSettings(): Promise<AiSettings> {
+  await sleep(200);
+  return { ...demoAi, providers: structuredClone(demoProviders) };
+}
+
+export async function saveAiSettings(provider: AiProviderId, model: string): Promise<AiSettings> {
+  await sleep(300);
+  const name = model.trim();
+  if (!/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,79}$/.test(name)) throw new Error("The model name can only have letters, digits and . _ : / - (up to 80 characters).");
+  const chosen = demoProviders.find((p) => p.id === provider);
+  if (!chosen?.configured) throw new Error(`${chosen?.keyEnv ?? "The key"} is not set on the server, so ${chosen?.label ?? "that provider"} cannot be used yet.`);
+  demoAi = { provider, model: name };
+  return { ...demoAi, providers: structuredClone(demoProviders) };
 }
 
 export async function getSettings(): Promise<AlertSettings> {

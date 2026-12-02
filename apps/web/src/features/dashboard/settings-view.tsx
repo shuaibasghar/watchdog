@@ -12,7 +12,7 @@ import type { Site } from "@/types/dashboard";
 import { describeDetected } from "@/lib/detected";
 import { usePeople, useRemoveSite, useRotateToken, useSetActions, useSetCodeAccess, useSetDeploys, useSites } from "./hooks";
 import { InstallCommand } from "./install-command";
-import { AlertSettingsCard, AllowlistEditor, ChangeNumber, PeopleCard } from "./settings-extra";
+import { AiModelCard, AlertSettingsCard, AllowlistEditor, ChangeNumber, PeopleCard } from "./settings-extra";
 
 export function SettingsView() {
   const { session } = useSession();
@@ -46,6 +46,8 @@ export function SettingsView() {
       <PeopleCard />
 
       <AlertSettingsCard />
+
+      <AiModelCard />
 
       <section>
         <h2 className="mb-1 text-lg font-semibold">Sites</h2>

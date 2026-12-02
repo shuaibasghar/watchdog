@@ -10,6 +10,8 @@ import { ApiError, apiFetch, apiStream } from "@/lib/api-client";
 import { RANGE_SETTINGS } from "@/lib/ranges";
 import { getSupabase } from "@/lib/supabase/client";
 import type {
+  AiProviderId,
+  AiSettings,
   AlertSettings,
   AuditEntry,
   CommandAction,
@@ -42,6 +44,7 @@ import {
   mapAgentAnswer,
   mapAgentStep,
   alertSettingsBody,
+  mapAiSettings,
   mapAlertSettings,
   mapAudit,
   mapCommand,
@@ -57,6 +60,7 @@ import {
   type ServiceRow,
   type IncidentRow,
   type SeriesRow,
+  type AiSettingsRow,
   type AlertSettingsRow,
   type AskResponse,
   sslExpiresAt,
@@ -341,6 +345,16 @@ export async function removeSite(siteId: string): Promise<void> {
 }
 
 // ---- alert settings
+
+export async function getAiSettings(): Promise<AiSettings> {
+  return mapAiSettings(await apiFetch<AiSettingsRow>("/settings/ai"));
+}
+
+export async function saveAiSettings(provider: AiProviderId, model: string): Promise<AiSettings> {
+  const name = model.trim();
+  if (!/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,79}$/.test(name)) throw new Error("The model name can only have letters, digits and . _ : / - (up to 80 characters).");
+  return mapAiSettings(await apiFetch<AiSettingsRow>("/settings/ai", { method: "PUT", body: { provider, model: name } }));
+}
 
 export async function getSettings(): Promise<AlertSettings> {
   return mapAlertSettings(await apiFetch<AlertSettingsRow>("/settings/alerts"));

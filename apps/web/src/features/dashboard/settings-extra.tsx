@@ -5,10 +5,12 @@ import { Card, buttonClass, outlineButtonClass } from "@/components/ui/card";
 import { LoadError, Loading } from "@/components/ui/query-state";
 import { Badge } from "@/components/ui/status-badge";
 import { useToast } from "@/components/ui/toast";
-import type { AlertSettings, SiteDetail } from "@/types/dashboard";
+import type { AiProviderId, AiSettings, AlertSettings, SiteDetail } from "@/types/dashboard";
 import {
   useAddPerson,
+  useAiSettings,
   useRemovePerson,
+  useSaveAiSettings,
   useSaveSettings,
   useSetAllowedTargets,
   useSettings,
@@ -174,6 +176,85 @@ const FIELDS: { key: NumberKey; label: string; unit: string; hint: string; min: 
 ];
 
 /** Alert limits, approval timeout and quiet hours. */
+const OTHER_MODEL = "__other__";
+
+/** The assistant's language model: the provider and the model are chosen here, the API keys live in the server's .env and are never shown. */
+export function AiModelCard() {
+  const ai = useAiSettings();
+  return (
+    <Card>
+      <h2 className="mb-1 font-semibold">Assistant model</h2>
+      <p className="mb-4 text-xs opacity-60">
+        Which AI answers your questions in the chat and on WhatsApp. The API keys are read from the server&apos;s .env file (OPENAI_API_KEY, ANTHROPIC_API_KEY); they are never shown or typed here.
+      </p>
+      {ai.isPending && <Loading />}
+      {ai.isError && <LoadError onRetry={() => ai.refetch()} />}
+      {ai.isSuccess && <AiForm key={`${ai.data.provider}/${ai.data.model}`} initial={ai.data} />}
+    </Card>
+  );
+}
+
+function AiForm({ initial }: { initial: AiSettings }) {
+  const toast = useToast();
+  const save = useSaveAiSettings();
+  const [provider, setProvider] = useState<AiProviderId>(initial.provider);
+  const known = (id: AiProviderId) => initial.providers.find((p) => p.id === id)?.models ?? [];
+  const [choice, setChoice] = useState(known(initial.provider).includes(initial.model) ? initial.model : OTHER_MODEL);
+  const [custom, setCustom] = useState(known(initial.provider).includes(initial.model) ? "" : initial.model);
+  const current = initial.providers.find((p) => p.id === provider);
+  const model = choice === OTHER_MODEL ? custom.trim() : choice;
+  const changed = provider !== initial.provider || model !== initial.model;
+
+  function pickProvider(next: AiProviderId) {
+    setProvider(next);
+    setChoice(known(next)[0] ?? OTHER_MODEL);
+    setCustom("");
+  }
+
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    save.mutate(
+      { provider, model },
+      { onSuccess: () => toast.success("Assistant model saved."), onError: (error) => toast.error(error.message) },
+    );
+  }
+
+  return (
+    <form onSubmit={submit} className="space-y-4">
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div className="space-y-1">
+          <label htmlFor="ai-provider" className="text-sm font-medium">Provider</label>
+          <select id="ai-provider" value={provider} onChange={(e) => pickProvider(e.target.value as AiProviderId)} className={inputClass}>
+            {initial.providers.map((p) => (
+              <option key={p.id} value={p.id}>{p.label}{p.configured ? "" : " (no key on the server)"}</option>
+            ))}
+          </select>
+          {current && !current.configured && <p className="text-xs text-amber-600">Add {current.keyEnv} to the server&apos;s .env and restart the API, then it can be used.</p>}
+        </div>
+        <div className="space-y-1">
+          <label htmlFor="ai-model" className="text-sm font-medium">Model</label>
+          <select id="ai-model" value={choice} onChange={(e) => setChoice(e.target.value)} className={inputClass}>
+            {known(provider).map((m) => (
+              <option key={m} value={m}>{m}</option>
+            ))}
+            <option value={OTHER_MODEL}>Other (type the model name)</option>
+          </select>
+        </div>
+      </div>
+      {choice === OTHER_MODEL && (
+        <div className="space-y-1">
+          <label htmlFor="ai-custom" className="text-sm font-medium">Model name</label>
+          <input id="ai-custom" value={custom} onChange={(e) => setCustom(e.target.value)} placeholder="the exact name from the provider" maxLength={80} className={inputClass} />
+          <p className="text-xs opacity-60">Any name the provider accepts. If it is wrong, the assistant will say it could not answer.</p>
+        </div>
+      )}
+      <button type="submit" disabled={save.isPending || !changed || !model || !current?.configured} className={buttonClass}>
+        {save.isPending ? "Saving..." : "Save model"}
+      </button>
+    </form>
+  );
+}
+
 export function AlertSettingsCard() {
   const settings = useSettings();
   return (

@@ -9,7 +9,7 @@
  */
 import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { backend } from "@/lib/backend";
-import type { AlertSettings, ChatTurn, CommandAction, MetricRange, Proxy, Runtime, TraceStep } from "@/types/dashboard";
+import type { AiProviderId, AlertSettings, ChatTurn, CommandAction, MetricRange, Proxy, Runtime, TraceStep } from "@/types/dashboard";
 
 const dash = ["dash"] as const;
 /** How often the live screens ask again. The real API will use Supabase Realtime instead. */
@@ -24,6 +24,7 @@ const keys = {
   commands: [...dash, "commands"] as const,
   audit: [...dash, "audit"] as const,
   settings: [...dash, "settings"] as const,
+  ai: [...dash, "ai"] as const,
   people: [...dash, "people"] as const,
   whatsapp: [...dash, "whatsapp"] as const,
   history: [...dash, "history"] as const,
@@ -84,6 +85,8 @@ export const useAudit = () =>
   useQuery({ queryKey: keys.audit, queryFn: backend.listAudit, refetchInterval: LIVE_REFRESH_MS });
 
 export const useSettings = () => useQuery({ queryKey: keys.settings, queryFn: backend.getSettings });
+
+export const useAiSettings = () => useQuery({ queryKey: keys.ai, queryFn: backend.getAiSettings });
 
 export const useWhatsappStatus = () =>
   useQuery({ queryKey: keys.whatsapp, queryFn: backend.getWhatsappStatus, refetchInterval: LIVE_REFRESH_MS });
@@ -205,6 +208,11 @@ export function useSetAllowedTargets() {
     mutationFn: (input: { siteId: string; targets: string[] }) => backend.setAllowedTargets(input.siteId, input.targets),
     onSettled: refresh,
   });
+}
+
+export function useSaveAiSettings() {
+  const refresh = useRefreshAll();
+  return useMutation({ mutationFn: (input: { provider: AiProviderId; model: string }) => backend.saveAiSettings(input.provider, input.model), onSettled: refresh });
 }
 
 export function useSaveSettings() {

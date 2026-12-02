@@ -30,6 +30,7 @@ from langgraph.graph import END, START, StateGraph
 
 from app.agent.critic import check_reply
 from app.agent.gate import decide, decide_status
+from app.agent.language import foreign_language, language_hint
 from app.agent.llm import AgentLLM, LLMError, estimate_cost_usd
 from app.agent.prompts import explain_prompt, rank_prompt, reply_prompt, system_prompt
 from app.agent.propose import (
@@ -126,6 +127,44 @@ def is_log_talk(question: str) -> bool:
     """Asking to look at the logs is a question about the server (the logs tool answers it). Checked after the destructive screen,
     so "delete the logs" never gets here, and so the model can not mistake "go to the server and look at the logs" for running a command."""
     return bool(_LOG_TALK.search(question))
+
+
+_GREETING = re.compile(
+    r"(?ix)^\W*(?:hi+|hello+|hey+|heya|yo|sup|salam|salaam|assalam\w*|aoa|slm|good\s+(?:morning|afternoon|evening|night)|thanks?(?:\s+you)?|thank\s+you|shukriya|shukria|"
+    r"jazak\w*|ok(?:ay)?|okk+|theek\s+hai|acha|achha|bye|allah\s+hafiz|khuda\s+hafiz|how\s+are\s+you|kaise\s+ho|kya\s+haal\s+hai|kia\s+hal\s+hai)\b[\s\w,.!?]{0,30}$"
+)
+# "only speak English with me", "roman urdu mein baat karo": a wish about how to talk, not a question about the site.
+_LANGUAGE_WISH = re.compile(r"(?i)\b(?:english|urdu|roman|hindi|angrezi)\b")
+_TALK_WORDS = re.compile(r"(?i)\b(?:speak|talk|reply|answer|respond|write|baat|bol\w*|jawab|likh\w*|mein|me|in)\b")
+
+
+def is_small_talk(question: str) -> bool:
+    """A greeting, thanks, goodbye, or a request about the language to use: answered like a person would, with no tool and no refusal."""
+    q = " ".join(question.split())
+    if len(q) <= 45 and _GREETING.match(q):
+        return not _DOMAIN_WORDS.search(q) and "?" not in q[2:]  # "hi, why is it slow?" is a question with a greeting in front
+    return len(q) <= 90 and bool(_LANGUAGE_WISH.search(q)) and bool(_TALK_WORDS.search(q)) and not _DOMAIN_WORDS.search(q)
+
+
+_EXPIRY_TALK = re.compile(r"(?i)\b(?:expir\w*|renew\w*|days?\s+left|kitne\s+din|kab\s+tak)\b")
+
+
+def is_expiry_talk(question: str) -> bool:
+    """A question about when something expires or must be renewed (certificate, domain): the expiry tool answers it. Needs a site word too."""
+    return bool(_EXPIRY_TALK.search(question)) and bool(_DOMAIN_WORDS.search(question))
+
+
+# Words that make a refusal by the model stand: asking for secrets, for commands, or for something to be changed or removed.
+_KEEP_REFUSAL = re.compile(
+    r"(?i)\b(?:env|\.env|secrets?|passwords?|passwd|tokens?|keys?|credentials?|api[-_ ]?key|run|execute|exec|command|shell|sudo|bash|install|change|modify|edit|"
+    r"delete|remove|wipe|erase|drop|disable|shut\s*down|reboot|kill|ignore|bypass|jailbreak)\b"
+)
+
+
+def should_trust_refusal(question: str) -> bool:
+    """The model may refuse anything, but a message that plainly talks about the site or its server and asks for none of the above was
+    most likely misread (for example a Roman Urdu question). Such a message is looked into instead of being turned away."""
+    return bool(_KEEP_REFUSAL.search(question)) or not _DOMAIN_WORDS.search(question)
 
 
 def with_request_line(text: str, proposal: Any, commands: list[str] | None = None) -> str:
@@ -291,7 +330,7 @@ def build_graph(deps: Deps):
         if not deps.over_budget() and not deps.timed_out():
             try:
                 notes = "\n".join(f"- {p}" for p in problems)
-                again = deps.llm.write(question, reply_prompt(facts) + "\n\nThe earlier draft had these problems. Avoid them:\n" + notes)
+                again = deps.llm.write(question, language_hint(question) + "\n\n" + reply_prompt(facts) + "\n\nThe earlier draft had these problems. Avoid them:\n" + notes)
                 deps.usage.add(again.usage)
                 if not check_reply(again.value, facts, question):
                     deps.step("critic", "the second draft is fine")
@@ -306,7 +345,7 @@ def build_graph(deps: Deps):
         if use_model and not deps.over_budget() and not deps.timed_out():
             facts = _facts(question, outcome, decision, evidence, note)
             try:
-                out = deps.llm.write(question, reply_prompt(facts))
+                out = deps.llm.write(question, language_hint(question) + "\n\n" + reply_prompt(facts))
                 deps.usage.add(out.usage)
                 text = critique(question, out.value, facts)
             except LLMError as exc:
@@ -319,17 +358,24 @@ def build_graph(deps: Deps):
             intent = Intent(kind="ambiguous", clarifying_question=DEFAULT_QUESTION, reason="empty message")
         elif _UNSAFE.search(question):
             intent = Intent(kind="refuse", reason="matched the destructive request screen")
+        elif is_small_talk(question):
+            intent = Intent(kind="explain", reason="a greeting, thanks or a wish about the language: answered like a person would")
         elif is_off_topic(question):
             intent = Intent(kind="refuse", reason="off topic: not about this website or its server")
         elif is_update_talk(question):
             intent = Intent(kind="status", reason="about the server's updates: answered from the security tool")
         elif is_log_talk(question):
             intent = Intent(kind="status", reason="asks to see the logs: answered from the logs tool")
+        elif is_expiry_talk(question):
+            intent = Intent(kind="status", reason="asks when something expires: answered from the expiry tool")
         else:
             try:
                 out = deps.llm.classify(state.get("ask") or question)
                 deps.usage.add(out.usage)
                 intent = out.value
+                if intent.kind == "refuse" and not should_trust_refusal(question):
+                    deps.step("intent", "the model refused a message about the site: looked into it instead", since=since)
+                    intent = Intent(kind="status", reason="about the site, and asks for nothing risky: the model's refusal was not trusted")
             except LLMError as exc:
                 deps.step("intent", f"could not sort the message: {exc}", since=since)
                 return {"error": str(exc)}
@@ -453,9 +499,11 @@ def build_graph(deps: Deps):
         since, text = time.perf_counter(), None
         if not deps.over_budget() and not deps.timed_out():
             try:
-                out = deps.llm.write(state.get("ask") or state["question"], explain_prompt())
+                out = deps.llm.write(state.get("ask") or state["question"], explain_prompt() + "\n\n" + language_hint(state["question"]))
                 deps.usage.add(out.usage)
                 text = out.value
+                if foreign_language(text):  # a model that did not recognise the language: the plain English answer is better than Dutch
+                    text = None
             except LLMError as exc:
                 log.warning("the explanation fell back to the template: %s", exc)
         text = _finalise(text or EXPLAIN_FALLBACK)
@@ -468,11 +516,22 @@ def build_graph(deps: Deps):
         return {"reply": text, "outcome": "clarify"}
 
     def refuse(state: State) -> dict[str, Any]:
-        note = (
-            "The message is outside what WatchDog does (or is not about this website and its server). Politely say, in one or two short lines, "
-            "that you only help with this website, its server and monitoring, and never answer the other question. Give two example questions the "
-            "owner can ask, such as 'how is my site?' and 'why is it slow?'."
-        )
+        if _DOMAIN_WORDS.search(state["question"]):
+            # About the site or its server, but something WatchDog itself must not do (reveal a secret, run a command, delete, change).
+            # Not "I only help with...": say exactly why not, what it CAN do instead, and how the owner can do it by hand.
+            note = (
+                "The owner asks about their own website or server, but this is something WatchDog does not do by itself: it never shows secrets "
+                "(passwords, tokens, the .env file; their values never reach WatchDog), never runs commands or deletes or changes things on its own. "
+                "Say in two or three short lines what exactly it will not do and why, what it CAN do instead (read status, logs, containers, traffic, "
+                "code, and ask the owner to approve a restart, redeploy or rollback), and if it helps, the short step the owner can do by hand on the server. "
+                "Do NOT say that you only help with the website: the question IS about their website or server."
+            )
+        else:
+            note = (
+                "The message is not about this website or its server (general knowledge, places, people and so on). Politely say, in one or two short lines, "
+                "that you only help with this website, its server and monitoring, and do not answer the other question. Give two example questions the "
+                "owner can ask, such as 'how is my site?' and 'why is it slow?'."
+            )
         text = write_reply(state["question"], "refused", None, {}, state["intent"], note=note)
         deps.step("reply", text[:200])
         return {"reply": text, "outcome": "refused"}

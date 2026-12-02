@@ -5,6 +5,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.agent_api import router as agent_router
+from app.ai_settings import router as ai_settings_router
 from app.alert_settings import router as alert_settings_router
 from app.commands_api import collector_router as collector_commands_router
 from app.commands_api import router as commands_router
@@ -53,6 +54,7 @@ app.add_middleware(
 app.include_router(ingest_router)
 app.include_router(scan_router)
 app.include_router(alert_settings_router)
+app.include_router(ai_settings_router)
 app.include_router(sites_router)
 app.include_router(onboarding_router)
 app.include_router(people_router)

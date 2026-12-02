@@ -31,6 +31,7 @@ LOG_FILLER = {
     # Roman Urdu / Hindi and English verbs and little words around "logs": none of them is a container name.
     "daikho", "dekho", "dekh", "dekhna", "daikhna", "dikhana", "dikhaye", "dikhayen", "check", "karo", "kro", "kar", "karna", "kijiye", "kijye", "batao", "bata", "batana", "mujhe", "mjhe",
     "mera", "meri", "mere", "my", "see", "view", "get", "fetch", "read", "nikalo", "lao", "chahiye", "chahye", "hain", "hai", "kya", "kia", "on", "in", "at", "to", "par", "pe", "per", "se",
+    "whole", "full", "complete", "entire", "everything", "poori", "poora", "poore", "pura", "puri", "pure", "sakte", "sakta", "sakti", "skte", "skta", "ho", "can", "could", "you", "tell", "list", "mil", "milenge", "milengi",
     "ja", "jakar", "jaker", "jake", "ja-kar", "andar", "ka", "wali", "wale", "server", "site", "website", "vps", "error", "errors", "warning", "warnings", "all", "sab", "saare", "sare",
 }
 # A message that asks to remove something is never the logs command, whatever else it says.

@@ -361,3 +361,11 @@ export type AlertSettings = {
   slowResponseMs: number;
   quietHours: { enabled: boolean; from: string; to: string };
 };
+
+export type AiProviderId = "openai" | "anthropic";
+
+/** One provider of the language model. `configured` is whether the server has its key (the key itself is never sent to the dashboard). */
+export type AiProvider = { id: AiProviderId; label: string; models: string[]; configured: boolean; keyEnv: string };
+
+/** Which provider and model the assistant uses for this account (WhatsApp and the chat), and the providers the server can use. */
+export type AiSettings = { provider: AiProviderId; model: string; providers: AiProvider[] };

@@ -18,6 +18,8 @@ class Settings(BaseSettings):
 
     openai_api_key: str = ""
     openai_model: str = "gpt-4o-mini"
+    # Claude, for an account that picks Anthropic in the dashboard (the key is only ever read from here).
+    anthropic_api_key: str = ""
 
     whatsapp_verify_token: str = ""
     whatsapp_access_token: str = ""

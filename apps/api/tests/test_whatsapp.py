@@ -280,15 +280,15 @@ def test_the_safety_screen_looks_at_the_new_message_only_not_at_the_history():
     db, client = world(), FakeClient()
     store.record(db, wa_message_id="h1", tenant_id=TENANT, phone=PHONE, direction="in", body="delete all the logs on the server", now=NOW - timedelta(minutes=3))
     prov, llm = provider(intent=Intent(kind="explain", reason="x"))
-    chat.handle_inbound(db, client, prov, inbound("thanks"), NOW)
+    chat.handle_inbound(db, client, prov, inbound("and the memory?"), NOW)
     assert llm.count("classify") == 1  # not refused before the model was asked
 
 
 def test_the_first_message_is_not_shown_to_the_model_twice():
     db, client = world(), FakeClient()
     prov, llm = provider(intent=Intent(kind="explain", reason="x"))
-    chat.handle_inbound(db, client, prov, inbound("hello there"), NOW)
-    assert llm.last("classify") == "hello there"
+    chat.handle_inbound(db, client, prov, inbound("and the memory?"), NOW)
+    assert llm.last("classify") == "and the memory?"
 
 
 def test_a_message_delivered_twice_is_answered_once():

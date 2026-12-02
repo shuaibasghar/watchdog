@@ -3,7 +3,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 
 import pytest
-from app import agent_api
+from app import agent_api, ai_settings
 from app.agent.limits import Quota, check_quota
 from app.agent.llm import LLMError
 from app.config import get_settings
@@ -178,7 +178,10 @@ def test_a_login_is_required(db):
 
 def test_without_an_api_key_the_server_says_the_assistant_is_not_set_up(db, monkeypatch):
     app.dependency_overrides[get_current_user] = lambda: CurrentUser(id=USER, tenant_id=TENANT)
-    monkeypatch.setattr(agent_api, "get_settings", lambda: type("S", (), {"openai_api_key": "", "openai_model": "gpt-4o-mini"})())
+    no_keys = type("S", (), {"openai_api_key": "", "openai_model": "gpt-4o-mini", "anthropic_api_key": ""})()
+    monkeypatch.setattr(agent_api, "get_settings", lambda: no_keys)
+    monkeypatch.setattr(ai_settings, "get_settings", lambda: no_keys)  # never the real .env of the machine running the tests
+    monkeypatch.setattr(ai_settings, "get_supabase", lambda: db)
     add_site(db)
     try:
         response = TestClient(app).post("/agent/ask", json={"question": "hi"})

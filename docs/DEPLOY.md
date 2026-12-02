@@ -9,6 +9,8 @@ prefix before the API sees it). The dashboard and the API are on the same origin
 3. **Code:** `git clone <repo> watchdog && cd watchdog`.
 4. **`.env`** in the repo root: the values from your laptop's `.env` (Supabase, OpenAI, WhatsApp) plus
    `DOMAIN=<DOMAIN>`, `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` (the same values as in `apps/web/.env`).
+   For the assistant you can add `OPENAI_API_KEY` and/or `ANTHROPIC_API_KEY` (Claude): the provider and the model are then chosen in
+   the dashboard under Settings, "Assistant model". Only the keys live here, and a provider without a key cannot be picked.
    Never set `DEV_SHOW_PHONE_CODES` or `FAULT_TOKEN` here. Keep it private: `chmod 600 .env`.
 5. **Start:** `docker compose --env-file .env -f infra/prod/docker-compose.yml up -d --build` (the first build takes a few minutes).
 6. **Check:** `curl https://<DOMAIN>/api/health` answers `{"status":"ok"}` and `https://<DOMAIN>/` shows the login page.

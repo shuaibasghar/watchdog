@@ -10,6 +10,7 @@ import {
   mapAudit,
   mapCommand,
   alertSettingsBody,
+  mapAiSettings,
   mapAlertSettings,
   mapDetected,
   mapPendingRequest,
@@ -211,6 +212,22 @@ check("install command: a quote inside a value cannot end the quoting", () => {
   const text = buildInstallCommand({ apiUrl: "https://x/api", token: "a'; rm -rf / #", siteUrl: "https://s/" });
   assert.ok(text.includes("WD_TOKEN='a'\\''; rm -rf / #'"));
 });
+check("ai settings: the provider, the model and which providers have a key on the server; no key ever", () => {
+  const ai = mapAiSettings({
+    provider: "anthropic",
+    model: "claude-sonnet-5-5",
+    providers: [
+      { id: "openai", label: "OpenAI", models: ["gpt-4o-mini"], configured: true, key_env: "OPENAI_API_KEY" },
+      { id: "anthropic", label: "Anthropic (Claude)", models: ["claude-sonnet-5-5"], configured: false, key_env: "ANTHROPIC_API_KEY" },
+    ],
+  });
+  assert.equal(ai.provider, "anthropic");
+  assert.equal(ai.model, "claude-sonnet-5-5");
+  assert.deepEqual(ai.providers.map((p) => [p.id, p.configured, p.keyEnv]), [["openai", true, "OPENAI_API_KEY"], ["anthropic", false, "ANTHROPIC_API_KEY"]]);
+  assert.equal(mapAiSettings({ provider: "openai", model: "m", providers: undefined as never }).providers.length, 0);
+  assert.ok(!JSON.stringify(ai).includes("sk-"));
+});
+
 check("expiry: the certificate is the reading plus the days left, the domain comes from the site row", () => {
   const reading = { ssl_days_left: 41, collected_at: "2026-12-01T12:00:00.000Z" };
   assert.equal(sslExpiresAt(reading), "2027-01-11T12:00:00.000Z");

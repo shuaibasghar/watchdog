@@ -1,7 +1,7 @@
 """The language model behind the agent, as a small interface.
 
-The graph only knows `AgentLLM`. Tests use a scripted one, and the real one wraps an OpenAI chat
-model through LangChain. Every call returns what the model said and how many tokens it used, so
+The graph only knows `AgentLLM`. Tests use a scripted one, and the real ones wrap a chat model through
+LangChain: OpenAI or Anthropic (the owner picks the provider and the model in the dashboard; the keys come from the server's environment). Every call returns what the model said and how many tokens it used, so
 the run can keep to its budget.
 """
 
@@ -14,7 +14,7 @@ from app.agent.prompts import CLASSIFY, CRITIC
 from app.agent.schemas import Diagnosis, Intent, Usage, Verdict
 
 # Prices in US dollars per million tokens, to show an approximate cost. Check them before quoting a number.
-PRICE_PER_MILLION = {"gpt-4o-mini": (0.15, 0.60)}
+PRICE_PER_MILLION = {"gpt-4o-mini": (0.15, 0.60)}  # a model that is not in the table shows no cost (0), never a guess
 
 
 class LLMError(Exception):
@@ -59,18 +59,18 @@ def estimate_cost_usd(model: str, usage: Usage) -> float:
     return round((usage.prompt_tokens * prices[0] + usage.completion_tokens * prices[1]) / 1_000_000, 6)
 
 
-class OpenAILLM:
-    """The real model. `chat` can be given in tests; otherwise a ChatOpenAI is created from the key."""
+def takes_temperature(model: str) -> bool:
+    """Some newer models (OpenAI's reasoning models) refuse a temperature setting; for those it is left out."""
+    return not model.lower().startswith(("o1", "o3", "o4", "gpt-5"))
 
-    def __init__(self, *, api_key: str = "", model: str = "gpt-4o-mini", timeout: float = 30, chat: Any = None):
+
+class ChatLLM:
+    """A LangChain chat model as an `AgentLLM`. The provider classes below only differ in how the chat model is built."""
+
+    provider = ""
+
+    def __init__(self, chat: Any, model: str):
         self.model = model
-        if chat is None:
-            if not api_key:
-                raise LLMNotConfigured("OPENAI_API_KEY is not set")
-            from langchain_openai import ChatOpenAI
-
-            # temperature 0: the same question should give the same answer, which matters for the evaluation.
-            chat = ChatOpenAI(model=model, api_key=api_key, temperature=0, timeout=timeout, max_retries=2)
         self._chat = chat
 
     def _structured(self, schema: type, messages: list[BaseMessage]) -> Reply:
@@ -105,7 +105,55 @@ class OpenAILLM:
             message = self._chat.invoke([SystemMessage(instruction), HumanMessage(question)])
         except Exception as exc:
             raise LLMError(f"the model call failed: {type(exc).__name__}") from exc
-        text = message.content if isinstance(message, AIMessage) and isinstance(message.content, str) else ""
+        text = _text_of(message)
         if not text.strip():
             raise LLMError("the model returned an empty answer")
         return Reply(text, usage_of(message))
+
+
+def _text_of(message: Any) -> str:
+    """The text of an answer. OpenAI gives a string; Anthropic may give a list of blocks, of which the text ones are joined."""
+    if not isinstance(message, AIMessage):
+        return ""
+    content = message.content
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        return "".join(b if isinstance(b, str) else str(b.get("text", "")) for b in content if isinstance(b, (str, dict)) and (isinstance(b, str) or b.get("type") == "text"))
+    return ""
+
+
+class OpenAILLM(ChatLLM):
+    """OpenAI. `chat` can be given in tests; otherwise a ChatOpenAI is created from the key."""
+
+    provider = "openai"
+
+    def __init__(self, *, api_key: str = "", model: str = "gpt-4o-mini", timeout: float = 30, chat: Any = None):
+        if chat is None:
+            if not api_key:
+                raise LLMNotConfigured("OPENAI_API_KEY is not set")
+            from langchain_openai import ChatOpenAI
+
+            # temperature 0: the same question should give the same answer, which matters for the evaluation.
+            extra = {"temperature": 0} if takes_temperature(model) else {}
+            chat = ChatOpenAI(model=model, api_key=api_key, timeout=timeout, max_retries=2, **extra)
+        super().__init__(chat, model)
+
+
+class AnthropicLLM(ChatLLM):
+    """Claude. `chat` can be given in tests; otherwise a ChatAnthropic is created from the key."""
+
+    provider = "anthropic"
+
+    def __init__(self, *, api_key: str = "", model: str = "claude-sonnet-5-5", timeout: float = 30, chat: Any = None):
+        if chat is None:
+            if not api_key:
+                raise LLMNotConfigured("ANTHROPIC_API_KEY is not set")
+            try:
+                from langchain_anthropic import ChatAnthropic
+            except ImportError as exc:  # the package is in requirements.txt; this only happens on a server that was not rebuilt
+                raise LLMNotConfigured("the langchain-anthropic package is not installed on this server (rebuild the API)") from exc
+
+            # No temperature: some Claude models refuse the setting, and the default is fine for short factual answers.
+            chat = ChatAnthropic(model=model, api_key=api_key, timeout=timeout, max_retries=2, max_tokens=1024)
+        super().__init__(chat, model)

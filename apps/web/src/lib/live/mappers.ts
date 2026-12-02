@@ -15,6 +15,8 @@ import type {
   Detected,
   PendingRequest,
   Person,
+  AiProviderId,
+  AiSettings,
   AlertSettings,
   ScanResult,
   Diagnosis,
@@ -653,6 +655,20 @@ export function mapPerson(row: PersonRow): Person {
 }
 
 // ---- alert settings
+
+export type AiSettingsRow = {
+  provider: AiProviderId;
+  model: string;
+  providers: { id: AiProviderId; label: string; models: string[]; configured: boolean; key_env: string }[];
+};
+
+export function mapAiSettings(row: AiSettingsRow): AiSettings {
+  return {
+    provider: row.provider,
+    model: row.model,
+    providers: (row.providers ?? []).map((p) => ({ id: p.id, label: p.label, models: p.models ?? [], configured: p.configured === true, keyEnv: p.key_env })),
+  };
+}
 
 export type AlertSettingsRow = {
   approval_timeout_minutes: number;

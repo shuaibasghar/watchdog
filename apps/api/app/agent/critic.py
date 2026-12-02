@@ -12,6 +12,8 @@ template answer (built from the facts by code) is sent instead. So a wrong answe
 
 import re
 
+from app.agent.language import foreign_language, language_hint
+
 MAX_PROBLEMS = 4
 
 # "I restarted it", "we fixed", "maine restart kar diya": the agent can only READ and ASK, so it never did any of this.
@@ -45,6 +47,9 @@ def check_reply(text: str, facts: str, question: str = "") -> list[str]:
         problems.append("It offers to install updates or run a command. WatchDog can only ask the owner to approve a restart, a redeploy or a rollback.")
     if _PROMISE.search(text):
         problems.append("It promises a fix. An action only MAY fix the problem.")
+    other = foreign_language(text)
+    if other:
+        problems.append(f"The answer is written in {other}. Write it again in the owner's language ({language_hint(question)}).")
     known = facts + " " + question
     for number in dict.fromkeys(_NUMBER.findall(text)):
         # Small whole numbers (a count, 'step 2', 'E1') are too common to check; precise numbers must come from the facts.
