@@ -36,8 +36,10 @@ def test_the_request_is_stated_by_code_after_the_answer_whatever_the_model_wrote
 
 
 def test_a_long_answer_is_cut_so_the_request_line_is_never_lost():
-    text = with_request_line("x " * 2000, Proposal(CID, "rollback", "web", 10))
-    assert len(text) <= 1200 and "Request 1f2e3d" in text
+    from app.agent.graph import MAX_REPLY_LENGTH
+
+    text = with_request_line("x " * 4000, Proposal(CID, "rollback", "web", 10))
+    assert len(text) <= MAX_REPLY_LENGTH and "Request 1f2e3d" in text
 
 
 @pytest.mark.parametrize(

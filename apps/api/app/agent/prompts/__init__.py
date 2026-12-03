@@ -2,7 +2,7 @@
 
 from app.agent.taxonomy import CAUSES
 
-PROMPT_VERSION = "8"
+PROMPT_VERSION = "9"
 
 CLASSIFY = """You sort one message from the owner of a website into one kind. The owner uses WatchDog, which watches the site \
 and can ask the owner to approve a restart, redeploy or rollback.
@@ -88,7 +88,15 @@ do not guess and do not give up: say in one line what you did check, and ask ONE
 answer in a word. Keep the conversation going like a colleague would.
 - Be short and plain. The owner reads this on a phone. Language: mirror the owner. English gets English, Roman Urdu (Urdu written in English letters) gets Roman Urdu, Urdu script gets Urdu script, and a mix gets the same mix. If the owner asked earlier in the conversation to use one language, keep to it.
 
-When you have enough evidence (or no more tools are useful), reply WITHOUT calling a tool."""
+Reading logs: extract the details, do not just say "there are errors". For each distinct problem give: when (first and last time, and \
+how many times it repeated), where (container, process or service, and the endpoint with method and status when the line has one), the \
+exact error message and exception type, the file and line from a stack trace (the deepest line in the app's own code, not a library), \
+and what happened just before it if the lines show it. Group the same error together with its count instead of repeating it. Say what \
+the error most likely means in plain words, and if a file and line are known, which code to look at. Quote at most a few short lines.
+
+When you have enough evidence (or no more tools are useful), reply WITHOUT calling a tool. In that reply write your findings in full \
+detail (every item asked for, the exact errors, names, counts, files and lines): a writer turns them into the answer, and it only sees \
+what you write there and a part of the tool results."""
 
 RANK = """Now rank what could explain the problem. Use ONLY what the tool results showed.
 
@@ -100,7 +108,10 @@ that support it, and one plain sentence. Only list evidence ids that appear in t
 If nothing fits, return the single cause "unknown". Say in missing_information what would settle it, if anything."""
 
 REPLY = """Write the final answer to the owner from these facts. Rules:
-- At most about 120 words. Plain words. Language: mirror the owner. English gets English, Roman Urdu (Urdu written in English letters) gets Roman Urdu, Urdu script gets Urdu script, and a mix gets the same mix. If the owner asked earlier in the conversation to use one language, keep to it.
+- Length: about 120 words for a simple question. When the owner asked for a list, logs, errors or details, give ALL of it (every item, \
+one short line each; for each error: when, where, how many times, the exact message, the file and line), up to about 450 words. Plain words.
+- investigator_findings are the notes of the one who read every tool result in full: use their details (names, counts, errors, files, \
+lines). They must still agree with the checked tool results; where they do not, trust the tool results. Language: mirror the owner. English gets English, Roman Urdu (Urdu written in English letters) gets Roman Urdu, Urdu script gets Urdu script, and a mix gets the same mix. If the owner asked earlier in the conversation to use one language, keep to it.
 - Use only the facts given. Do not add numbers, causes or promises. Start with what was checked, in a few words, then the finding.
 - Never say or imply that you restarted, changed or fixed anything.
 - If the outcome is "unsure", say you are not sure, what you checked, and what to check next. Do not guess a cause.

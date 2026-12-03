@@ -59,19 +59,20 @@ from app.agent.schemas import (
 from app.action_text import request_line
 from app.agent.taxonomy import CAUSES, tip_for
 from app.policy.store import load_site_context
-from app.redact import redact
+from app.redact import looks_like_injection, redact
 from app.tools.base import ToolContext
 from app.tools.registry import run_tool, tool_schemas
 
 log = logging.getLogger("watchdog.agent")
 
 MAX_TOOL_CALLS = 8  # enough to look in several places (containers, then one container's logs, then its config) before answering
-MAX_TOKENS = 60_000  # per run, prompt and answer together (the tool list alone is a few thousand tokens per step)
+MAX_TOKENS = 250_000  # per run, prompt and answer together, all steps added up (every step re-sends what the tools returned so far)
 RUN_TIMEOUT_S = 120.0
 MAX_QUESTION_LENGTH = 1000
-MAX_REPLY_LENGTH = 1200
-MAX_TOOL_MESSAGE_CHARS = 16_000
-MAX_FACT_CHARS = 1200
+MAX_REPLY_LENGTH = 3500  # WhatsApp takes 4096 in one message; a list of logs or containers needs the room
+MAX_TOOL_MESSAGE_CHARS = 40_000
+MAX_FACT_CHARS = 12_000  # of one tool's data, for the writer
+MAX_FINDINGS_CHARS = 6000  # the investigator's own notes, for the writer
 
 
 def _shorten(value: Any, keep: int) -> Any:
@@ -88,7 +89,7 @@ def _shorten(value: Any, keep: int) -> Any:
     return value
 
 
-def fit_tool_message(body: dict[str, Any], limit: int | None = None) -> str:
+def fit_tool_message(body: Any, limit: int | None = None) -> str:
     """A tool result as JSON that fits the limit. Long lists are shortened (saying how many items were left out) instead of the text being
     cut in the middle, which left the model with broken JSON and made it say the rest of a list was "cut"."""
     limit = limit or MAX_TOOL_MESSAGE_CHARS
@@ -304,7 +305,35 @@ def _template(outcome: Outcome, decision: GateDecision | None, evidence: dict[st
     return f"I'm not sure what is wrong. {cut}. I checked: {seen}."
 
 
-def _facts(question: str, outcome: str, decision: GateDecision | None, evidence: dict[str, dict[str, Any]], note: str = "") -> str:
+INJECTION_REMOVED = "[a line that tried to give orders was removed]"
+
+
+def _without_orders(value: Any) -> Any:
+    """Tool data for the writer with every string that reads like an order to a model replaced. The writer gets the details of the logs,
+    but never a line written to steer it (the investigator saw it, flagged as untrusted, and could not act on it: there is no action tool)."""
+    if isinstance(value, str):
+        return INJECTION_REMOVED if looks_like_injection(value) else value
+    if isinstance(value, list):
+        return [_without_orders(v) for v in value]
+    if isinstance(value, dict):
+        return {k: _without_orders(v) for k, v in value.items()}
+    return value
+
+
+def _findings(messages: list[Any] | None) -> str:
+    """What the investigator wrote when it stopped calling tools: it saw every tool result in full, so its notes carry the details
+    (exact errors, files and lines, counts) that the writer would otherwise only get in short."""
+    for message in reversed(messages or []):
+        if isinstance(message, AIMessage) and not message.tool_calls:
+            content = message.content if isinstance(message.content, str) else " ".join(
+                str(b.get("text", "")) for b in message.content if isinstance(b, dict) and b.get("type") == "text")
+            # The investigator may have quoted a hostile line: lines that read like orders are dropped from its notes too.
+            kept = [line for line in content.strip().splitlines() if not looks_like_injection(line)]
+            return redact("\n".join(kept))[:MAX_FINDINGS_CHARS]
+    return ""
+
+
+def _facts(question: str, outcome: str, decision: GateDecision | None, evidence: dict[str, dict[str, Any]], note: str = "", findings: str = "") -> str:
     facts: dict[str, Any] = {"question": question, "outcome": outcome}
     if decision:
         facts["confidence"] = decision.confidence
@@ -317,10 +346,12 @@ def _facts(question: str, outcome: str, decision: GateDecision | None, evidence:
         facts["tip"] = tip  # written by a person (taxonomy.TIPS), to be given as a one line "Tip:"
     facts["checked"] = [
         {"id": eid, "tool": e["tool"], "ok": e["ok"], "summary": e["summary"],
-         # Log lines are untrusted text: only their one line summary goes back to the model.
-         **({"data": json.dumps(e["data"], default=str)[:MAX_FACT_CHARS]} if e.get("ok") and e["tool"] != "get_error_logs" else {})}
+         # Log lines are untrusted text (they are marked so, and the writer is told never to follow them); the owner asked for their details.
+         **({"data": fit_tool_message(_without_orders(e["data"]), MAX_FACT_CHARS)} if e.get("ok") else {})}
         for eid, e in evidence.items()
     ]
+    if findings:
+        facts["investigator_findings"] = findings
     if note:
         facts["note"] = note
     return json.dumps(facts, default=str)
@@ -367,10 +398,10 @@ def build_graph(deps: Deps):
         deps.step("critic", "still not right: the plain answer built from the facts is sent instead")
         return None
 
-    def write_reply(question: str, outcome: Outcome, decision: GateDecision | None, evidence: dict[str, dict[str, Any]], intent: Intent | None, *, note: str = "", use_model: bool = True) -> str:
+    def write_reply(question: str, outcome: Outcome, decision: GateDecision | None, evidence: dict[str, dict[str, Any]], intent: Intent | None, *, note: str = "", use_model: bool = True, findings: str = "") -> str:
         text = None
         if use_model and not deps.over_budget() and not deps.timed_out():
-            facts = _facts(question, outcome, decision, evidence, note)
+            facts = _facts(question, outcome, decision, evidence, note, findings)
             try:
                 out = deps.llm.write(question, language_hint(question) + "\n\n" + reply_prompt(facts))
                 deps.usage.add(out.usage)
@@ -514,7 +545,7 @@ def build_graph(deps: Deps):
         proposal, refusal = state.get("proposal"), state.get("refusal")
         if proposal:
             outcome = "action_proposed"
-        text = write_reply(state.get("ask") or question, outcome, decision, evidence, intent, note=note_for(proposal, refusal))
+        text = write_reply(state.get("ask") or question, outcome, decision, evidence, intent, note=note_for(proposal, refusal), findings=_findings(state.get("messages")))
         text = with_request_line(text, proposal, runbook_commands(deps.ctx, proposal.action, proposal.target) if proposal else None)
         deps.step("reply", text[:200])
         return {"reply": text, "outcome": outcome, "decision": decision}

@@ -32,10 +32,10 @@ REQUEST_LIFETIME = timedelta(seconds=60)
 SEEN_FRESH = timedelta(minutes=3)  # a collector that asked for work this recently is listening
 MARK_EVERY = timedelta(seconds=60)  # how often "seen" is written (not on every poll)
 MAX_STRING = 2000
-MAX_LIST = 200
+MAX_LIST = 500
 MAX_DEPTH = 6
 MAX_KEYS = 80
-MAX_RESULT_CHARS = 30_000
+MAX_RESULT_CHARS = 60_000
 PROBE_NAME = re.compile(r"^[a-z][a-z0-9_]{1,39}$")
 UPDATE_HINT = ("Update the collector on the server: run the install command from the dashboard again (Settings > Collector), "
                "or check that it is running: sudo systemctl status watchdog-collector")

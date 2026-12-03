@@ -386,7 +386,7 @@ def test_the_reply_is_cleaned_before_it_is_sent(db, ctx):
     llm = ScriptedLLM(plans=[tool_call("get_status"), final()], ranking=diagnosis(("container_crash", 0.9, ["E1"])), reply=leaky)
     result = ask("Why is it down?", ctx, llm)
     assert "ali@example.com" not in result.reply and "abcdef123456" not in result.reply and "203.0.113.9" not in result.reply
-    assert len(result.reply) <= 1200
+    assert len(result.reply) <= graph_module.MAX_REPLY_LENGTH
 
 
 def test_the_question_is_cleaned_and_capped_before_the_model_sees_it(db, ctx):

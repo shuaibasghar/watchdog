@@ -38,11 +38,11 @@ log = logging.getLogger(__name__)
 
 NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$")
 UNIT = re.compile(r"^[A-Za-z0-9][A-Za-z0-9@_.:-]{0,79}$")
-MAX_TEXT_LINE = 400
-MAX_LOG_LINES = 200
+MAX_TEXT_LINE = 1000  # a stack trace line or a JSON log line can be long
+MAX_LOG_LINES = 500
 MAX_TAIL_BYTES = 512_000
-MAX_FILE_CHARS = 9000
-MAX_ANSWER_CHARS = 30_000
+MAX_FILE_CHARS = 20_000
+MAX_ANSWER_CHARS = 60_000
 STATS_WORKERS = 8
 PROGRAM_TIMEOUT = 25.0
 ERRORISH = re.compile(r"(?i)\b(error|err|exception|fatal|panic|traceback|critical|crit|fail(?:ed|ure)?|refused|denied|timeout|timed out|killed|oom|unhandled|segfault|emerg|alert)\b|\s5\d\d\s")

@@ -37,7 +37,7 @@ class MaybeContainerArgs(_Args):
 class LogArgs(_Args):
     name: str = Field(pattern=NAME, description="The container's exact name (see docker_containers).")
     minutes: int = Field(60, ge=1, le=10080, description="How far back, in minutes (up to 7 days).")
-    lines: int = Field(80, ge=1, le=200, description="Most lines to return (the newest ones).")
+    lines: int = Field(80, ge=1, le=500, description="Most lines to return (the newest ones).")
     contains: str = Field("", max_length=80, description="Only lines that contain this text (case does not matter), for example a path or an error word.")
     errors_only: bool = Field(False, description="Only lines that look like errors, warnings, failures or 5xx.")
 
@@ -53,7 +53,7 @@ class ConfigArgs(_Args):
 
 class Pm2LogArgs(_Args):
     name: str = Field(pattern=NAME, description="The PM2 process name (see pm2_list).")
-    lines: int = Field(80, ge=1, le=200, description="Most lines to return (the newest ones).")
+    lines: int = Field(80, ge=1, le=500, description="Most lines to return (the newest ones).")
     contains: str = Field("", max_length=80, description="Only lines that contain this text.")
     errors_only: bool = Field(False, description="Only lines that look like errors.")
     stream: Literal["both", "out", "error"] = Field("both", description="The normal output, the error output, or both.")
@@ -69,7 +69,7 @@ class ServiceArgs(_Args):
 
 class SystemLogArgs(_Args):
     minutes: int = Field(60, ge=1, le=10080, description="How far back, in minutes.")
-    lines: int = Field(80, ge=1, le=200, description="Most lines to return.")
+    lines: int = Field(80, ge=1, le=500, description="Most lines to return.")
     level: Literal["emerg", "alert", "crit", "err", "warning", "notice", "info"] = Field("err", description="This level and worse.")
     unit: str = Field("", pattern=r"^$|" + UNIT, description="Only this service, or empty for the whole system.")
 
