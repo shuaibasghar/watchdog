@@ -201,7 +201,8 @@ function VerifiedSite({ site }: { site: SiteDetail }) {
             {incidents.isPending && <Loading />}
             {incidents.isError && <LoadError onRetry={() => incidents.refetch()} />}
             {incidents.isSuccess && siteIncidents.length === 0 && <p className="text-sm opacity-70">No incidents for this site.</p>}
-            <ul className="space-y-3">
+            {/* Grows with its content up to max-h, then scrolls inside, so a long history never pushes the trace and logs far down. */}
+            <ul className="max-h-[28rem] space-y-3 overflow-y-auto pr-2">
               {siteIncidents.map((incident) => (
                 <li key={incident.id} className="text-sm">
                   <Link href={`/incidents/${incident.id}`} className="font-medium underline">
