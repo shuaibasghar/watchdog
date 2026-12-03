@@ -59,6 +59,9 @@ class Settings(BaseSettings):
     # Let the assistant READ the website's code and configuration (never secrets, never outside the project folders) when the owner has also
     # switched it on for the site in the dashboard. Off unless this server's owner turns it on here (the install command: WD_CODE=1).
     allow_code_read: bool = False
+    # Let the assistant ask this server live, read-only questions (containers, one container's logs, stats, the web server's config, PM2,
+    # services, open ports, package files...). Named reads only, secrets hidden, nothing is changed (see collector/probes.py). WD_LIVE=0 turns it off.
+    allow_live_read: bool = True
     app_paths: str = ""
     # Report EVERY container on the server (name, image, state, uptime, error lines), not only the labelled ones. Actions are not
     # affected: a restart still needs the label watchdog.allow=true on the container and ALLOW_ACTIONS here.

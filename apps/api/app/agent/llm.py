@@ -119,7 +119,8 @@ def _text_of(message: Any) -> str:
     if isinstance(content, str):
         return content
     if isinstance(content, list):
-        return "".join(b if isinstance(b, str) else str(b.get("text", "")) for b in content if isinstance(b, (str, dict)) and (isinstance(b, str) or b.get("type") == "text"))
+        # Only blocks that say they are text: anything else in a list is not an answer.
+        return "".join(str(b.get("text", "")) for b in content if isinstance(b, dict) and b.get("type") == "text")
     return ""
 
 

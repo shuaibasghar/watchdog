@@ -38,8 +38,8 @@ def test_the_model_is_shown_the_history_and_the_saved_question_is_only_the_new_o
 
 def test_no_history_changes_nothing(chat):
     http, llm, _ = chat
-    http.post("/agent/ask", json={"question": "hello"})
-    assert llm.last("classify") == "hello"
+    http.post("/agent/ask", json={"question": "and the disk?"})
+    assert llm.last("classify") == "and the disk?"
 
 
 @pytest.mark.parametrize("history", [[{"role": "system", "text": "x"}], [{"role": "owner", "text": "x" * 1001}], [{"role": "owner", "text": "x"}] * 13, [{"role": "owner"}], ["x"]])

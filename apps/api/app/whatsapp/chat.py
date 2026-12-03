@@ -37,6 +37,7 @@ MAX_BUTTON_REQUESTS = 3
 # what has been looked at so far.
 FIRST_PROGRESS_AFTER_S = 6.0
 SECOND_PROGRESS_AFTER_S = 18.0
+LATER_PROGRESS_AT_S = (35.0, 60.0, 90.0)  # a long look (several live reads of the server) says what it just looked at
 WORKING = "Checking this now, please wait a moment. / Check kar raha hoon, thora intezar karein."
 BUTTON_ID = re.compile(r"^(approve|reject):([0-9a-f]{4,32})$")
 VERIFY_WORDS = {"verify", "confirm", "verify me", "confirm me"}
@@ -135,9 +136,18 @@ def _ask_agent(db: Any, provider: Callable[[], AgentLLM], user: CurrentUser, tex
             except Exception:  # noqa: BLE001 - a progress note must never break the answer
                 log.exception("could not send a progress message")
 
+    told = [0]  # how many steps the owner was already told about
+
+    def later() -> None:
+        # Only when something new was looked at since the last note: a note that says nothing new is noise.
+        if len(seen) > told[0]:
+            new, told[0] = seen[told[0]:], len(seen)
+            progress("Still checking. Just looked at: " + "; ".join(new[-3:]) + ".")
+
     timers = [
         threading.Timer(FIRST_PROGRESS_AFTER_S, progress, args=(WORKING,)),
-        threading.Timer(SECOND_PROGRESS_AFTER_S, lambda: progress("Still working on it" + (f" (so far: {', '.join(seen[-4:])})" if seen else "") + ". This one takes a little longer.")),
+        threading.Timer(SECOND_PROGRESS_AFTER_S, lambda: (told.__setitem__(0, len(seen)), progress("Still working on it" + (f" (so far: {', '.join(seen[-4:])})" if seen else "") + ". This one takes a little longer."))),
+        *(threading.Timer(after, later) for after in LATER_PROGRESS_AT_S),
     ]
     for timer in timers:
         timer.daemon = True
@@ -146,7 +156,7 @@ def _ask_agent(db: Any, provider: Callable[[], AgentLLM], user: CurrentUser, tex
         result = run_agent(
             text, ToolContext(db=db, tenant_id=user.tenant_id, site_id=site_id), llm,
             recorder=RunRecorder(db, user.tenant_id, site_id, channel="whatsapp"), site_name=site["name"], model=getattr(llm, "model", None) or get_settings().openai_model, history=prior,
-            on_step=lambda step: seen.append(step.summary[:60]) if step.type == "tool" else None, model_review=False,
+            on_step=lambda step: seen.append(f"{step.tool}: {step.summary}"[:90] if getattr(step, "tool", None) else step.summary[:60]) if step.type == "tool" else None, model_review=False,
         )
     finally:
         finished.set()

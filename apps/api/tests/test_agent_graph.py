@@ -241,23 +241,26 @@ def test_an_action_request_with_no_clear_action_gets_a_question_back_and_nothing
 
 # ---- limits
 
-def test_the_agent_stops_after_five_tool_calls_and_says_so(db, ctx):
+LIMIT = graph_module.MAX_TOOL_CALLS
+
+
+def test_the_agent_stops_at_the_tool_call_limit_and_says_so(db, ctx):
     down_site(db)
-    llm = ScriptedLLM(plans=[tool_call("get_metrics", {"minutes": 5 + i}, id_=f"c{i}") for i in range(10)], ranking=diagnosis(("unknown", 0.9, ["E1"])))
+    llm = ScriptedLLM(plans=[tool_call("get_metrics", {"minutes": 5 + i}, id_=f"c{i}") for i in range(LIMIT + 5)], ranking=diagnosis(("unknown", 0.9, ["E1"])))
     result = ask("Why is it slow?", ctx, llm)
-    assert result.tool_calls == 5 and result.outcome == "step_limit"
-    assert llm.count("plan") == 5  # no sixth question to the model
+    assert result.tool_calls == LIMIT and result.outcome == "step_limit"
+    assert llm.count("plan") == LIMIT  # no further question to the model
 
 
 def test_extra_calls_in_one_turn_are_answered_with_a_limit_result_not_run(db, ctx):
     down_site(db)
-    batch = tool_calls(*[("get_metrics", {"minutes": 5 + i}) for i in range(7)])
+    batch = tool_calls(*[("get_metrics", {"minutes": 5 + i}) for i in range(LIMIT + 2)])
     llm = ScriptedLLM(plans=[batch, final()], ranking=diagnosis(("unknown", 0.9, ["E1"])))
     result = ask("Why is it slow?", ctx, llm)
-    assert result.tool_calls == 5
+    assert result.tool_calls == LIMIT
     messages = llm.last("rank")[0]
     answers = [m for m in messages if isinstance(m, ToolMessage)]
-    assert len(answers) == 7  # the model API needs a result for every call
+    assert len(answers) == LIMIT + 2  # the model API needs a result for every call
     assert sum(1 for m in answers if "step_limit" in m.content) == 2
 
 

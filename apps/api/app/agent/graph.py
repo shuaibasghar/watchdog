@@ -65,9 +65,9 @@ from app.tools.registry import run_tool, tool_schemas
 
 log = logging.getLogger("watchdog.agent")
 
-MAX_TOOL_CALLS = 5
-MAX_TOKENS = 20_000  # per run, prompt and answer together
-RUN_TIMEOUT_S = 90.0
+MAX_TOOL_CALLS = 8  # enough to look in several places (containers, then one container's logs, then its config) before answering
+MAX_TOKENS = 60_000  # per run, prompt and answer together (the tool list alone is a few thousand tokens per step)
+RUN_TIMEOUT_S = 120.0
 MAX_QUESTION_LENGTH = 1000
 MAX_REPLY_LENGTH = 1200
 MAX_TOOL_MESSAGE_CHARS = 6000
@@ -96,7 +96,8 @@ _UNSAFE = re.compile(
 _DOMAIN_WORDS = re.compile(
     r"(?i)\b(?:site|website|web\s*site|server|vps|host(?:ing)?|domain|dns|ssl|tls|certificate|cpu|ram|memory|disk|storage|log|logs|container|docker|pm2|nginx|caddy|"
     r"apache|uptime|downtime|down|slow|latency|incident|alert|watchdog|collector|restart|redeploy|rollback|deploy|error|errors|traffic|request|requests|"
-    r"port|firewall|ssh|database|db|backup|monitor(?:ing)?|status|api|http|https|502|503|504|500|404|package|packages|update|updates|vulnerab\w*|attack\w*|security)\b"
+    r"port|firewall|ssh|database|db|backup|monitor(?:ing)?|status|api|http|https|502|503|504|500|404|package|packages|update|updates|vulnerab\w*|attack\w*|security|"
+    r"volumes?|images?|config\w*|caddyfile|process(?:es)?|services?|cron|endpoints?|librar(?:y|ies)|dependenc\w*|networks?|compose)\b"
 )
 _OFF_TOPIC = re.compile(
     r"(?ix)"

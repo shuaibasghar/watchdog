@@ -8,7 +8,9 @@ from datetime import datetime, timezone
 
 from pydantic import ValidationError
 
-from collector.actions import DockerApi, DockerCli, Executor, Pm2, ShowAll
+from collector import probes
+from collector.actions import DockerApi, DockerCli, Executor, Pm2, ShowAll, run_program_merged
+from collector.livepoller import LiveReadApi, run_live_poller
 from collector.cert_check import CertWatcher
 from collector.commands import CommandApi, run_poller
 from collector.config import Settings, get_settings
@@ -156,6 +158,13 @@ def run() -> int:
             target=run_code_poller, args=(CodeReadApi(settings.api_url, settings.collector_token), library_roots, stop), name="code-reads", daemon=True,
         ).start()
         log.info("the assistant may read the website's code when the owner has allowed it for the site")
+    if settings.allow_live_read:
+        host = probes.Host(
+            docker=containers.http if isinstance(containers, DockerApi) and settings.services_docker else None, run=run_program_merged,
+            roots=library_roots, site_url=settings.site_url,
+        )
+        threading.Thread(target=run_live_poller, args=(LiveReadApi(settings.api_url, settings.collector_token), host, stop), name="live-reads", daemon=True).start()
+        log.info("the assistant may ask this server live read-only questions (WD_LIVE=0 turns it off)")
 
     prime()
     stop.wait(1)  # let the CPU counters cover a moment before the first reading

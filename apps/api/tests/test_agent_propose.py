@@ -162,7 +162,9 @@ def test_if_the_writer_fails_the_plain_reply_still_says_what_was_asked_and_that_
 
 def test_the_request_is_still_made_and_explained_in_plain_words_when_the_budget_runs_out_before_the_reply():
     db = make_db()
-    result, llm = diagnose(db, tokens=(4000, 0))  # 4 model calls reach the 20,000 token budget; the writer is not called
+    from app.agent.graph import MAX_TOKENS
+
+    result, llm = diagnose(db, tokens=(MAX_TOKENS // 5, 0))  # 4 model calls reach the token budget; the writer is not called
     assert result.outcome == "action_proposed" and llm.count("write") == 0 and len(commands(db)) == 1
     assert "Nothing has been done" in result.reply
 

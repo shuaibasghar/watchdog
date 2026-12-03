@@ -4,7 +4,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 
 import pytest
-from app import agent_api
+from app import agent_api, ai_settings
 from app import owner_commands as oc
 from app.agent.schemas import Intent
 from app.deps import CurrentUser, get_current_user
@@ -231,7 +231,10 @@ def test_a_command_in_the_chat_is_answered_without_the_model(chat):
 def test_a_command_needs_no_openai_key_at_all(chat, monkeypatch):
     client, db, _ = chat
     app.dependency_overrides.pop(agent_api.get_llm)  # now the real one: no key in the settings of the tests
-    monkeypatch.setattr(agent_api, "get_settings", lambda: type("S", (), {"openai_api_key": "", "openai_model": "x"})())
+    no_keys = type("S", (), {"openai_api_key": "", "openai_model": "x", "anthropic_api_key": ""})()
+    monkeypatch.setattr(agent_api, "get_settings", lambda: no_keys)
+    monkeypatch.setattr(ai_settings, "get_settings", lambda: no_keys)
+    monkeypatch.setattr(ai_settings, "get_supabase", lambda: db)
     cid = pending(db, now=datetime.now(timezone.utc))
     assert client.post("/agent/ask", json={"question": "pending"}).status_code == 200
     assert client.post("/agent/ask", json={"question": f"reject {oc.code_of(cid)}"}).status_code == 200

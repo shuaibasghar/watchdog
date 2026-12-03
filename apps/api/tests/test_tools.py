@@ -61,8 +61,12 @@ def add_log(db, message="boom", *, site=SITE, tenant=TENANT, minutes_ago=5, **ov
 
 # ---- the registry
 
-def test_seven_read_tools_exist_and_none_of_them_is_an_action():
-    assert set(TOOLS) == {"get_status", "get_container_status", "get_metrics", "get_error_logs", "get_incidents", "get_traffic", "get_endpoints", "get_expiry", "get_security", "get_runbooks", "read_code"}
+def test_the_read_tools_exist_and_none_of_them_is_an_action():
+    from app.tools.live import LIVE_NAMES
+
+    stored = {"get_status", "get_container_status", "get_metrics", "get_error_logs", "get_incidents", "get_traffic", "get_endpoints", "get_expiry", "get_security", "get_runbooks", "read_code"}
+    assert set(TOOLS) == stored | LIVE_NAMES and len(LIVE_NAMES) == 26
+    assert not {n for n in TOOLS if any(w in n for w in ("restart", "deploy", "rollback", "delete", "write", "exec", "run_", "kill", "stop"))}
 
 
 def test_no_tool_takes_a_site_or_tenant_id():

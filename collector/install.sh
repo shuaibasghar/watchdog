@@ -20,6 +20,9 @@
 #                   project's folder. See collector/profile.py for exactly what is written. Run the command again to learn again.
 #   WD_CODE=1      let the assistant READ the website's code and configuration when you also allow it for the site in the dashboard (read only;
 #                   never .env files, keys or certificates; only inside the project folders; secrets in what it reads are hidden)
+#   WD_LIVE=0      do not let the assistant ask this server live read-only questions (on by default: containers, one container's logs,
+#                   stats, the web server's config, services, open ports, package files; named reads only, secrets hidden, nothing changed;
+#                   the service also gets the systemd-journal group so it can read the system log)
 #   WD_DOCKER=0     do not look at Docker (by default Docker is used when it is found on the server: every container is
 #                   listed with its state and its error lines, and the service gets read access to the Docker socket)
 #   WD_INTERVAL=30  seconds between samples
@@ -123,6 +126,8 @@ CADDY_JOURNAL=0
 if [ -z "$CADDY_LOG" ] && systemctl cat caddy >/dev/null 2>&1; then CADDY_JOURNAL=1; add_group systemd-journal; fi
 # Nginx writes its logs for the adm group.
 if [ -n "$NGINX_ACCESS" ] || [ -n "$NGINX_ERROR" ]; then add_group adm; fi
+# Live reads (on unless WD_LIVE=0) read the system log too.
+case " $GROUP_LIST " in *" systemd-journal "*) ;; *) [ "${WD_LIVE:-}" = "0" ] || add_group systemd-journal ;; esac
 
 # ---- the website's own libraries: the lock files of the projects (read access to those files only)
 # An update keeps the folders given earlier.
@@ -177,7 +182,7 @@ else
   INTERVAL="${WD_INTERVAL:-30}"
 fi
 # Lines somebody added by hand (for example ALLOW_ACTIONS) are kept; the ones this script manages are written again.
-MANAGED='API_URL|COLLECTOR_TOKEN|SITE_URL|COLLECT_INTERVAL_SEC|SERVICES_DOCKER|SERVICES_DOCKER_ALL|LOGS_DOCKER|CADDY_LOG_PATH|CADDY_JOURNAL|NGINX_ACCESS_LOG|NGINX_ERROR_LOG|APP_PATHS|CHECK_LIBRARIES|ALLOW_CODE_READ'
+MANAGED='API_URL|COLLECTOR_TOKEN|SITE_URL|COLLECT_INTERVAL_SEC|SERVICES_DOCKER|SERVICES_DOCKER_ALL|LOGS_DOCKER|CADDY_LOG_PATH|CADDY_JOURNAL|NGINX_ACCESS_LOG|NGINX_ERROR_LOG|APP_PATHS|CHECK_LIBRARIES|ALLOW_CODE_READ|ALLOW_LIVE_READ'
 [ -n "${WD_ACTIONS:-}" ] && MANAGED="$MANAGED|ALLOW_ACTIONS"
 [ "$RUNBOOKS_DONE" = "1" ] && MANAGED="$MANAGED|DEPLOY_CONFIG"
 EXTRA=""

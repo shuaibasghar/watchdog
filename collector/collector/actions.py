@@ -163,6 +163,11 @@ class DockerApi:
         else:
             self._client = httpx.Client(base_url="http://docker", transport=httpx.HTTPTransport(uds=socket_path), timeout=DOCKER_TIMEOUT_SEC)
 
+    @property
+    def http(self) -> httpx.Client:
+        """The client itself, for the live reads (probes.py), which only make GET calls."""
+        return self._client
+
     def inspect(self, name: str) -> ContainerInfo | None:
         response = self._client.get(f"/containers/{quote(name, safe='')}/json")
         if response.status_code == 404:

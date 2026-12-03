@@ -9,7 +9,7 @@ from typing import Any
 
 from pydantic import BaseModel, ValidationError
 
-from app.tools import read
+from app.tools import live, read
 from app.tools.base import MAX_SUMMARY_LENGTH, ToolContext, ToolError, ToolResult
 
 log = logging.getLogger("watchdog.tools")
@@ -110,6 +110,9 @@ TOOLS: dict[str, ToolSpec] = {
         ),
     )
 }
+
+# The live reads: each asks the server a named, read-only question through the collector (tools/live.py, collector/probes.py).
+TOOLS.update({t.name: ToolSpec(t.name, t.description, t.args, live.make_runner(t)) for t in live.LIVE_TOOLS})
 
 
 def tool_schemas() -> list[dict[str, Any]]:
