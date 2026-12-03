@@ -330,3 +330,10 @@ Last updated: 5 Nov 2026.
 - **Limits:** PM2 is only seen for the collector's own user (the service runs with ProtectHome, so another user's ~/.pm2 is not readable); disk_usage cannot read folders the collector user cannot read; a Docker socket proxy may refuse some reads (the answer says so). Changing the server (restart a service, edit code) is not part of this step.
 - **Needs:** `supabase db push` (0046), API rebuild, and the install command run again on the VPS (new collector).
 - Tests: collector/tests/test_probes.py (29), apps/api/tests/test_live_reads.py (20), test_tools, test_agent_graph and test_agent_propose updated for the new limits. API: 2163 passed, then the one budget test fixed and passing. Collector 480 passed, 3 skipped. NOT run on a real server, with a real model, or on WhatsApp.
+
+## No limits on assistant questions (was blocking after one or two deep questions)
+- The per-account daily token budget was 200,000, while one deep question may now use up to 250,000 (bigger log and detail limits), so the second question of the day got "The daily limit ... is used up".
+- All three question limits are now OFF by default: daily tokens, questions per minute (was 6), questions at the same time (was 2). Each can be switched on from the server env: `AGENT_DAILY_TOKENS`, `AGENT_PER_MINUTE`, `AGENT_CONCURRENT` (0 or unset = off; app/config.py, app/agent/limits.py `default_quota`).
+- The per-run guards stay (8 tool calls, 250,000 tokens, 120 s per question), and the action limits (5 actions a day per site) are separate and unchanged.
+- Cost is not capped: watch the model bill, especially with Claude.
+- Tests: test_agent_api (no limits by default; limits set in the env still work), test_agent_stream updated. Full API suite: 2166 passed before the one stream test was updated, then that file passes. Needs an API rebuild.

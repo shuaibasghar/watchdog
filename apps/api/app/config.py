@@ -38,6 +38,12 @@ class Settings(BaseSettings):
     # Ask the public vulnerability database OSV about the website's libraries (names and versions only). false switches it off.
     osv_enabled: bool = True
 
+    # Limits on assistant questions per account. 0 = no limit, the default for all three.
+    # Model tokens per day (resets at midnight UTC); one deep question can use up to 250,000, so a limit, if set, should be well above that.
+    agent_daily_tokens: int = 0
+    agent_per_minute: int = 0  # questions started in one minute
+    agent_concurrent: int = 0  # questions being answered at the same time
+
     # DEVELOPMENT ONLY: answer a request for a phone code with the code itself, because WhatsApp sending is not built yet.
     # Never set this on a server that real people use: anyone who can call the API could then verify any number.
     dev_show_phone_codes: bool = False

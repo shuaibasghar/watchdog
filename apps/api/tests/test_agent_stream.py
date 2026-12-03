@@ -110,7 +110,10 @@ def test_a_site_that_is_not_yours_is_refused_before_a_stream_opens(client, db):
     assert db.rows("agent_runs") == []
 
 
-def test_the_limits_are_checked_before_a_stream_opens(client, db):
+def test_the_limits_are_checked_before_a_stream_opens(client, db, monkeypatch):
+    from app.agent import limits
+
+    monkeypatch.setattr(limits, "default_quota", lambda: limits.Quota(per_minute=6))  # limits are off by default; switched on as the env would
     add_site(db)
     for _ in range(12):
         add_run(db, age={"seconds": 10})

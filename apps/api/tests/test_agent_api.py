@@ -202,38 +202,56 @@ def test_the_browser_may_call_it_from_the_dashboard_origin(client):
 
 # ---- limits
 
-def test_too_many_questions_in_a_minute_are_refused_with_a_wait_time(client, db):
+@pytest.fixture
+def limited(monkeypatch):
+    """The limits switched on, as AGENT_PER_MINUTE=6, AGENT_CONCURRENT=2, AGENT_DAILY_TOKENS=1000 in the env would."""
+    from app.agent import limits
+
+    quota = Quota(per_minute=6, concurrent=2, daily_tokens=1000)
+    monkeypatch.setattr(limits, "default_quota", lambda: quota)
+    return quota
+
+
+def test_there_are_no_limits_by_default(client, db):
     add_site(db)
-    for _ in range(Quota().per_minute):
+    assert Quota() == Quota(per_minute=0, concurrent=0, daily_tokens=0)
+    for _ in range(30):
+        add_run(db, tokens=5_000_000, status="running", age={"seconds": 5})
+    assert ask(client).status_code == 200  # many questions this minute, many still running, many tokens today: still answered
+
+
+def test_too_many_questions_in_a_minute_are_refused_with_a_wait_time(client, db, limited):
+    add_site(db)
+    for _ in range(limited.per_minute):
         add_run(db)
     response = ask(client)
     assert response.status_code == 429 and int(response.headers["Retry-After"]) > 0 and "minute" in response.json()["detail"]
-    assert len(db.rows("agent_runs")) == Quota().per_minute  # no new run was started
+    assert len(db.rows("agent_runs")) == limited.per_minute  # no new run was started
 
 
-def test_one_below_the_limit_still_works_and_old_runs_do_not_count(client, db):
+def test_one_below_the_limit_still_works_and_old_runs_do_not_count(client, db, limited):
     add_site(db)
-    for _ in range(Quota().per_minute - 1):
+    for _ in range(limited.per_minute - 1):
         add_run(db)
     for _ in range(10):
         add_run(db, age={"minutes": 5})
     assert ask(client).status_code == 200
 
 
-def test_the_daily_token_budget_stops_further_questions(client, db):
+def test_a_daily_token_budget_set_in_the_env_stops_further_questions(client, db, limited):
     add_site(db)
-    add_run(db, tokens=Quota().daily_tokens, age={"seconds": 1})
+    add_run(db, tokens=1000, age={"seconds": 1})
     response = ask(client)
     assert response.status_code == 429 and "daily limit" in response.json()["detail"].lower() and int(response.headers["Retry-After"]) > 0
 
 
-def test_tokens_from_earlier_days_do_not_count(client, db):
+def test_tokens_from_earlier_days_do_not_count(client, db, limited):
     add_site(db)
-    add_run(db, tokens=10 * Quota().daily_tokens, age={"days": 2})
+    add_run(db, tokens=10_000, age={"days": 2})
     assert ask(client).status_code == 200
 
 
-def test_two_questions_still_running_block_a_third_but_a_stuck_one_does_not(client, db):
+def test_two_questions_still_running_block_a_third_but_a_stuck_one_does_not(client, db, limited):
     add_site(db)
     add_run(db, status="running", age={"seconds": 20})
     add_run(db, status="running", age={"seconds": 20})
@@ -244,10 +262,10 @@ def test_two_questions_still_running_block_a_third_but_a_stuck_one_does_not(clie
     assert ask(client).status_code == 200
 
 
-def test_another_accounts_use_does_not_count_against_this_one(client, db):
+def test_another_accounts_use_does_not_count_against_this_one(client, db, limited):
     add_site(db)
     for _ in range(20):
-        add_run(db, tenant=OTHER_TENANT, tokens=Quota().daily_tokens, status="running")
+        add_run(db, tenant=OTHER_TENANT, tokens=limited.daily_tokens, status="running")
     assert ask(client).status_code == 200
 
 
