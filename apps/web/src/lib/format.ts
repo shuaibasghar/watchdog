@@ -82,6 +82,14 @@ export function describeAction(action: string, target: string): string {
       return `Redeploy ${target}`;
     case "rollback":
       return `Roll back ${target}`;
+    case "stop_container":
+      return `Stop ${target} container`;
+    case "start_container":
+      return `Start ${target} container`;
+    case "stop_pm2_process":
+      return `Stop ${target} process`;
+    case "start_pm2_process":
+      return `Start ${target} process`;
     default:
       return `${humanize(action)} ${target}`;
   }

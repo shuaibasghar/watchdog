@@ -19,6 +19,10 @@ CID = "1f2e3d4c-5b6a-7980-a1b2-c3d4e5f60718"
         ("restart_pm2_process", "api", "pm2 restart api"),
         ("redeploy", "web", "redeploy command that you wrote"),
         ("rollback", "web", "rollback command"),
+        ("stop_container", "shop-backend-1", "docker stop shop-backend-1` and the container stops and STAYS stopped".replace("` and the", "`: the")),
+        ("start_container", "web", "docker start web"),
+        ("stop_pm2_process", "api", "pm2 stop api"),
+        ("start_pm2_process", "api", "pm2 start api"),
     ],
 )
 def test_each_action_says_exactly_what_it_would_run(action, target, words):

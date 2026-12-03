@@ -12,8 +12,10 @@ Outcome = Literal["answered", "unsure", "refused", "clarify", "report_limit", "a
 Confidence = Literal["high", "medium", "low"]
 
 
-ActionName = Literal["restart_container", "restart_pm2_process", "redeploy", "rollback"]
-_ACTIONS = {"restart_container", "restart_pm2_process", "redeploy", "rollback"}
+ActionName = Literal[
+    "restart_container", "restart_pm2_process", "redeploy", "rollback", "stop_container", "start_container", "stop_pm2_process", "start_pm2_process",
+]
+_ACTIONS = {"restart_container", "restart_pm2_process", "redeploy", "rollback", "stop_container", "start_container", "stop_pm2_process", "start_pm2_process"}
 
 
 class Intent(BaseModel):

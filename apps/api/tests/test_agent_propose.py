@@ -213,10 +213,43 @@ def test_a_target_that_looks_like_a_command_is_refused(target):
     assert commands(db) == [] and db.rows("audit_log")[0]["details"]["code"] == "bad_target"
 
 
-def test_the_wrong_kind_of_restart_for_the_site_is_refused():
+def test_the_models_container_word_on_a_pm2_site_becomes_the_pm2_action():
+    # The site's runtime decides: "restart the container api" on a PM2 site is the PM2 process api (the policy still refuses a wrong runtime).
     db = make_db(runtime="pm2", targets=("api",))
     chat(db, "Restart the container", action_llm(action="restart_container", target="api"))
-    assert commands(db) == [] and db.rows("audit_log")[0]["details"]["code"] == "wrong_runtime"
+    assert [(c["action"], c["target"], c["status"]) for c in commands(db)] == [("restart_pm2_process", "api", "pending")]
+
+
+@pytest.mark.parametrize("action,words", [("stop_container", "docker stop web"), ("start_container", "docker start web")])
+def test_stop_and_start_asked_in_chat_become_pending_requests_that_say_what_they_run(action, words):
+    db = make_db()
+    result = chat(db, "web container band kar do", action_llm(action=action, target="web"))
+    assert result.outcome == "action_proposed"
+    assert [(c["action"], c["target"], c["status"]) for c in commands(db)] == [(action, "web", "pending")]
+    assert f"`{words}`" in result.reply and "Nothing runs unless you approve" in result.reply
+
+
+def test_stop_on_a_pm2_site_is_the_pm2_stop():
+    db = make_db(runtime="pm2", targets=("api",))
+    chat(db, "api stop karo", action_llm(action="stop_container", target="api"))
+    assert [(c["action"], c["target"]) for c in commands(db)] == [("stop_pm2_process", "api")]
+
+
+def test_a_short_name_finds_the_one_allowed_target_and_several_matches_get_a_question():
+    db = make_db(targets=("shop-backend-1", "shop-frontend-1"))
+    chat(db, "backend stop karo", action_llm(action="stop_container", target="backend"))
+    assert [(c["action"], c["target"]) for c in commands(db)] == [("stop_container", "shop-backend-1")]
+    db = make_db(targets=("shop-backend-1", "shop-frontend-1"))
+    result = chat(db, "shop restart karo", action_llm(action="restart_container", target="shop"))
+    assert result.outcome == "clarify" and commands(db) == [] and "shop-backend-1, shop-frontend-1" in result.reply
+
+
+def test_stop_and_start_are_never_asked_for_after_a_diagnosis():
+    from app.agent.propose import fix_action_for
+
+    from app.agent.taxonomy import CAUSES
+
+    assert {fix_action_for(c, r) for c in CAUSES for r in ("docker", "pm2")} <= {None, "restart_container", "restart_pm2_process", "rollback"}
 
 
 def test_redeploy_and_rollback_can_be_asked_for_too_once_the_owner_turned_deploys_on():

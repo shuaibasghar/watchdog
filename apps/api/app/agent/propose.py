@@ -152,8 +152,18 @@ def pick_target(allowed: tuple[str, ...], named: str | None, down: tuple[str, ..
     The one the owner named; else the only one allowed; else, when several are allowed, the only allowed one that is
     really not running (from the collector's report, not from the model). Anything else is a question for the owner."""
     if named:
-        # Whatever was named goes to the policy check, which refuses a target that is not allowed.
-        return named.strip(), ""
+        named = named.strip()
+        if named in allowed:
+            return named, ""
+        # "backend" for shop-backend-1: the one allowed name it fits (the request then states the exact name before approval).
+        low = named.lower()
+        for group in ([a for a in allowed if a.lower() == low], [a for a in allowed if low in a.lower()]):
+            if len(group) == 1:
+                return group[0], ""
+            if len(group) > 1:
+                return None, f"Several allowed ones match {named[:60]}: {', '.join(group)}. Tell me which one."
+        # Anything else goes to the policy check as it is, which refuses a target that is not allowed (and says so).
+        return named, ""
     if len(allowed) == 1:
         return allowed[0], ""
     broken = [name for name in down if name in allowed]
@@ -208,6 +218,13 @@ def ask_for_action(
 
 def note_for(proposal: Proposal | None, refusal: Refusal | None) -> str:
     """What the reply writer is told about the request, in plain words."""
+    if proposal and proposal.action.startswith(("stop_", "start_")):
+        return (
+            f"I asked the owner to approve: {proposal.action} on {proposal.target}, as they asked. Nothing has been done yet. "
+            f"It only runs if the owner approves, and the request expires in {proposal.expires_in_minutes} minutes. "
+            + ("Say plainly that stopping it takes down whatever it serves until it is started again. " if proposal.action.startswith("stop_") else "")
+            + "End the answer with a short question: should I run it? The Approve and Reject buttons are shown with the answer."
+        )
     if proposal:
         return (
             f"I asked the owner to approve: {proposal.action} on {proposal.target}. Nothing has been done. "

@@ -22,6 +22,18 @@ ACTIONS: dict[str, str | None] = {
     "restart_pm2_process": "pm2",
     "redeploy": None,
     "rollback": None,
+    # Only ever asked for when the owner asks in chat (never after a diagnosis): same allowed list, label and approval as a restart.
+    "stop_container": "docker",
+    "start_container": "docker",
+    "stop_pm2_process": "pm2",
+    "start_pm2_process": "pm2",
+}
+
+# Each action and the runtime twin of it, so "stop the backend" means the right one for the site.
+RUNTIME_TWINS = {
+    "restart_container": "restart_pm2_process", "restart_pm2_process": "restart_container",
+    "stop_container": "stop_pm2_process", "stop_pm2_process": "stop_container",
+    "start_container": "start_pm2_process", "start_pm2_process": "start_container",
 }
 
 # A redeploy or a rollback runs the owner's own deploy command on the server and can change what the site serves, so

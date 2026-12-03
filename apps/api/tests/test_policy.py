@@ -47,8 +47,17 @@ def test_only_the_four_known_actions_exist(action):
     assert not decision.allowed and decision.code == "action_not_allowed"
 
 
-def test_the_allowlist_is_exactly_these_four():
-    assert set(ACTIONS) == {"restart_container", "restart_pm2_process", "redeploy", "rollback"}
+def test_the_allowlist_is_exactly_these():
+    assert set(ACTIONS) == {
+        "restart_container", "restart_pm2_process", "redeploy", "rollback", "stop_container", "start_container", "stop_pm2_process", "start_pm2_process",
+    }
+
+
+@pytest.mark.parametrize("action", ["stop_container", "start_container"])
+def test_stop_and_start_need_the_same_allowed_list_and_switch_as_a_restart(action):
+    assert ask(action=action).allowed
+    assert ask(action=action, target="db").code == "target_not_allowed"
+    assert ask(action=action.replace("container", "pm2_process")).code == "wrong_runtime"
 
 
 @pytest.mark.parametrize("status", ["pending_verification", "suspended", ""])

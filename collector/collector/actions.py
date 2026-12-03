@@ -37,7 +37,10 @@ from collector.site_check import SiteCheck, check_site
 log = logging.getLogger(__name__)
 
 # The only names an action can have. Redeploy and rollback run the owner's own commands from the deploy file (deploy.py).
-ACTIONS = ("restart_container", "restart_pm2_process", "redeploy", "rollback")
+ACTIONS = (
+    "restart_container", "restart_pm2_process", "redeploy", "rollback",
+    "stop_container", "start_container", "stop_pm2_process", "start_pm2_process",
+)
 SUPPORTED = ACTIONS
 DEPLOY_ACTIONS = ("redeploy", "rollback")
 
@@ -119,6 +122,10 @@ class ContainerRuntime(Protocol):
 
     def restart(self, name: str) -> None: ...
 
+    def stop(self, name: str) -> None: ...
+
+    def start(self, name: str) -> None: ...
+
     def list_monitored(self) -> list[str]: ...  # names of containers labelled watchdog.monitor=true or watchdog.allow=true
 
     def list_all(self) -> list[str]: ...  # names of every container, running or not
@@ -139,6 +146,12 @@ class ShowAll:
         return self._inner.inspect(name)
 
     def restart(self, name: str) -> None:
+        raise ActionRefused("this view of Docker is for reporting only")
+
+    def stop(self, name: str) -> None:
+        raise ActionRefused("this view of Docker is for reporting only")
+
+    def start(self, name: str) -> None:
         raise ActionRefused("this view of Docker is for reporting only")
 
     def list_monitored(self) -> list[str]:
@@ -211,6 +224,20 @@ class DockerApi:
             raise ActionFailed("There is no such container.")
         if response.status_code != 204:
             raise ActionFailed(f"Docker answered HTTP {response.status_code} to the restart.")
+
+    def stop(self, name: str) -> None:
+        response = self._client.post(f"/containers/{quote(name, safe='')}/stop", params={"t": RESTART_GRACE_SEC})
+        if response.status_code == 404:
+            raise ActionFailed("There is no such container.")
+        if response.status_code not in (204, 304):  # 304: it was already stopped
+            raise ActionFailed(f"Docker answered HTTP {response.status_code} to the stop.")
+
+    def start(self, name: str) -> None:
+        response = self._client.post(f"/containers/{quote(name, safe='')}/start")
+        if response.status_code == 404:
+            raise ActionFailed("There is no such container.")
+        if response.status_code not in (204, 304):  # 304: it was already running
+            raise ActionFailed(f"Docker answered HTTP {response.status_code} to the start.")
 
 
 def demux_logs(data: bytes) -> str:
@@ -300,6 +327,16 @@ class DockerCli:
         if code != 0:
             raise ActionFailed(f"docker restart failed: {_short(out)}")
 
+    def stop(self, name: str) -> None:
+        code, out = self._run(["docker", "stop", "-t", str(RESTART_GRACE_SEC), name], DOCKER_TIMEOUT_SEC)
+        if code != 0:
+            raise ActionFailed(f"docker stop failed: {_short(out)}")
+
+    def start(self, name: str) -> None:
+        code, out = self._run(["docker", "start", name], DOCKER_TIMEOUT_SEC)
+        if code != 0:
+            raise ActionFailed(f"docker start failed: {_short(out)}")
+
 
 # ---- PM2
 
@@ -358,6 +395,17 @@ class Pm2:
         if code != 0:
             raise ActionFailed(f"pm2 restart failed: {_short(out)}")
 
+    def stop(self, name: str) -> None:
+        code, out = self._run(["pm2", "stop", name], PM2_TIMEOUT_SEC)
+        if code != 0:
+            raise ActionFailed(f"pm2 stop failed: {_short(out)}")
+
+    def start(self, name: str) -> None:
+        # The process is already in PM2's list (checked before), so this starts it again by name with its saved settings.
+        code, out = self._run(["pm2", "start", name], PM2_TIMEOUT_SEC)
+        if code != 0:
+            raise ActionFailed(f"pm2 start failed: {_short(out)}")
+
 
 # ---- the executor
 
@@ -390,6 +438,10 @@ class Executor:
                 return self._deploy(command)
             if command.action == "restart_container":
                 return self._restart_container(command.target)
+            if command.action in ("stop_container", "start_container"):
+                return self._stop_or_start_container(command.action, command.target)
+            if command.action in ("stop_pm2_process", "start_pm2_process"):
+                return self._stop_or_start_pm2(command.action, command.target)
             return self._restart_pm2(command.target)
         except ActionRefused as exc:
             log.warning("refused %s %s: %s", command.action, command.target, exc)
@@ -470,6 +522,56 @@ class Executor:
         deadline = self._clock() + self._verify_sec
         took = self._verify(deadline, lambda: self._pm2.statuses().get(name) == "online", f"The process {name} did not come back online")
         return self._finish(f"Restarted PM2 process {name}; online again after {took:.0f} s", deadline)
+
+    # ---- stop and start: the same opt-ins as a restart; the result is checked, and the site is looked at once (not waited for)
+
+    def _site_note(self) -> str:
+        try:
+            check = self._site_check(self._site_url)
+        except Exception:  # noqa: BLE001 - the action itself is done and checked; the site look is only extra information
+            return "the site could not be checked"
+        if check.is_up:
+            return f"the site answers with HTTP {check.http_status}"
+        return "the site does not answer right now" + (f" (HTTP {check.http_status})" if check.http_status else "")
+
+    def _stop_or_start_container(self, action: str, name: str) -> ActionResult:
+        info = self._containers.inspect(name)
+        if info is None:
+            raise ActionFailed(f"There is no container named {name}.")
+        if info.labels.get(ALLOW_LABEL) != "true":
+            raise ActionRefused(f"the container {name} does not carry the label {ALLOW_LABEL}=true")
+        deadline = self._clock() + self._verify_sec
+        if action == "stop_container":
+            self._containers.stop(name)
+
+            def stopped() -> bool:
+                now = self._containers.inspect(name)
+                return bool(now is None or (not now.running and not now.restarting))
+
+            took = self._verify(deadline, stopped, f"The container {name} did not stay stopped (a restart policy may start it again)")
+            return ActionResult(True, output=f"Stopped container {name} after {took:.0f} s; {self._site_note()}.")
+        self._containers.start(name)
+
+        def running() -> bool:
+            now = self._containers.inspect(name)
+            return bool(now and now.running and not now.restarting and now.health in (None, "healthy"))
+
+        took = self._verify(deadline, running, f"The container {name} did not come up")
+        return ActionResult(True, output=f"Started container {name}; running after {took:.0f} s; {self._site_note()}.")
+
+    def _stop_or_start_pm2(self, action: str, name: str) -> ActionResult:
+        if name not in self._pm2_allowlist:
+            raise ActionRefused(f"the process {name} is not on this collector's PM2_ALLOWLIST")
+        if name not in self._pm2.statuses():
+            raise ActionFailed(f"There is no PM2 process named {name}.")
+        deadline = self._clock() + self._verify_sec
+        if action == "stop_pm2_process":
+            self._pm2.stop(name)
+            took = self._verify(deadline, lambda: self._pm2.statuses().get(name) in ("stopped", None), f"The process {name} did not stop")
+            return ActionResult(True, output=f"Stopped PM2 process {name} after {took:.0f} s; {self._site_note()}.")
+        self._pm2.start(name)
+        took = self._verify(deadline, lambda: self._pm2.statuses().get(name) == "online", f"The process {name} did not come online")
+        return ActionResult(True, output=f"Started PM2 process {name}; online after {took:.0f} s; {self._site_note()}.")
 
     # ---- redeploy and rollback: the owner's own command, then the same checks as a restart
 

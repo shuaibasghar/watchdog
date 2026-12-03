@@ -94,10 +94,18 @@ export function mapService(row: ServiceRow): Service {
   return {
     name: row.name,
     kind: row.kind === "pm2" ? "pm2" : "container",
-    state: row.state === "running" || row.state === "restarting" ? row.state : "stopped",
+    state:
+      row.state === "running" || row.state === "restarting"
+        ? row.state
+        : "stopped",
     uptimeSeconds: row.uptime_seconds ?? 0,
     restarts: row.restarts ?? 0,
-    health: row.health === "healthy" || row.health === "unhealthy" || row.health === "starting" ? row.health : null,
+    health:
+      row.health === "healthy" ||
+      row.health === "unhealthy" ||
+      row.health === "starting"
+        ? row.health
+        : null,
     image: typeof row.image === "string" && row.image ? row.image : null,
   };
 }
@@ -130,22 +138,37 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
 const strings = (value: unknown): string[] =>
-  Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : [];
+  Array.isArray(value)
+    ? value.filter((v): v is string => typeof v === "string")
+    : [];
 
 // ---- sites
 
-export function readSettings(row: SiteRow): { runtime: Runtime; proxy: Proxy; actionsEnabled: boolean; deploysEnabled: boolean; codeAccess: boolean; allowedTargets: string[] } {
+export function readSettings(row: SiteRow): {
+  runtime: Runtime;
+  proxy: Proxy;
+  actionsEnabled: boolean;
+  deploysEnabled: boolean;
+  codeAccess: boolean;
+  allowedTargets: string[];
+} {
   const settings = isRecord(row.settings) ? row.settings : {};
   return {
     runtime: settings.runtime === "pm2" ? "pm2" : "docker",
-    proxy: settings.proxy === "caddy" || settings.proxy === "nginx" ? settings.proxy : "none",
+    proxy:
+      settings.proxy === "caddy" || settings.proxy === "nginx"
+        ? settings.proxy
+        : "none",
     // Actions stay off unless the owner turned them on.
     actionsEnabled: settings.actions_enabled === true,
     // Its own switch: a real true only, and turning actions on does not turn it on.
     deploysEnabled: settings.deploys_enabled === true,
     // Reading the code is off unless the owner turned it on: a real true only.
     codeAccess: settings.code_access === true,
-    allowedTargets: [...strings(settings.containers), ...strings(settings.processes)],
+    allowedTargets: [
+      ...strings(settings.containers),
+      ...strings(settings.processes),
+    ],
   };
 }
 
@@ -153,11 +176,19 @@ export function readSettings(row: SiteRow): { runtime: Runtime; proxy: Proxy; ac
 export function mapDetected(value: unknown): Detected | null {
   if (!isRecord(value)) return null;
   const proxies = ["caddy", "nginx", "none", "unknown"];
-  const count = (v: unknown) => (typeof v === "number" && Number.isInteger(v) && v >= 0 ? v : null);
+  const count = (v: unknown) =>
+    typeof v === "number" && Number.isInteger(v) && v >= 0 ? v : null;
   const containers = count(value.monitored_containers);
   const processes = count(value.pm2_processes);
-  if (typeof value.docker !== "boolean" || typeof value.pm2 !== "boolean" || containers === null || processes === null) return null;
-  if (typeof value.proxy !== "string" || !proxies.includes(value.proxy)) return null;
+  if (
+    typeof value.docker !== "boolean" ||
+    typeof value.pm2 !== "boolean" ||
+    containers === null ||
+    processes === null
+  )
+    return null;
+  if (typeof value.proxy !== "string" || !proxies.includes(value.proxy))
+    return null;
   return {
     docker: value.docker,
     pm2: value.pm2,
@@ -174,10 +205,16 @@ export function mapDetected(value: unknown): Detected | null {
  * not verified, then silent collector (Unknown, never Down), then the incidents the rule engine
  * opened. A single failed check is not "down" yet: the rule needs three in a row.
  */
-export function deriveSiteStatus(row: SiteRow, status: StatusRow | undefined, open: IncidentRow[], now: number): SiteStatus {
+export function deriveSiteStatus(
+  row: SiteRow,
+  status: StatusRow | undefined,
+  open: IncidentRow[],
+  now: number,
+): SiteStatus {
   if (row.status !== "active") return "unverified";
   if (!status) return "unknown";
-  if (now - Date.parse(status.updated_at) > COLLECTOR_SILENT_MS) return "unknown";
+  if (now - Date.parse(status.updated_at) > COLLECTOR_SILENT_MS)
+    return "unknown";
   if (open.some((i) => i.type === "site_down")) return "down";
   if (open.some((i) => i.type === "slow_response")) return "degraded";
   if (status.is_up === null) return "unknown";
@@ -186,7 +223,9 @@ export function deriveSiteStatus(row: SiteRow, status: StatusRow | undefined, op
 
 /** The incident that explains the card: the critical one first, otherwise the oldest. */
 export function pickIncident(open: IncidentRow[]): IncidentRow | undefined {
-  const byAge = [...open].sort((a, b) => Date.parse(a.opened_at) - Date.parse(b.opened_at));
+  const byAge = [...open].sort(
+    (a, b) => Date.parse(a.opened_at) - Date.parse(b.opened_at),
+  );
   return byAge.find((i) => i.severity === "critical") ?? byAge[0];
 }
 
@@ -194,11 +233,17 @@ export function mapDiagnosis(value: unknown): Diagnosis | null {
   if (!isRecord(value)) return null;
   const confidence = value.confidence;
   const known: Confidence[] = ["high", "medium", "low", "unsure"];
-  if (typeof confidence !== "string" || !known.includes(confidence as Confidence)) return null;
+  if (
+    typeof confidence !== "string" ||
+    !known.includes(confidence as Confidence)
+  )
+    return null;
   return {
-    likelyCause: typeof value.likelyCause === "string" ? value.likelyCause : null,
+    likelyCause:
+      typeof value.likelyCause === "string" ? value.likelyCause : null,
     confidence: confidence as Confidence,
-    evidenceCount: typeof value.evidenceCount === "number" ? value.evidenceCount : 0,
+    evidenceCount:
+      typeof value.evidenceCount === "number" ? value.evidenceCount : 0,
   };
 }
 
@@ -214,26 +259,49 @@ function summaryOf(row: IncidentRow): IncidentSummary {
 }
 
 /** The latest certificate reading of a site: the collector checks it now and then and reports the days left. */
-export type SslRow = { site_id?: string; ssl_days_left: number | null; collected_at: string };
+export type SslRow = {
+  site_id?: string;
+  ssl_days_left: number | null;
+  collected_at: string;
+};
 
 /** When the certificate expires: the moment of the reading plus the days left (a negative number is already past). Null when not known. */
 export function sslExpiresAt(reading: SslRow | undefined): string | null {
-  if (!reading || typeof reading.ssl_days_left !== "number" || !Number.isFinite(reading.ssl_days_left)) return null;
+  if (
+    !reading ||
+    typeof reading.ssl_days_left !== "number" ||
+    !Number.isFinite(reading.ssl_days_left)
+  )
+    return null;
   const at = Date.parse(reading.collected_at);
-  return Number.isNaN(at) ? null : new Date(at + reading.ssl_days_left * 86_400_000).toISOString();
+  return Number.isNaN(at)
+    ? null
+    : new Date(at + reading.ssl_days_left * 86_400_000).toISOString();
 }
 
-export function mapSite(row: SiteRow, status: StatusRow | undefined, open: IncidentRow[], now: number, ssl: string | null = null): Site {
+export function mapSite(
+  row: SiteRow,
+  status: StatusRow | undefined,
+  open: IncidentRow[],
+  now: number,
+  ssl: string | null = null,
+): Site {
   const settings = readSettings(row);
   const picked = pickIncident(open);
-  const quiet = !status || now - Date.parse(status.updated_at) > COLLECTOR_SILENT_MS;
+  const quiet =
+    !status || now - Date.parse(status.updated_at) > COLLECTOR_SILENT_MS;
 
   return {
     id: row.id,
     name: row.name,
     hostname: row.hostname,
     url: row.url,
-    ownership: row.status === "active" ? "active" : row.status === "suspended" ? "suspended" : "pending",
+    ownership:
+      row.status === "active"
+        ? "active"
+        : row.status === "suspended"
+          ? "suspended"
+          : "pending",
     detected: mapDetected(row.environment),
     status: deriveSiteStatus(row, status, open, now),
     lastSeenAt: status?.updated_at ?? null,
@@ -260,7 +328,8 @@ export function mapSite(row: SiteRow, status: StatusRow | undefined, open: Incid
     uptime24h: null,
     // The certificate from the collector's latest reading, the domain from the registry check that runs once a day.
     sslExpiresAt: ssl,
-    domainExpiresAt: typeof row.domain_expires_at === "string" ? row.domain_expires_at : null,
+    domainExpiresAt:
+      typeof row.domain_expires_at === "string" ? row.domain_expires_at : null,
     incident: picked ? summaryOf(picked) : null,
     allowedTargets: settings.allowedTargets,
   };
@@ -268,7 +337,9 @@ export function mapSite(row: SiteRow, status: StatusRow | undefined, open: Incid
 
 export function mapErrorLog(row: ErrorLogRow): ErrorLogEntry {
   const level = (row.level ?? "").toLowerCase();
-  const isError = ["error", "critical", "fatal", "err"].includes(level) || (row.http_status ?? 0) >= 500;
+  const isError =
+    ["error", "critical", "fatal", "err"].includes(level) ||
+    (row.http_status ?? 0) >= 500;
   return {
     at: row.occurred_at,
     level: isError ? "error" : "warning",
@@ -295,7 +366,10 @@ export function mapSiteDetail(
     services: services.map(mapService),
     errorLogs: logs.map(mapErrorLog),
     verification: challenge
-      ? { recordName: `_watchdog.${row.hostname}`, recordValue: `watchdog-verify=${challenge.token}` }
+      ? {
+          recordName: `_watchdog.${row.hostname}`,
+          recordValue: `watchdog-verify=${challenge.token}`,
+        }
       : null,
   };
 }
@@ -321,7 +395,13 @@ export type AskResponse = {
   confidence: string | null;
   /** Requests waiting for the owner that this answer is about. Older servers do not send it. */
   requests?: RequestRow[];
-  steps: { index: number; type: string; summary: string; tool: string | null; duration_ms: number }[];
+  steps: {
+    index: number;
+    type: string;
+    summary: string;
+    tool: string | null;
+    duration_ms: number;
+  }[];
 };
 
 const TOOL_TITLES: Record<string, string> = {
@@ -337,13 +417,41 @@ const TOOL_TITLES: Record<string, string> = {
   read_code: "Read the code",
 };
 
-const OUTCOMES: AgentOutcome[] = ["answered", "unsure", "refused", "clarify", "report_limit", "action_proposed", "command", "step_limit", "budget", "error"];
-const ACTION_NAMES: CommandAction[] = ["restart_container", "restart_pm2_process", "redeploy", "rollback"];
+const OUTCOMES: AgentOutcome[] = [
+  "answered",
+  "unsure",
+  "refused",
+  "clarify",
+  "report_limit",
+  "action_proposed",
+  "command",
+  "step_limit",
+  "budget",
+  "error",
+];
+const ACTION_NAMES: CommandAction[] = [
+  "restart_container",
+  "restart_pm2_process",
+  "redeploy",
+  "rollback",
+  "stop_container",
+  "start_container",
+  "stop_pm2_process",
+  "start_pm2_process",
+];
 
 /** Turn the API answer into what the chat shows. The "reply" step is skipped: it is the answer itself. */
-export function mapAgentStep(step: AskResponse["steps"][number], at: string): TraceStep | null {
+export function mapAgentStep(
+  step: AskResponse["steps"][number],
+  at: string,
+): TraceStep | null {
   if (step.type === "reply") return null;
-  const kind: TraceStep["kind"] = step.type === "tool" ? "tool" : step.type === "approval" ? "approval" : "decision";
+  const kind: TraceStep["kind"] =
+    step.type === "tool"
+      ? "tool"
+      : step.type === "approval"
+        ? "approval"
+        : "decision";
   const title =
     step.type === "tool"
       ? (step.tool && TOOL_TITLES[step.tool]) || step.tool || "Used a tool"
@@ -365,16 +473,28 @@ export function mapAgentStep(step: AskResponse["steps"][number], at: string): Tr
 
 /** A request waiting for the owner. A row with an action this dashboard does not know is left out, never shown half understood. */
 export function mapPendingRequest(row: RequestRow): PendingRequest | null {
-  if (!row || typeof row.id !== "string" || !ACTION_NAMES.includes(row.action as CommandAction)) return null;
+  if (
+    !row ||
+    typeof row.id !== "string" ||
+    !ACTION_NAMES.includes(row.action as CommandAction)
+  )
+    return null;
   return {
     id: row.id,
-    code: typeof row.code === "string" ? row.code : row.id.replace(/-/g, "").slice(0, 6),
+    code:
+      typeof row.code === "string"
+        ? row.code
+        : row.id.replace(/-/g, "").slice(0, 6),
     siteId: row.site_id,
-    siteName: typeof row.site_name === "string" ? row.site_name : "Unknown site",
+    siteName:
+      typeof row.site_name === "string" ? row.site_name : "Unknown site",
     action: row.action as CommandAction,
     target: String(row.target),
     reason: typeof row.reason === "string" ? row.reason : null,
-    minutesLeft: typeof row.minutes_left === "number" ? Math.max(0, Math.round(row.minutes_left)) : 0,
+    minutesLeft:
+      typeof row.minutes_left === "number"
+        ? Math.max(0, Math.round(row.minutes_left))
+        : 0,
     expiresAt: row.expires_at,
   };
 }
@@ -385,14 +505,21 @@ export function mapAgentAnswer(response: AskResponse, at: string): ChatAnswer {
     const mapped = mapAgentStep(step, at);
     if (mapped) trace.push(mapped);
   }
-  const outcome = OUTCOMES.includes(response.outcome as AgentOutcome) ? (response.outcome as AgentOutcome) : "error";
-  const requests = (Array.isArray(response.requests) ? response.requests : []).map(mapPendingRequest).filter((r): r is PendingRequest => r !== null);
+  const outcome = OUTCOMES.includes(response.outcome as AgentOutcome)
+    ? (response.outcome as AgentOutcome)
+    : "error";
+  const requests = (Array.isArray(response.requests) ? response.requests : [])
+    .map(mapPendingRequest)
+    .filter((r): r is PendingRequest => r !== null);
   return {
     answer: response.reply,
     trace,
     requests,
     outcome,
-    confidence: response.confidence === "high" || response.confidence === "medium" ? response.confidence : null,
+    confidence:
+      response.confidence === "high" || response.confidence === "medium"
+        ? response.confidence
+        : null,
   };
 }
 
@@ -424,7 +551,7 @@ const COMMAND_STATUS: Record<string, CommandStatus> = {
   expired: "expired",
 };
 
-const ACTIONS: CommandAction[] = ["restart_container", "restart_pm2_process", "redeploy", "rollback"];
+const ACTIONS: CommandAction[] = ACTION_NAMES;
 
 /** An unknown status is shown as failed rather than as something waiting for an answer. */
 export function commandStatus(status: string): CommandStatus {
@@ -438,7 +565,9 @@ export function mapCommand(row: CommandRow, siteName: string): Command {
     siteName,
     incidentId: row.incident_id ?? null,
     // An action outside the four can never be approved (the database refuses it), so it cannot appear; this keeps the type honest.
-    action: (ACTIONS.includes(row.action as CommandAction) ? row.action : "restart_container") as CommandAction,
+    action: (ACTIONS.includes(row.action as CommandAction)
+      ? row.action
+      : "restart_container") as CommandAction,
     target: row.target,
     status: commandStatus(row.status),
     reason: row.reason ?? "",
@@ -446,7 +575,12 @@ export function mapCommand(row: CommandRow, siteName: string): Command {
     expiresAt: row.expires_at,
     decidedAt: row.decided_at ?? null,
     decidedBy: row.decided_by ? "Owner" : null,
-    decidedVia: row.decided_via === "whatsapp" ? "whatsapp" : row.decided_via === "dashboard" ? "dashboard" : null,
+    decidedVia:
+      row.decided_via === "whatsapp"
+        ? "whatsapp"
+        : row.decided_via === "dashboard"
+          ? "dashboard"
+          : null,
   };
 }
 
@@ -462,15 +596,21 @@ export type AuditRow = {
 
 export function actorLabel(actor: string): string {
   if (actor.startsWith("owner:")) return "Owner";
-  return { agent: "Agent", collector: "Collector", system: "System" }[actor] ?? "System";
+  return (
+    { agent: "Agent", collector: "Collector", system: "System" }[actor] ??
+    "System"
+  );
 }
 
-const text = (value: unknown): string => (typeof value === "string" ? value : "");
+const text = (value: unknown): string =>
+  typeof value === "string" ? value : "";
 
 /** One sentence for the audit log, from the event and the details the API saved. */
 export function mapAudit(row: AuditRow, siteName: string): AuditEntry {
   const d = isRecord(row.details) ? row.details : {};
-  const what = d.action ? `${text(d.action).replace(/_/g, " ")} ${text(d.target)}`.trim() : "";
+  const what = d.action
+    ? `${text(d.action).replace(/_/g, " ")} ${text(d.target)}`.trim()
+    : "";
   const where = what ? `${what} on ${siteName}.` : `${siteName}.`;
   let event: string;
   let detail: string;
@@ -520,10 +660,18 @@ export function mapAudit(row: AuditRow, siteName: string): AuditEntry {
       detail = `${siteName}: the old token no longer works. Update COLLECTOR_TOKEN on the server.`;
       break;
     default:
-      event = row.event.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
+      event = row.event
+        .replace(/_/g, " ")
+        .replace(/^./, (c) => c.toUpperCase());
       detail = where;
   }
-  return { id: String(row.id), at: row.created_at, actor: actorLabel(row.actor), event, detail: detail.replace(/\s+/g, " ").trim() };
+  return {
+    id: String(row.id),
+    at: row.created_at,
+    actor: actorLabel(row.actor),
+    event,
+    detail: detail.replace(/\s+/g, " ").trim(),
+  };
 }
 
 // ---- verifying a domain
@@ -542,9 +690,12 @@ export function tokenFromVerify(answer: VerifyAnswer): string {
     if (answer.reason === "dns_lookup_failed") {
       throw new Error("The DNS lookup failed. Try again in a moment.");
     }
-    throw new Error(`No TXT record found at ${answer.txt_record_name}. DNS can take a few minutes; try again shortly.`);
+    throw new Error(
+      `No TXT record found at ${answer.txt_record_name}. DNS can take a few minutes; try again shortly.`,
+    );
   }
-  if (!answer.collector_token) throw new Error("This site is already verified.");
+  if (!answer.collector_token)
+    throw new Error("This site is already verified.");
   return answer.collector_token;
 }
 
@@ -593,20 +744,30 @@ function describeValue(value: unknown): string {
     // A container or process: "staging-redis-1 (stopped for 12 min, 2 restarts)".
     if (typeof value.name === "string") {
       const facts = [
-        typeof value.state === "string" ? `${value.state}${typeof value.for_seconds === "number" ? ` for ${describeSeconds(value.for_seconds)}` : ""}` : null,
-        typeof value.restarts === "number" ? `${value.restarts} restart${value.restarts === 1 ? "" : "s"}` : null,
+        typeof value.state === "string"
+          ? `${value.state}${typeof value.for_seconds === "number" ? ` for ${describeSeconds(value.for_seconds)}` : ""}`
+          : null,
+        typeof value.restarts === "number"
+          ? `${value.restarts} restart${value.restarts === 1 ? "" : "s"}`
+          : null,
       ].filter((fact): fact is string => fact !== null);
-      return facts.length > 0 ? `${value.name} (${facts.join(", ")})` : value.name;
+      return facts.length > 0
+        ? `${value.name} (${facts.join(", ")})`
+        : value.name;
     }
     return Object.entries(value)
-      .map(([key, inner]) => `${key.replace(/_/g, " ")} ${typeof inner === "object" && inner !== null ? JSON.stringify(inner).slice(0, 60) : String(inner)}`)
+      .map(
+        ([key, inner]) =>
+          `${key.replace(/_/g, " ")} ${typeof inner === "object" && inner !== null ? JSON.stringify(inner).slice(0, 60) : String(inner)}`,
+      )
       .join(" ");
   }
   return String(value);
 }
 
 export function describeEvidence(evidence: unknown): string {
-  if (!isRecord(evidence) || Object.keys(evidence).length === 0) return "No details were saved.";
+  if (!isRecord(evidence) || Object.keys(evidence).length === 0)
+    return "No details were saved.";
   return Object.entries(evidence)
     .map(([key, value]) => `${key.replace(/_/g, " ")}: ${describeValue(value)}`)
     .join("; ")
@@ -640,7 +801,15 @@ export function mapIncident(row: IncidentRow, siteName: string): Incident {
 
 // ---- people
 
-export type PersonRow = { id: string; name: string; phone: string | null; role: string; verified: boolean; is_self: boolean; is_member: boolean };
+export type PersonRow = {
+  id: string;
+  name: string;
+  phone: string | null;
+  role: string;
+  verified: boolean;
+  is_self: boolean;
+  is_member: boolean;
+};
 
 export function mapPerson(row: PersonRow): Person {
   return {
@@ -659,14 +828,26 @@ export function mapPerson(row: PersonRow): Person {
 export type AiSettingsRow = {
   provider: AiProviderId;
   model: string;
-  providers: { id: AiProviderId; label: string; models: string[]; configured: boolean; key_env: string }[];
+  providers: {
+    id: AiProviderId;
+    label: string;
+    models: string[];
+    configured: boolean;
+    key_env: string;
+  }[];
 };
 
 export function mapAiSettings(row: AiSettingsRow): AiSettings {
   return {
     provider: row.provider,
     model: row.model,
-    providers: (row.providers ?? []).map((p) => ({ id: p.id, label: p.label, models: p.models ?? [], configured: p.configured === true, keyEnv: p.key_env })),
+    providers: (row.providers ?? []).map((p) => ({
+      id: p.id,
+      label: p.label,
+      models: p.models ?? [],
+      configured: p.configured === true,
+      keyEnv: p.key_env,
+    })),
   };
 }
 
@@ -686,7 +867,11 @@ export function mapAlertSettings(row: AlertSettingsRow): AlertSettings {
     ramPercent: row.ram_percent,
     diskPercent: row.disk_percent,
     slowResponseMs: row.slow_response_ms,
-    quietHours: { enabled: row.quiet_hours.enabled, from: row.quiet_hours.from, to: row.quiet_hours.to },
+    quietHours: {
+      enabled: row.quiet_hours.enabled,
+      from: row.quiet_hours.from,
+      to: row.quiet_hours.to,
+    },
   };
 }
 
@@ -699,7 +884,8 @@ export function alertSettingsBody(next: AlertSettings): AlertSettingsRow {
     ["The disk limit", next.diskPercent],
     ["The slow reply limit", next.slowResponseMs],
   ] as const) {
-    if (!Number.isInteger(value)) throw new Error(`${label} must be a whole number.`);
+    if (!Number.isInteger(value))
+      throw new Error(`${label} must be a whole number.`);
   }
   return {
     approval_timeout_minutes: next.approvalTimeoutMinutes,
@@ -707,20 +893,31 @@ export function alertSettingsBody(next: AlertSettings): AlertSettingsRow {
     ram_percent: next.ramPercent,
     disk_percent: next.diskPercent,
     slow_response_ms: next.slowResponseMs,
-    quiet_hours: { enabled: next.quietHours.enabled, from: next.quietHours.from, to: next.quietHours.to },
+    quiet_hours: {
+      enabled: next.quietHours.enabled,
+      from: next.quietHours.from,
+      to: next.quietHours.to,
+    },
   };
 }
 
 // ---- a scan
 
-export type ScanRow = { site_id: string; site_name: string; status: string; response_ms: number | null };
+export type ScanRow = {
+  site_id: string;
+  site_name: string;
+  status: string;
+  response_ms: number | null;
+};
 
 export function mapScan(row: ScanRow): ScanResult {
   const known = ["up", "down", "degraded", "unknown"] as const;
   return {
     siteId: row.site_id,
     siteName: row.site_name,
-    status: (known as readonly string[]).includes(row.status) ? (row.status as ScanResult["status"]) : "unknown",
+    status: (known as readonly string[]).includes(row.status)
+      ? (row.status as ScanResult["status"])
+      : "unknown",
     responseMs: typeof row.response_ms === "number" ? row.response_ms : null,
   };
 }

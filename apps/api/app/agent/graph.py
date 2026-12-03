@@ -58,6 +58,7 @@ from app.agent.schemas import (
 )
 from app.action_text import request_line
 from app.agent.taxonomy import CAUSES, tip_for
+from app.policy.check import ACTIONS, RUNTIME_TWINS
 from app.policy.store import load_site_context
 from app.redact import looks_like_injection, redact
 from app.tools.base import ToolContext
@@ -625,10 +626,13 @@ def build_graph(deps: Deps):
         """The owner asked in chat for a restart, redeploy or rollback. It becomes a request they still have to approve."""
         intent, question = state["intent"], state["question"]
         if intent.action is None:
-            text = _finalise("Which action do you want (restart, redeploy or rollback), and on which container or process?")
+            text = _finalise("Which action do you want (restart, stop, start, redeploy or rollback), and on which container or process?")
             deps.step("reply", text[:200])
             return {"reply": text, "outcome": "clarify"}
         site = load_site_context(deps.ctx.db, deps.ctx.tenant_id, deps.ctx.site_id)
+        # "stop the backend" on a PM2 site means the PM2 process, and the other way round: the site's runtime decides, not the model's word.
+        if site and ACTIONS.get(intent.action) not in (None, site.runtime) and intent.action in RUNTIME_TWINS:
+            intent = intent.model_copy(update={"action": RUNTIME_TWINS[intent.action]})
         target, problem = None, ""
         if intent.action in ("redeploy", "rollback"):
             # "redeploy the whole app": the app runbook the collector learned from the server (its commands are shown before approval).

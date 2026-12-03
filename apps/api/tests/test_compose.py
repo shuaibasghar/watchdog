@@ -32,10 +32,11 @@ def test_actions_are_off_unless_the_owner_turns_them_on():
     assert env("collector")["ALLOW_ACTIONS"].endswith(":-false}")
 
 
-def test_the_docker_proxy_allows_only_listing_logs_and_restarts():
+def test_the_docker_proxy_allows_only_listing_logs_restarts_stops_and_starts():
     proxy = env("docker-proxy")
     assert str(proxy["CONTAINERS"]) == "1" and str(proxy["ALLOW_RESTARTS"]) == "1" and str(proxy["POST"]) == "0"
-    assert set(proxy) == {"CONTAINERS", "ALLOW_RESTARTS", "POST"}  # nothing else is opened: exec, images, volumes, networks...
+    assert str(proxy["ALLOW_STOP"]) == "1" and str(proxy["ALLOW_START"]) == "1"
+    assert set(proxy) == {"CONTAINERS", "ALLOW_RESTARTS", "ALLOW_STOP", "ALLOW_START", "POST"}  # nothing else is opened: exec, images, volumes...
     assert "ports" not in SERVICES["docker-proxy"]  # not reachable from the host
     assert all(v.endswith(":ro") for v in SERVICES["docker-proxy"]["volumes"])
 

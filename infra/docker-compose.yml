@@ -57,7 +57,7 @@ services:
       - "8000:8000"
 
   # Lets the collector see and restart containers WITHOUT giving it the whole Docker socket: only listing, reading logs
-  # and restarting are allowed, nothing else (no create, exec, delete or image calls). Not published to the host.
+  # and restarting, stopping or starting a container are allowed, nothing else (no create, exec, delete or image calls). Not published to the host.
   docker-proxy:
     image: tecnativa/docker-socket-proxy:0.3.0
     container_name: watchdog-docker-proxy
@@ -66,6 +66,8 @@ services:
     environment:
       CONTAINERS: 1
       ALLOW_RESTARTS: 1
+      ALLOW_STOP: 1
+      ALLOW_START: 1
       POST: 0
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro

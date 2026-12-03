@@ -11,6 +11,10 @@ _ACTIONS = {
     "restart_pm2_process": "Restart the process {target}",
     "redeploy": "Redeploy {target}",
     "rollback": "Roll back {target}",
+    "stop_container": "Stop the container {target}",
+    "start_container": "Start the container {target}",
+    "stop_pm2_process": "Stop the process {target}",
+    "start_pm2_process": "Start the process {target}",
 }
 
 
@@ -31,6 +35,10 @@ def runs(action: str, target: str) -> str:
         "restart_pm2_process": f"it runs `pm2 restart {target}`: the process stops and starts again, so the site may be unreachable for a few seconds",
         "redeploy": f"it runs the redeploy command that you wrote in the collector's deploy file for {target}; it can change what the site serves and may take minutes",
         "rollback": f"it runs the rollback command from the collector's deploy file for {target}, going back to the previous version; it may take minutes",
+        "stop_container": f"it runs `docker stop {target}`: the container stops and STAYS stopped until it is started again; whatever it serves is down meanwhile",
+        "start_container": f"it runs `docker start {target}`: the stopped container starts again with its existing settings",
+        "stop_pm2_process": f"it runs `pm2 stop {target}`: the process stops and STAYS stopped until it is started again; whatever it serves is down meanwhile",
+        "start_pm2_process": f"it runs `pm2 start {target}`: the stopped process starts again with its saved settings",
     }.get(action, f"it runs {action} on {target}")
 
 

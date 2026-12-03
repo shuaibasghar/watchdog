@@ -170,8 +170,72 @@ def test_a_target_that_is_not_a_plain_name_is_refused_before_docker_is_asked(tar
     assert containers.inspected == [] and pm2.restarted == []
 
 
-def test_the_four_action_names_are_exactly_the_agreed_ones():
-    assert ACTIONS == ("restart_container", "restart_pm2_process", "redeploy", "rollback")
+def test_the_action_names_are_exactly_the_agreed_ones():
+    assert ACTIONS == (
+        "restart_container", "restart_pm2_process", "redeploy", "rollback",
+        "stop_container", "start_container", "stop_pm2_process", "start_pm2_process",
+    )
+
+
+# ---- stop and start
+
+def test_a_container_stop_is_checked_and_the_site_is_looked_at_once_not_waited_for():
+    containers = FakeContainers(container(), [container(running=True), container(running=False)])
+    executor, _, site = make(containers, site=FakeSite([DOWN]))
+    result = executor.run(cmd("stop_container"))
+    assert result.ok and containers.stopped == ["web"] and containers.restarted == []
+    assert "Stopped container web" in result.output and "the site does not answer right now" in result.output and site.calls == 1
+
+
+def test_a_stop_that_a_restart_policy_undoes_is_reported_as_failed():
+    containers = FakeContainers(container(), [container(running=True)])
+    result = make(containers, verify=5)[0].run(cmd("stop_container"))
+    assert not result.ok and "did not stay stopped" in result.error
+
+
+def test_a_container_start_waits_until_it_runs_and_is_healthy():
+    containers = FakeContainers(container(running=False), [container(running=False), container(health="starting"), container(health="healthy")])
+    result = make(containers)[0].run(cmd("start_container"))
+    assert result.ok and containers.started == ["web"] and "Started container web" in result.output and "HTTP 200" in result.output
+
+
+@pytest.mark.parametrize("action", ["stop_container", "start_container"])
+def test_stop_and_start_need_the_same_label_as_a_restart(action):
+    containers = FakeContainers(container(allowed=False))
+    result = make(containers)[0].run(cmd(action))
+    assert not result.ok and "watchdog.allow=true" in result.error and containers.stopped == containers.started == []
+
+
+def test_pm2_stop_and_start_need_the_allowlist_and_are_checked():
+    pm2 = FakePm2({"api": "online"}, [{"api": "stopping"}, {"api": "stopped"}])
+    result = make(pm2=pm2)[0].run(cmd("stop_pm2_process", "api"))
+    assert result.ok and pm2.stopped == ["api"] and "Stopped PM2 process api" in result.output
+    pm2 = FakePm2({"api": "stopped"}, [{"api": "launching"}, {"api": "online"}])
+    assert make(pm2=pm2)[0].run(cmd("start_pm2_process", "api")).ok and pm2.started == ["api"]
+    other = FakePm2({"db": "online"})
+    refused = make(pm2=other)[0].run(cmd("stop_pm2_process", "db"))
+    assert not refused.ok and "PM2_ALLOWLIST" in refused.error and other.stopped == []
+
+
+def test_stop_and_start_through_the_docker_api_and_the_program():
+    seen = []
+
+    def handler(request):
+        seen.append((request.method, request.url.path))
+        return httpx.Response(304 if request.url.path.endswith("/start") else 204)
+
+    api = DockerApi(client=httpx.Client(base_url="http://docker", transport=httpx.MockTransport(handler)))
+    api.stop("web")
+    api.start("web")  # 304: already running is fine
+    assert seen == [("POST", "/containers/web/stop"), ("POST", "/containers/web/start")]
+    calls = []
+    cli = DockerCli(runner=lambda args, t: (calls.append(args), (0, ""))[1])
+    cli.stop("web")
+    cli.start("web")
+    assert calls == [["docker", "stop", "-t", "10", "web"], ["docker", "start", "web"]]
+    runs = []
+    Pm2(runner=lambda args, t: (runs.append(args), (0, ""))[1]).stop("api")
+    assert runs == [["pm2", "stop", "api"]]
 
 
 # ---- talking to Docker

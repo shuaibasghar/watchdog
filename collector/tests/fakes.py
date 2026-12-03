@@ -19,12 +19,14 @@ class FakeContainers:
         self.info, self.after = info, after_restart or [container()]
         self.restart_error = restart_error
         self.restarted: list[str] = []
+        self.stopped: list[str] = []
+        self.started: list[str] = []
         self.inspected: list[str] = []
         self._calls_after = 0
 
     def inspect(self, name: str):
         self.inspected.append(name)
-        if not self.restarted:
+        if not (self.restarted or self.stopped or self.started):
             return self.info
         item = self.after[min(self._calls_after, len(self.after) - 1)]
         self._calls_after += 1
@@ -35,16 +37,28 @@ class FakeContainers:
             raise self.restart_error
         self.restarted.append(name)
 
+    def stop(self, name: str) -> None:
+        if self.restart_error:
+            raise self.restart_error
+        self.stopped.append(name)
+
+    def start(self, name: str) -> None:
+        if self.restart_error:
+            raise self.restart_error
+        self.started.append(name)
+
 
 class FakePm2:
     def __init__(self, before: dict[str, str], after: list[dict[str, str]] | None = None, restart_error: Exception | None = None):
         self.before, self.after = before, after or [{**before, **{k: "online" for k in before}}]
         self.restart_error = restart_error
         self.restarted: list[str] = []
+        self.stopped: list[str] = []
+        self.started: list[str] = []
         self._calls_after = 0
 
     def statuses(self) -> dict[str, str]:
-        if not self.restarted:
+        if not (self.restarted or self.stopped or self.started):
             return self.before
         item = self.after[min(self._calls_after, len(self.after) - 1)]
         self._calls_after += 1
@@ -54,6 +68,16 @@ class FakePm2:
         if self.restart_error:
             raise self.restart_error
         self.restarted.append(name)
+
+    def stop(self, name: str) -> None:
+        if self.restart_error:
+            raise self.restart_error
+        self.stopped.append(name)
+
+    def start(self, name: str) -> None:
+        if self.restart_error:
+            raise self.restart_error
+        self.started.append(name)
 
 
 class FakeTime:

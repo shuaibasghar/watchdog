@@ -107,9 +107,34 @@ def test_inspect_shows_why_it_stopped_and_env_names_but_never_values():
     assert data["state"]["started_minutes_ago"] == 60
 
 
-def test_an_unknown_container_gets_a_plain_answer():
+def test_an_unknown_container_gets_a_plain_answer_with_the_names_there_are():
     out = ask("docker_inspect", {"name": "ghost"})
-    assert out == {"ok": False, "error": "there is no such container (or object) in Docker"}
+    assert out == {"ok": False, "error": "there is no container named ghost. The containers are: api, caddy, worker"}
+
+
+def test_a_short_or_compose_name_finds_the_one_container():
+    assert probes.resolve_container(host(), "API") == "api"
+    assert probes.resolve_container(host(), "work") == "worker"
+    data = ask("docker_logs", {"name": "ap", "lines": 2})["data"]
+    assert data["container"] == "api" and data["asked_for"] == "ap" and len(data["lines"]) == 2
+
+
+def test_several_matches_are_named_so_the_owner_can_pick():
+    out = ask("docker_inspect", {"name": "a"})  # api and caddy both contain "a", and both run
+    assert not out["ok"] and "several containers match a: api, caddy" in out["error"]
+
+
+def test_a_quiet_container_shows_its_last_lines_instead_of_nothing():
+    def handler(request):
+        if request.url.path == "/containers/json":
+            return httpx.Response(200, json=CONTAINERS)
+        if "since" in request.url.params:
+            return httpx.Response(200, content=b"")
+        return httpx.Response(200, content=frame("2026-12-01T09:00:00Z started on port 8000\n"))
+
+    h = probes.Host(docker=httpx.Client(base_url="http://docker", transport=httpx.MockTransport(handler)), now=lambda: NOW)
+    data = probes.answer({"probe": "docker_logs", "args": {"name": "api"}}, h)["data"]
+    assert data["lines"] == ["2026-12-01T09:00:00Z started on port 8000"] and "Nothing was printed in the last 60 minutes" in data["note"]
 
 
 @pytest.mark.parametrize("name", ["", "a;rm -rf /", "-v", "../etc", "a b", 5])

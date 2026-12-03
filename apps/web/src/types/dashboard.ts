@@ -170,7 +170,15 @@ export type Incident = {
   steps: TraceStep[];
 };
 
-export type CommandAction = "restart_container" | "restart_pm2_process" | "redeploy" | "rollback";
+export type CommandAction =
+  | "restart_container"
+  | "restart_pm2_process"
+  | "redeploy"
+  | "rollback"
+  | "stop_container"
+  | "start_container"
+  | "stop_pm2_process"
+  | "start_pm2_process";
 
 /** approved: waiting for the collector. running: the collector is doing it. */
 export type CommandStatus = "pending_approval" | "approved" | "running" | "succeeded" | "failed" | "rejected" | "expired";

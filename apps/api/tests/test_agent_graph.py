@@ -235,7 +235,7 @@ def test_an_empty_message_is_answered_with_a_question_and_costs_nothing(db, ctx)
 def test_an_action_request_with_no_clear_action_gets_a_question_back_and_nothing_is_created(db, ctx):
     llm = ScriptedLLM(intent=Intent(kind="action", reason="asks for something to be restarted"))
     result = ask("Restart the api container", ctx, llm)
-    assert result.outcome == "clarify" and result.tool_calls == 0 and llm.count("plan") == 0 and "restart, redeploy or rollback" in result.reply
+    assert result.outcome == "clarify" and result.tool_calls == 0 and llm.count("plan") == 0 and "restart, stop, start, redeploy or rollback" in result.reply
     assert db.rows("commands") == []
 
 
