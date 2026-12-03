@@ -165,3 +165,19 @@ def test_a_failed_read_is_stored_as_failed(collector):
     http.post(f"/live-reads/{rid}/result", json={"ok": False, "error": "pm2 is not installed on this server"})
     row = db.rows("live_reads")[0]
     assert row["status"] == "failed" and "pm2 is not installed" in row["error"]
+
+
+# ---- a long tool answer is shortened, never cut in the middle
+
+def test_a_long_container_list_reaches_the_model_as_whole_json_with_every_name():
+    import json
+
+    from app.agent.graph import MAX_TOOL_MESSAGE_CHARS, fit_tool_message
+
+    rows = [{"name": f"service-{i}", "image": "acme/x:1", "state": "running", "status": "Up 7 days (healthy)", "ports": ["3000/tcp (inside only)"]} for i in range(12)]
+    text = fit_tool_message({"evidence_id": "E1", "tool": "docker_containers", "ok": True, "data": {"total": 12, "containers": rows}})
+    assert all(f"service-{i}" in text for i in range(12)) and json.loads(text)
+    huge = [{"line": "x" * 300} for _ in range(400)]
+    text = fit_tool_message({"data": {"lines": huge}})
+    data = json.loads(text)  # still valid JSON
+    assert len(text) <= MAX_TOOL_MESSAGE_CHARS and "more not shown" in data["data"]["lines"][-1]

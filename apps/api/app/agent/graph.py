@@ -70,8 +70,34 @@ MAX_TOKENS = 60_000  # per run, prompt and answer together (the tool list alone 
 RUN_TIMEOUT_S = 120.0
 MAX_QUESTION_LENGTH = 1000
 MAX_REPLY_LENGTH = 1200
-MAX_TOOL_MESSAGE_CHARS = 6000
+MAX_TOOL_MESSAGE_CHARS = 16_000
 MAX_FACT_CHARS = 1200
+
+
+def _shorten(value: Any, keep: int) -> Any:
+    """Lists cut to `keep` items with a note of how many were left out; long strings cut. The JSON stays whole."""
+    if isinstance(value, list):
+        items = [_shorten(v, keep) for v in value[:keep]]
+        if len(value) > keep:
+            items.append(f"...and {len(value) - keep} more not shown (ask again with a filter, or for one of them by name)")
+        return items
+    if isinstance(value, dict):
+        return {k: _shorten(v, keep) for k, v in value.items()}
+    if isinstance(value, str) and len(value) > keep * 40:
+        return value[: keep * 40] + "...(cut)"
+    return value
+
+
+def fit_tool_message(body: dict[str, Any], limit: int | None = None) -> str:
+    """A tool result as JSON that fits the limit. Long lists are shortened (saying how many items were left out) instead of the text being
+    cut in the middle, which left the model with broken JSON and made it say the rest of a list was "cut"."""
+    limit = limit or MAX_TOOL_MESSAGE_CHARS
+    text = json.dumps(body, default=str)
+    for keep in (150, 80, 40, 20, 10, 5):
+        if len(text) <= limit:
+            return text
+        text = json.dumps(_shorten(body, keep), default=str)
+    return text if len(text) <= limit else text[:limit] + " ...(cut)"
 
 EXPLAIN_FALLBACK = ("I watch your website and server. Ask me how your site is, why it is slow or down, what the CPU, memory or disk is, "
                     "or about errors, traffic and certificate expiry. If something needs a restart, I ask for your approval first.")
@@ -440,9 +466,7 @@ def build_graph(deps: Deps):
                 evidence[eid] = {"tool": name, "ok": result.ok, "summary": result.summary, "data": result.data, "error": result.error_message}
                 deps.step("tool", result.summary, tool=name, args=args if isinstance(args, dict) else None, since=since)
                 body = {"evidence_id": eid, **result.for_model()}
-            text = json.dumps(body, default=str)
-            if len(text) > MAX_TOOL_MESSAGE_CHARS:
-                text = text[:MAX_TOOL_MESSAGE_CHARS] + " ...(cut)"
+            text = fit_tool_message(body)
             messages.append(ToolMessage(content=text, tool_call_id=str(call.get("id", ""))))
         # Reaching the limit ends the loop, so an unsure answer is reported as "step_limit".
         if used >= deps.max_tool_calls:

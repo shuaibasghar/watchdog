@@ -202,9 +202,10 @@ def _container_row(item: dict[str, Any], now: datetime) -> dict[str, Any]:
     ports = sorted({f"{p.get('PublicPort')}->{p.get('PrivatePort')}/{p.get('Type')}" if p.get("PublicPort") else f"{p.get('PrivatePort')}/{p.get('Type')} (inside only)"
                     for p in item.get("Ports") or [] if p.get("PrivatePort")})
     created = item.get("Created")
-    return {
+    row = {
         "name": str((item.get("Names") or ["?"])[0]).lstrip("/"),
-        "image": _text(item.get("Image"), 120),
+        # A digest (@sha256:...) looks like a secret to the redaction rules and says nothing to the owner.
+        "image": _text(re.sub(r"@sha256:[0-9a-f]+", "", str(item.get("Image") or "")), 120),
         "state": item.get("State"),
         "status": _text(item.get("Status"), 80),
         "ports": ports[:12],
@@ -214,13 +215,18 @@ def _container_row(item: dict[str, Any], now: datetime) -> dict[str, Any]:
         "restart_allowed": labels.get("watchdog.allow") == "true",
         "created_days_ago": round((now.timestamp() - created) / 86400, 1) if isinstance(created, (int, float)) else None,
     }
+    # Only what is there: an empty port list, a missing project or a false flag is left out, so many containers fit in one answer.
+    return {k: v for k, v in row.items() if v not in (None, [], "", False)}
 
 
 def docker_containers(host: Host, _args: dict[str, Any]) -> dict[str, Any]:
     items = _json(host, "/containers/json", {"all": "1"})
     rows = [_container_row(i, host.now()) for i in items[:150]]
-    running = sum(1 for r in rows if r["state"] == "running")
-    return {"total": len(items), "running": running, "not_running": len(items) - running, "containers": rows}
+    # Running ones first, so a list that has to be shortened still shows what is up; then the ones that are not running.
+    rows.sort(key=lambda r: (r.get("state") != "running", r["name"]))
+    running = sum(1 for r in rows if r.get("state") == "running")
+    return {"total": len(items), "running": running, "not_running": len(items) - running,
+            "not_running_names": [r["name"] for r in rows if r.get("state") != "running"], "containers": rows}
 
 
 def docker_inspect(host: Host, args: dict[str, Any]) -> dict[str, Any]:
