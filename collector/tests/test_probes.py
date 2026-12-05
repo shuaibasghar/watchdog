@@ -94,7 +94,7 @@ def test_every_container_is_listed_with_its_state_ports_and_compose_service():
     out = ask("docker_containers")
     assert out["ok"] and out["data"]["total"] == 3 and out["data"]["running"] == 2
     api = out["data"]["containers"][0]
-    assert api["ports"] == ["8000->8000/tcp"] and api["compose_service"] == "api" and api["restart_allowed"] is True
+    assert api["ports"] == ["8000->8000/tcp"] and api["compose_service"] == "api" and "restart_allowed" not in api
 
 
 def test_inspect_shows_why_it_stopped_and_env_names_but_never_values():

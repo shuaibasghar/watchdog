@@ -199,11 +199,11 @@ def test_without_a_named_target_and_several_allowed_the_agent_asks_which():
     assert result.outcome == "clarify" and "web, worker" in result.reply and commands(db) == []
 
 
-def test_a_target_that_is_not_allowed_is_refused_by_the_policy_not_by_the_model():
+def test_any_container_can_be_asked_for_and_it_still_waits_for_the_owner():
     db = make_db()
     result = chat(db, "Restart the database container", action_llm(action="restart_container", target="db"))
-    assert result.outcome == "answered" and commands(db) == []
-    assert db.rows("audit_log")[0]["details"]["code"] == "target_not_allowed"
+    [command] = commands(db)
+    assert result.outcome == "action_proposed" and (command["target"], command["status"]) == ("db", "pending")
 
 
 @pytest.mark.parametrize("target", ["-rf", "../etc", "web; reboot", "$(id)", "a b"])
@@ -263,6 +263,7 @@ def test_redeploy_and_rollback_can_be_asked_for_too_once_the_owner_turned_deploy
 def test_redeploy_and_rollback_are_refused_while_the_deploy_switch_is_off_even_with_actions_on():
     for name in ("redeploy", "rollback"):
         db = make_db(actions=True)
+        db.rows("sites")[0]["settings"]["deploys_enabled"] = False
         chat(db, f"Please {name}", action_llm(action=name))
         assert commands(db) == [] and db.rows("audit_log")[0]["details"]["code"] == "deploys_off"
 
@@ -272,7 +273,7 @@ def test_an_action_the_model_invents_is_dropped_and_the_owner_is_asked():
     assert llm.intent.action is None
     db = make_db()
     result = chat(db, "Delete it", llm)
-    assert result.outcome == "clarify" and commands(db) == []
+    assert result.outcome != "action_proposed" and commands(db) == []  # the agent looks; nothing is asked for by the model's made-up name
 
 
 def test_a_chat_request_with_actions_off_is_explained_not_created():
@@ -307,6 +308,7 @@ def test_errors_after_a_deploy_ask_for_a_rollback_never_a_restart_and_nothing_el
 
 def test_a_rollback_is_asked_for_after_an_error_spike_only_when_deploys_are_on_and_it_never_runs_by_itself():
     off = make_db()
+    off.rows("sites")[0]["settings"]["deploys_enabled"] = False
     result, _ = diagnose(off, "error_spike")
     # Redeploy and rollback have their own switch: with it off nothing is asked and the owner is told why.
     assert commands(off) == [] and result.outcome == "answered"

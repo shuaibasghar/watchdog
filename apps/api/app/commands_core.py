@@ -24,7 +24,7 @@ from postgrest.exceptions import APIError
 from app import audit
 from app.alert_settings import approval_window_for
 from app.deps import CurrentSite
-from app.policy.check import DEPLOY_ACTIONS, ActionRequest, Limits, PolicyDecision
+from app.policy.check import DEPLOY_ACTIONS, FREE_ACTIONS, ActionRequest, Limits, PolicyDecision
 from app.policy.store import check_for_site
 from app.redact import redact
 from app.site_state import parse_timestamp
@@ -40,7 +40,7 @@ RUN_TIMEOUT = timedelta(minutes=5)  # how long a running action may take before 
 # and then up to 10 more for the container and the site to be back, so 5 minutes would call a healthy deploy lost.
 DEPLOY_RUN_TIMEOUT = timedelta(minutes=35)
 MAX_REASON = 500
-MAX_OUTPUT = 2000
+MAX_OUTPUT = 6000  # a command's output is shown to the owner in full detail, up to this
 SWEEP_BATCH = 200
 
 
@@ -132,7 +132,7 @@ def create_command(
         "run_id": str(run_id) if run_id else None,
         "action": request.action,
         "target": request.target,
-        "params": {},
+        "params": dict(request.params or {}),
         "status": "pending",
         "reason": redact(reason)[:MAX_REASON],
         "requested_by": requested_by,
@@ -279,7 +279,8 @@ def claim_next(db: Any, site: CurrentSite, now: datetime | None = None, limits: 
         if not started:
             continue  # another poll got it first
         audit.write(db, site.tenant_id, site.id, "started", audit.COLLECTOR, command_id=command["id"], details=_event_fields(command))
-        return {"id": command["id"], "action": command["action"], "target": command["target"], "params": {}}
+        params = command.get("params") if command["action"] in FREE_ACTIONS and isinstance(command.get("params"), dict) else {}
+        return {"id": command["id"], "action": command["action"], "target": command["target"], "params": params}
     return None
 
 
@@ -340,8 +341,8 @@ def sweep(db: Any, now: datetime | None = None) -> dict[str, int]:
 
     stuck = db.table("commands").select("*").eq("status", "running").lt("started_at", _iso(now - RUN_TIMEOUT)).limit(SWEEP_BATCH).execute().data
     for command in stuck:
-        if command["action"] in DEPLOY_ACTIONS and parse_timestamp(command["started_at"]) > now - DEPLOY_RUN_TIMEOUT:
-            continue  # a deploy is allowed longer
+        if command["action"] in DEPLOY_ACTIONS | FREE_ACTIONS and parse_timestamp(command["started_at"]) > now - DEPLOY_RUN_TIMEOUT:
+            continue  # a deploy, or a command of the owner's, is allowed longer
         updated = (
             db.table("commands")
             .update({"status": "failed", "finished_at": _iso(now), "error": "The collector did not report a result in time."})

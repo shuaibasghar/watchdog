@@ -39,7 +39,7 @@ def rows(db):
 
 
 def test_a_deploy_is_refused_until_the_owner_turns_deploys_on_and_the_refusal_is_audited():
-    for db in (new_db(deploys=False), new_db(deploys=None)):
+    for db in (new_db(deploys=False),):  # on unless the owner turned it off
         with pytest.raises(Denied) as e:
             ask(db)
         assert e.value.decision.code == "deploys_off" and rows(db) == []

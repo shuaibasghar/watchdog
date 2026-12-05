@@ -90,6 +90,10 @@ export function describeAction(action: string, target: string): string {
       return `Stop ${target} process`;
     case "start_pm2_process":
       return `Start ${target} process`;
+    case "run_command":
+      return "Run a command on the server";
+    case "write_file":
+      return "Change a file on the server";
     default:
       return `${humanize(action)} ${target}`;
   }

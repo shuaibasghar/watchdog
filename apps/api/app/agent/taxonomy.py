@@ -48,6 +48,7 @@ TYPE_TIPS: dict[str, str] = {
     "suspected_attack": "Rate limit at the proxy and block the offending addresses.",
     "security_probe": "Block the addresses that probe, keep the software up to date, and never leave files such as .env reachable from the web.",
     "log_alert": "Read the exact lines, fix the cause they name (memory, disk, a crash or a certificate), and set a limit or an alert before it comes back.",
+    "app_errors": "Ask me \"which file is this error in?\": I can read the code and prepare a fix for you to approve.",
     "vulnerable_libraries": "Update the listed libraries to the fixed version (npm update <name>, or change the version in requirements.txt), test, then redeploy. Do the serious ones first.",
     "outdated_packages": "Install the updates (sudo apt update && sudo apt upgrade) in a quiet hour, and restart if the server asks for it.",
     "redundant_polling": "Ask the client to poll less often or cache the answer.",

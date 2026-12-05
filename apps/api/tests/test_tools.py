@@ -61,12 +61,30 @@ def add_log(db, message="boom", *, site=SITE, tenant=TENANT, minutes_ago=5, **ov
 
 # ---- the registry
 
-def test_the_read_tools_exist_and_none_of_them_is_an_action():
+def test_the_read_tools_exist_and_the_only_others_only_ask():
     from app.tools.live import LIVE_NAMES
 
     stored = {"get_status", "get_container_status", "get_metrics", "get_error_logs", "get_incidents", "get_traffic", "get_endpoints", "get_expiry", "get_security", "get_runbooks", "read_code"}
-    assert set(TOOLS) == stored | LIVE_NAMES and len(LIVE_NAMES) == 26
-    assert not {n for n in TOOLS if any(w in n for w in ("restart", "deploy", "rollback", "delete", "write", "exec", "run_", "kill", "stop"))}
+    asking = {"request_command", "request_file_change"}
+    assert set(TOOLS) == stored | LIVE_NAMES | asking and len(LIVE_NAMES) == 26
+    assert not {n for n in set(TOOLS) - asking if any(w in n for w in ("restart", "deploy", "rollback", "delete", "write", "exec", "run_", "kill", "stop"))}
+
+
+def test_a_request_tool_only_makes_a_pending_request_that_waits_for_the_owner():
+    from datetime import datetime, timezone
+
+    db = FakeDB()
+    db.rows("sites").append({"id": str(SITE), "tenant_id": str(TENANT), "name": "Acme", "status": "active", "settings": {}})
+    ctx = ToolContext(db=db, tenant_id=TENANT, site_id=SITE, now=datetime(2026, 11, 5, tzinfo=timezone.utc), run_id=None)
+    result = run_tool(ctx, "request_command", {"command": "df -h", "reason": "the owner asked for disk use"})
+    assert result.ok and result.data["requested"] and "df -h" in result.data["if_approved"]
+    [command] = db.rows("commands")
+    assert (command["action"], command["status"], command["params"]) == ("run_command", "pending", {"command": "df -h"})
+    again = run_tool(ctx, "request_command", {"command": "df -h"})
+    assert not again.ok and again.error_code == "duplicate_pending"
+    change = run_tool(ctx, "request_file_change", {"path": "/srv/app/a.py", "old": "x = 1", "new": "x = 2"})
+    assert change.ok and db.rows("commands")[-1]["params"] == {"path": "/srv/app/a.py", "old": "x = 1", "new": "x = 2"}
+    assert not run_tool(ctx, "request_file_change", {"path": "/srv/a.py", "old": "x"}).ok  # old without new
 
 
 def test_no_tool_takes_a_site_or_tenant_id():

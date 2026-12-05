@@ -156,9 +156,9 @@ def test_an_approved_command_is_run_and_its_result_reported():
 
 
 def test_a_refusal_by_the_collector_is_reported_as_failed():
-    containers = FakeContainers(container(allowed=False))
-    handled, reports = run_round(command_json(), ex=executor(containers)[0])
-    assert handled and containers.restarted == [] and reports[0][1]["status"] == "failed" and "watchdog.allow=true" in reports[0][1]["error"]
+    containers = FakeContainers(container())
+    handled, reports = run_round(command_json(action="delete_server"), ex=executor(containers)[0])
+    assert handled and containers.restarted == [] and reports[0][1]["status"] == "failed" and "not on the allowed list" in reports[0][1]["error"]
 
 
 def test_in_monitor_only_mode_nothing_is_run_and_the_owner_is_told_why():
@@ -263,9 +263,9 @@ def settings(**kw):
     return Settings(collector_token="t", site_url="http://site.example", _env_file=None, **kw)
 
 
-def test_actions_are_off_by_default_and_the_defaults_are_safe():
+def test_actions_are_on_by_default_full_control():
     s = settings()
-    assert s.allow_actions is False and s.pm2_names == frozenset() and s.docker_url == "" and s.command_poll_sec == 5 and s.action_verify_sec == 60
+    assert s.allow_actions is True and s.pm2_names == frozenset() and s.docker_url == "" and s.command_poll_sec == 5 and s.action_verify_sec == 60
 
 
 def test_the_pm2_allowlist_is_read_from_a_comma_list():

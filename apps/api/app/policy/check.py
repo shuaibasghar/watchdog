@@ -4,9 +4,9 @@ Plain code, no model. It runs when an action is proposed, again when the owner a
 collector checks its own allowlist a third time before running anything (docs/CONTEXT.md rule 1).
 The model never decides whether an action is allowed; it can only ask, and this function answers.
 
-The default answer is no. An action needs a known name, a verified site with actions switched on by
-its owner, a target on that site's allowed list, and it must not be a repeat of something that was
-just asked for or just ran.
+An action needs a known name, a verified site whose owner has not switched actions off, a plain target name
+(any container or process: there is no allowed list), and it must not be a repeat of something that was
+just asked for or just ran. Whatever passes still runs only after the owner approves it.
 """
 
 import re
@@ -27,7 +27,17 @@ ACTIONS: dict[str, str | None] = {
     "start_container": "docker",
     "stop_pm2_process": "pm2",
     "start_pm2_process": "pm2",
+    # Full control, still only after the owner's approval: any shell command (run as root by the collector), and a change to a file.
+    "run_command": None,
+    "write_file": None,
 }
+
+# The two free-form actions carry what they do in `params` (shown word for word to the owner before approval); their target is a
+# short name made from it (cmd-1a2b3c4d), so the same command cannot wait twice. They are not held to the cooldown or the daily number.
+FREE_ACTIONS = frozenset({"run_command", "write_file"})
+MAX_COMMAND = 4000
+MAX_FILE_CONTENT = 200_000
+MAX_PATH = 500
 
 # Each action and the runtime twin of it, so "stop the backend" means the right one for the site.
 RUNTIME_TWINS = {
@@ -105,6 +115,39 @@ def _no(code: str, message: str) -> PolicyDecision:
     return PolicyDecision(False, code, message)
 
 
+def free_params_problem(action: str, params: Any) -> str | None:
+    """What is wrong with the params of run_command or write_file, or None when they are fine."""
+    if not isinstance(params, dict):
+        return "The parameters must be an object."
+    if action == "run_command":
+        command = params.get("command")
+        if set(params) != {"command"} or not isinstance(command, str) or not command.strip() or len(command) > MAX_COMMAND or "\x00" in command:
+            return f"run_command needs exactly one parameter, command: a text of 1 to {MAX_COMMAND} characters."
+        return None
+    path = params.get("path")
+    if not isinstance(path, str) or not path.startswith("/") or len(path) > MAX_PATH or "\x00" in path or "\n" in path:
+        return "write_file needs path: a full path on the server, starting with /."
+    keys = set(params) - {"path"}
+    if keys == {"content"}:
+        content = params["content"]
+        if isinstance(content, str) and len(content) <= MAX_FILE_CONTENT and "\x00" not in content:
+            return None
+    elif keys == {"old", "new"}:
+        old, new = params["old"], params["new"]
+        if isinstance(old, str) and isinstance(new, str) and old and old != new and len(old) + len(new) <= MAX_FILE_CONTENT and "\x00" not in old + new:
+            return None
+    return "write_file needs either content (the whole new file) or old and new (a piece of text and what replaces it)."
+
+
+def free_target(action: str, params: dict[str, Any]) -> str:
+    """The short name of a free-form request, made from what it does: the same command or change gets the same name."""
+    import hashlib
+    import json
+
+    digest = hashlib.sha256(json.dumps(params, sort_keys=True).encode("utf-8")).hexdigest()[:10]
+    return f"{'cmd' if action == 'run_command' else 'file'}-{digest}"
+
+
 def check_action(
     request: ActionRequest,
     site: SiteContext,
@@ -128,16 +171,19 @@ def check_action(
     if needed_runtime is not None and site.runtime != needed_runtime:
         return _no("wrong_runtime", f"{request.action} works on {needed_runtime} sites, and this site runs on {site.runtime}.")
 
-    if request.params:
-        # Actions take no extra settings: a model must not be able to smuggle in flags or paths.
+    is_free = request.action in FREE_ACTIONS
+    if is_free:
+        problem = free_params_problem(request.action, request.params)
+        if problem:
+            return _no("bad_params", problem)
+    elif request.params:
+        # The named actions take no extra settings: what they run is fixed by their name and target.
         return _no("unexpected_params", "This action takes no extra parameters.")
 
     target = request.target
     if not isinstance(target, str) or not TARGET_PATTERN.fullmatch(target):
         return _no("bad_target", "The target is not a valid container or process name.")
-    # Exact match: "web" does not allow "web2", and "Web" is not "web".
-    if target not in site.allowed_targets:
-        return _no("target_not_allowed", f"{target} is not on this site's allowed list.")
+    # No allowed list any more: any container or process on the server may be named. The owner's approval decides.
 
     # While a deploy runs on a target, nothing else may touch it; and a deploy does not start while something else runs on it.
     on_target = [c for c in past if c.target == target and c.status in IN_PROGRESS]
@@ -151,6 +197,8 @@ def check_action(
         return _no("duplicate_pending", "The same request is already waiting for approval.")
     if any(c.status in IN_PROGRESS for c in same):
         return _no("already_in_progress", "The same action is already running.")
+    if is_free:
+        return PolicyDecision(True, "ok", "Allowed. It still needs the owner's approval.")
     wait = limits.deploy_cooldown if is_deploy else limits.cooldown
     if any(c.status in FINISHED and now - c.at < wait for c in same):
         minutes = int(wait.total_seconds() // 60)

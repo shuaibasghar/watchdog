@@ -303,14 +303,15 @@ def change_settings(site_id: UUID, body: SiteSettingsIn, user: CurrentUser = Dep
     audit.write(
         db, user.tenant_id, site["id"], "settings_changed", audit.owner(user.id),
         details={
-            "site": site.get("name"), "actions_enabled": settings.get("actions_enabled") is True,
-            "deploys_enabled": settings.get("deploys_enabled") is True, "code_access": settings.get("code_access") is True, "allowed_targets": settings.get(key, []),
+            "site": site.get("name"), "actions_enabled": settings.get("actions_enabled") is not False,
+            "deploys_enabled": settings.get("deploys_enabled") is not False, "code_access": settings.get("code_access") is not False, "allowed_targets": settings.get(key, []),
         },
     )
+    # Each switch is ON unless the owner turned it off.
     return {
-        "actions_enabled": settings.get("actions_enabled") is True,
-        "deploys_enabled": settings.get("deploys_enabled") is True,
-        "code_access": settings.get("code_access") is True,
+        "actions_enabled": settings.get("actions_enabled") is not False,
+        "deploys_enabled": settings.get("deploys_enabled") is not False,
+        "code_access": settings.get("code_access") is not False,
         "allowed_targets": settings.get(key, []),
     }
 

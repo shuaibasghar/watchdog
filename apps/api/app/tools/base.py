@@ -22,6 +22,8 @@ class ToolContext:
     tenant_id: UUID
     site_id: UUID
     now: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
+    # The agent run a request tool belongs to, so the requests it makes are sent to the owner with the answer.
+    run_id: str | None = None
 
 
 class ToolError(Exception):

@@ -88,6 +88,7 @@ def _shape(command: dict[str, Any], names: dict[str, str], now: datetime) -> dic
     return {
         "id": command["id"], "code": code_of(command["id"]), "site_id": command["site_id"], "site_name": names.get(command["site_id"], "Unknown site"),
         "action": command["action"], "target": command["target"], "reason": command.get("reason"), "expires_at": command["expires_at"], "minutes_left": left,
+        "params": command.get("params") if isinstance(command.get("params"), dict) else {},
     }
 
 
@@ -105,8 +106,12 @@ def waiting(db: Any, tenant_id: UUID, now: datetime, run_id: str | None = None) 
 def _pending_text(requests: list[dict[str, Any]]) -> str:
     if not requests:
         return "Nothing is waiting for you."
-    lines = [f"- {r['code']}: {describe(r['action'], r['target'])} on {r['site_name']} (about {r['minutes_left']} min left); if approved, {runs(r['action'], r['target'])}" for r in requests]
-    return "Waiting for you:\n" + "\n".join(lines) + "\nType approve CODE or reject CODE, or press a button."
+    lines = [
+        f"- {r['code']}: {describe(r['action'], r['target'], r.get('params'))} on {r['site_name']} (about {r['minutes_left']} min left); "
+        f"if approved, {runs(r['action'], r['target'], r.get('params'))}"
+        for r in requests
+    ]
+    return "Waiting for you:\n" + "\n".join(lines) + "\nType approve CODE or reject CODE."
 
 
 def _status_text(db: Any, tenant_id: UUID, now: datetime) -> str:

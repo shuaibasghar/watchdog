@@ -9,7 +9,7 @@ from typing import Any
 
 from pydantic import BaseModel, ValidationError
 
-from app.tools import live, read
+from app.tools import live, read, requests
 from app.tools.base import MAX_SUMMARY_LENGTH, ToolContext, ToolError, ToolResult
 
 log = logging.getLogger("watchdog.tools")
@@ -23,7 +23,7 @@ class ToolSpec:
     run: Callable[[ToolContext, Any], tuple[dict[str, Any], str]]
 
 
-# Read-only tools only. An action is never a tool: it goes through the policy check and needs approval.
+# Read tools, and (at the end) two tools that only ASK for an action: whatever they ask for goes through the policy check and the owner's approval.
 TOOLS: dict[str, ToolSpec] = {
     spec.name: spec
     for spec in (
@@ -113,6 +113,27 @@ TOOLS: dict[str, ToolSpec] = {
 
 # The live reads: each asks the server a named, read-only question through the collector (tools/live.py, collector/probes.py).
 TOOLS.update({t.name: ToolSpec(t.name, t.description, t.args, live.make_runner(t)) for t in live.LIVE_TOOLS})
+
+# The two tools that ASK for something to be done. They only make a request: the owner approves it before the collector runs it.
+TOOLS.update({
+    "request_command": ToolSpec(
+        "request_command",
+        "ASK the owner to approve running a shell command on the server (as root). Use it when the owner asks you to do something on the server "
+        "that no other action covers (install, clean up, change a setting, git pull, restart a service, run a script, look with a command no "
+        "read tool has). It does NOT run it: it makes a request with a code that is sent to the owner, and it runs only after they approve. "
+        "Never ask for a command the owner did not ask for, and never one that prints secrets (.env, keys, passwords).",
+        requests.CommandRequestArgs,
+        requests.request_command,
+    ),
+    "request_file_change": ToolSpec(
+        "request_file_change",
+        "ASK the owner to approve a change to a file of the website's code or configuration on the server: replace an exact piece of text "
+        "(old/new) or write the whole file (content). Read the file with read_code first and copy the old text exactly. It does NOT change "
+        "anything: the request, with the change shown, is sent to the owner and is done only after they approve (a copy of the old file is kept).",
+        requests.FileChangeArgs,
+        requests.request_file_change,
+    ),
+})
 
 
 def tool_schemas() -> list[dict[str, Any]]:

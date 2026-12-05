@@ -18,7 +18,21 @@ _ACTIONS = {
 }
 
 
-def describe(action: str, target: str) -> str:
+MAX_SHOWN_COMMAND = 600
+MAX_SHOWN_CHANGE = 700
+
+
+def _short(text: str, limit: int) -> str:
+    text = str(text)
+    return text if len(text) <= limit else text[:limit] + f"... ({len(text)} characters in all)"
+
+
+def describe(action: str, target: str, params: dict | None = None) -> str:
+    params = params or {}
+    if action == "run_command":
+        return "Run a command on the server"
+    if action == "write_file":
+        return f"Change the file {params.get('path') or target}"
     if target.startswith("app-") and action in ("redeploy", "rollback"):
         return f"{'Redeploy' if action == 'redeploy' else 'Roll back'} the whole app ({target[4:]})"
     return _ACTIONS.get(action, f"{action} {target}").format(target=target)
@@ -28,8 +42,19 @@ def code_of(command_id: str) -> str:
     return command_id.replace("-", "")[:CODE_LENGTH]
 
 
-def runs(action: str, target: str) -> str:
+def runs(action: str, target: str, params: dict | None = None) -> str:
     """What the collector would run on the server for this action, said exactly, so the owner knows what they are approving."""
+    params = params or {}
+    if action == "run_command":
+        return f"it runs this as root on your server: `{_short(params.get('command', ''), MAX_SHOWN_COMMAND)}`"
+    if action == "write_file":
+        path = params.get("path") or target
+        if "old" in params:
+            return (
+                f"it changes {path} (a copy of the old file is kept as {path}.watchdog-bak): it replaces\n"
+                f"`{_short(params.get('old', ''), MAX_SHOWN_CHANGE)}`\nwith\n`{_short(params.get('new', ''), MAX_SHOWN_CHANGE)}`"
+            )
+        return f"it writes {path} with this content (a copy of the old file is kept as {path}.watchdog-bak):\n`{_short(params.get('content', ''), MAX_SHOWN_CHANGE)}`"
     return {
         "restart_container": f"it runs `docker restart {target}`: the container stops and starts again, so the site may be unreachable for a few seconds",
         "restart_pm2_process": f"it runs `pm2 restart {target}`: the process stops and starts again, so the site may be unreachable for a few seconds",
@@ -42,15 +67,16 @@ def runs(action: str, target: str) -> str:
     }.get(action, f"it runs {action} on {target}")
 
 
-def request_line(action: str, target: str, command_id: str, commands: list[str] | None = None) -> str:
+def request_line(action: str, target: str, command_id: str, commands: list[str] | None = None, params: dict | None = None) -> str:
     """The sentence that states the request itself, added by code to an answer (never left to the model's wording).
 
     `commands`: for a runbook the collector learned, the commands it will run, in words (written by the collector's own templates)."""
     what = (
         f"it runs, on your server and as the owner of the project folder: {'; '.join(commands)}"
-        if commands else runs(action, target)
+        if commands else runs(action, target, params)
     )
+    code = code_of(command_id)
     return (
-        f"Request {code_of(command_id)} (waiting for you): {describe(action, target)}. If you approve, {what}. "
-        "Nothing runs unless you approve. WatchDog cannot install updates or run any other command."
+        f"Request {code} (waiting for you): {describe(action, target, params)}. If you approve, {what}.\n"
+        f"Nothing runs unless you approve. Reply: approve {code}  or  reject {code}"
     )

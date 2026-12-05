@@ -159,12 +159,10 @@ export function readSettings(row: SiteRow): {
       settings.proxy === "caddy" || settings.proxy === "nginx"
         ? settings.proxy
         : "none",
-    // Actions stay off unless the owner turned them on.
-    actionsEnabled: settings.actions_enabled === true,
-    // Its own switch: a real true only, and turning actions on does not turn it on.
-    deploysEnabled: settings.deploys_enabled === true,
-    // Reading the code is off unless the owner turned it on: a real true only.
-    codeAccess: settings.code_access === true,
+    // Each switch is on unless the owner turned it off (a real false).
+    actionsEnabled: settings.actions_enabled !== false,
+    deploysEnabled: settings.deploys_enabled !== false,
+    codeAccess: settings.code_access !== false,
     allowedTargets: [
       ...strings(settings.containers),
       ...strings(settings.processes),
@@ -438,6 +436,8 @@ const ACTION_NAMES: CommandAction[] = [
   "start_container",
   "stop_pm2_process",
   "start_pm2_process",
+  "run_command",
+  "write_file",
 ];
 
 /** Turn the API answer into what the chat shows. The "reply" step is skipped: it is the answer itself. */
@@ -531,6 +531,8 @@ export type CommandRow = {
   incident_id?: string | null;
   action: string;
   target: string;
+  /** Only run_command and write_file carry anything here: the command, or the file and the change. */
+  params?: Record<string, unknown> | null;
   /** pending, approved, running, done, failed, rejected or expired. */
   status: string;
   reason: string | null;
@@ -558,6 +560,19 @@ export function commandStatus(status: string): CommandStatus {
   return COMMAND_STATUS[status] ?? "failed";
 }
 
+/** Exactly what a free-form request does, for the owner to read before approving: the command, or the file and the change. */
+export function commandDetail(action: string, params: Record<string, unknown> | null | undefined): string | null {
+  const p = params ?? {};
+  const text = (key: string) => (typeof p[key] === "string" ? (p[key] as string) : "");
+  if (action === "run_command") return text("command") ? `$ ${text("command")}` : null;
+  if (action === "write_file") {
+    if (!text("path")) return null;
+    if ("old" in p) return `${text("path")}\n--- replace ---\n${text("old")}\n--- with ---\n${text("new")}`;
+    return `${text("path")}\n--- new content ---\n${text("content")}`;
+  }
+  return null;
+}
+
 export function mapCommand(row: CommandRow, siteName: string): Command {
   return {
     id: row.id,
@@ -569,6 +584,7 @@ export function mapCommand(row: CommandRow, siteName: string): Command {
       ? row.action
       : "restart_container") as CommandAction,
     target: row.target,
+    detail: commandDetail(row.action, row.params),
     status: commandStatus(row.status),
     reason: row.reason ?? "",
     requestedAt: row.requested_at,

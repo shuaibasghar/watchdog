@@ -8,8 +8,9 @@
 # Nothing else on the server is changed. Run it again to update, or with WD_UNINSTALL=1 to remove it.
 #
 # Optional settings (environment variables):
-#   WD_ACTIONS=1    let the collector run restarts that you approved (off by default; WD_ACTIONS=0 turns it off again). A container
-#                   must also carry the label watchdog.allow=true and be on the allowed list in the dashboard's Settings.
+#   The collector has FULL CONTROL and runs as root: after you approve a request (in WhatsApp or the dashboard) it can restart,
+#   stop or start any container or PM2 process, run any command, and change any file. Nothing runs without your approval.
+#   WD_ACTIONS=0    monitor only: run no action at all (actions are on by default).
 #   WD_LIBRARIES=0  do not read the website's lock files (by default the folders Docker Compose started the containers from, and the
 #                   folders in WD_APP_PATHS=/a,/b, are searched for package-lock.json, requirements.txt, Pipfile.lock, poetry.lock and
 #                   composer.lock, so WatchDog can say which library versions have known security problems; the service user gets read
@@ -18,8 +19,8 @@
 #                   it) and write runbooks to redeploy the whole app, roll it back (to the version that was running before the last
 #                   redeploy) and rebuild each service. They only run after you approve a request, and only as the owner of the
 #                   project's folder. See collector/profile.py for exactly what is written. Run the command again to learn again.
-#   WD_CODE=1      let the assistant READ the website's code and configuration when you also allow it for the site in the dashboard (read only;
-#                   never .env files, keys or certificates; only inside the project folders; secrets in what it reads are hidden)
+#   WD_CODE=0      do not let the assistant read the website's code (on by default: list folders, read and search files inside the
+#                   project folders; never .env files, keys or certificates; secrets in what it reads are hidden)
 #   WD_LIVE=0      do not let the assistant ask this server live read-only questions (on by default: containers, one container's logs,
 #                   stats, the web server's config, services, open ports, package files; named reads only, secrets hidden, nothing changed;
 #                   the service also gets the systemd-journal group so it can read the system log)
@@ -182,8 +183,7 @@ else
   INTERVAL="${WD_INTERVAL:-30}"
 fi
 # Lines somebody added by hand (for example ALLOW_ACTIONS) are kept; the ones this script manages are written again.
-MANAGED='API_URL|COLLECTOR_TOKEN|SITE_URL|COLLECT_INTERVAL_SEC|SERVICES_DOCKER|SERVICES_DOCKER_ALL|LOGS_DOCKER|CADDY_LOG_PATH|CADDY_JOURNAL|NGINX_ACCESS_LOG|NGINX_ERROR_LOG|APP_PATHS|CHECK_LIBRARIES|ALLOW_CODE_READ|ALLOW_LIVE_READ'
-[ -n "${WD_ACTIONS:-}" ] && MANAGED="$MANAGED|ALLOW_ACTIONS"
+MANAGED='API_URL|COLLECTOR_TOKEN|SITE_URL|COLLECT_INTERVAL_SEC|SERVICES_DOCKER|SERVICES_DOCKER_ALL|LOGS_DOCKER|CADDY_LOG_PATH|CADDY_JOURNAL|NGINX_ACCESS_LOG|NGINX_ERROR_LOG|APP_PATHS|CHECK_LIBRARIES|ALLOW_CODE_READ|ALLOW_LIVE_READ|ALLOW_ACTIONS|DOCKER_ALLOWLIST'
 [ "$RUNBOOKS_DONE" = "1" ] && MANAGED="$MANAGED|DEPLOY_CONFIG"
 EXTRA=""
 [ -f "$ENV_FILE" ] && EXTRA="$(grep -Ev "^($MANAGED)=" "$ENV_FILE" || true)"
@@ -198,12 +198,11 @@ umask 077
   [ "$CADDY_JOURNAL" = "1" ] && printf 'CADDY_JOURNAL=true\n'
   [ -n "$APP_PATHS" ] && printf 'APP_PATHS=%s\n' "$APP_PATHS"
   [ "${WD_LIBRARIES:-}" = "0" ] && printf 'CHECK_LIBRARIES=false\n'
-  [ "${WD_CODE:-}" = "1" ] && printf 'ALLOW_CODE_READ=true\n'
+  if [ "${WD_CODE:-}" = "0" ]; then printf 'ALLOW_CODE_READ=false\n'; else printf 'ALLOW_CODE_READ=true\n'; fi
   [ "$RUNBOOKS_DONE" = "1" ] && printf 'DEPLOY_CONFIG=/etc/watchdog-collector/deploy.json\n'
   [ -n "$NGINX_ACCESS" ] && printf 'NGINX_ACCESS_LOG=%s\n' "$NGINX_ACCESS"
   [ -n "$NGINX_ERROR" ] && printf 'NGINX_ERROR_LOG=%s\n' "$NGINX_ERROR"
-  [ "${WD_ACTIONS:-}" = "1" ] && printf 'ALLOW_ACTIONS=true\n'
-  [ "${WD_ACTIONS:-}" = "0" ] && printf 'ALLOW_ACTIONS=false\n'
+  if [ "${WD_ACTIONS:-}" = "0" ]; then printf 'ALLOW_ACTIONS=false\n'; else printf 'ALLOW_ACTIONS=true\n'; fi
   [ -n "$EXTRA" ] && printf '%s\n' "$EXTRA"
   true
 } > "$ENV_FILE"
@@ -221,17 +220,13 @@ After=network-online.target
 Wants=network-online.target
 
 [Service]
-User=$USER_NAME
-$GROUPS_LINE
+# Root, with nothing hidden from it: full control of the server, used only for what the owner approves.
+User=root
 EnvironmentFile=$ENV_FILE
 WorkingDirectory=$DIR
 ExecStart=$DIR/venv/bin/python -m collector
 Restart=always
 RestartSec=5
-NoNewPrivileges=true
-ProtectSystem=strict
-ProtectHome=true
-PrivateTmp=true
 
 [Install]
 WantedBy=multi-user.target

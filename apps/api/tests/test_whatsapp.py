@@ -226,15 +226,14 @@ def test_status_is_answered_by_code_with_no_model_call():
     assert "Acme Shop" in client.texts()[0] and llm.calls == []
 
 
-def test_a_waiting_request_comes_with_approve_and_reject_buttons_and_the_button_approves_it():
+def test_a_waiting_request_is_one_plain_text_and_typing_approve_with_the_code_approves_it():
     db, client = world(), FakeClient()
     cid = pending(db)
     run(db, client, "pending")
-    kinds = [m[0] for m in client.sent]
-    assert kinds == ["text", "buttons"]
-    buttons = client.sent[1][3]
-    assert [b[1] for b in buttons] == ["Approve", "Reject"] and buttons[0][0] == f"approve:{cid.replace('-', '')[:6]}"
-    run(db, client, "Approve", id_="wamid.in2", kind="button", button_id=buttons[0][0])
+    assert [m[0] for m in client.sent] == ["text"]  # plain text only: no buttons, no template
+    code = cid.replace("-", "")[:6]
+    assert code in client.sent[0][2] and "approve CODE" in client.sent[0][2]
+    run(db, client, f"approve {code}", id_="wamid.in2")
     command = db.rows("commands")[0]
     assert command["status"] == "approved" and command["decided_via"] == "whatsapp" and command["decided_by"] == str(USER)
 

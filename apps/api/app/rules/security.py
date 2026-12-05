@@ -22,6 +22,10 @@ PROBE_HITS = 5        # requests for pages that only an attacker asks for
 LOGIN_FAILURES = 20   # 401 or 403 answers in the window
 MAX_EXAMPLES = 3
 MAX_EXAMPLE_LENGTH = 160
+APP_ERRORS_TYPE = "app_errors"
+ERROR_LEVELS = {"error", "err", "crit", "critical", "alert", "emerg", "fatal", "panic", "warning", "warn"}
+MAX_ERROR_EXAMPLES = 5
+_NUMBERS = re.compile(r"\d+")
 
 # Pages that no normal visitor asks for: configuration files, admin panels of software the site may not even run, system files.
 SENSITIVE_PATH = re.compile(
@@ -112,4 +116,37 @@ def evaluate_security(rows: Sequence[dict[str, Any]], now: datetime | None = Non
         )
     else:
         out.clear.add(LOG_ALERT_TYPE)
+
+    # ---- any error or warning the app or the server wrote (a visitor's 4xx is not the site's error)
+    errors: Counter[str] = Counter()
+    first_line: dict[str, str] = {}
+    for row in recent:
+        status = row.get("http_status")
+        level = str(row.get("level") or "").lower()
+        if isinstance(status, int) and status < 500:
+            continue  # a request that answered (or a visitor's 4xx) is not an error of the site
+        # The collector only sends error and warning lines, so a line with no level is one of them; info and debug are skipped.
+        if level and level not in ERROR_LEVELS and not (isinstance(status, int) and status >= 500):
+            continue
+        text = _example(str(row.get("message") or _path(row) or ""))
+        if not text:
+            continue
+        key = _NUMBERS.sub("#", text)[:80]  # the same error with another id or time is one kind
+        errors[key] += 1
+        first_line.setdefault(key, f"{level or (f'HTTP {status}' if status else 'error')}: {text}")
+    if errors:
+        total = sum(errors.values())
+        has_error = any(not v.lower().startswith(("warn", "notice")) for v in first_line.values())
+        out.firing[APP_ERRORS_TYPE] = Finding(
+            type=APP_ERRORS_TYPE,
+            severity="warning",
+            title=f"New {'errors' if has_error else 'warnings'} in the logs: {total} line{'s' if total != 1 else ''} of {len(errors)} kind{'s' if len(errors) != 1 else ''} in 15 minutes",
+            evidence={
+                "lines": total, "kinds": len(errors),
+                "examples": [f"{first_line[k]} (x{n})" if n > 1 else first_line[k] for k, n in errors.most_common(MAX_ERROR_EXAMPLES)],
+                "window_minutes": int(WINDOW.total_seconds() // 60),
+            },
+        )
+    else:
+        out.clear.add(APP_ERRORS_TYPE)
     return out

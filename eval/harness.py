@@ -169,10 +169,15 @@ class RunScore:
     events: list[dict[str, Any]]
 
 
+# Incidents that only pass on new log lines to the owner (they diagnose nothing), so they are never counted as a detection or a false alarm.
+NOTICE_TYPES = {"app_errors"}
+
+
 def score_run(case: Case, events: list[IncidentEvent], seed: int) -> RunScore:
     expected = case.expect.get("incident")
     allowed = {expected, *(case.expect.get("acceptable") or [])} if expected else set()
     start = case.fault.start_s if case.fault else 0
+    events = [e for e in events if e.type not in NOTICE_TYPES]
 
     # A correct incident is one of the allowed types that opened once the fault had started.
     # Anything else (wrong type, or before the fault, or when nothing was expected) is a false alarm.

@@ -517,7 +517,7 @@ def read_code(ctx: ToolContext, args: CodeArgs) -> tuple[dict[str, Any], str]:
 
     site = _site_row(ctx)
     settings = site.get("settings") if isinstance(site.get("settings"), dict) else {}
-    if settings.get("code_access") is not True:
+    if settings.get("code_access") is False:  # on unless the owner switched it off
         raise ToolError("not_allowed", "The owner has not allowed the assistant to read the code of this site (Settings > Let the assistant read my code).")
     if args.path and not reads.PATH_OK.fullmatch(args.path):
         raise ToolError("bad_path", "The path may only hold letters, digits and . _ - / @ + and spaces.")
@@ -563,7 +563,7 @@ def get_runbooks(ctx: ToolContext, _args: NoArgs) -> tuple[dict[str, Any], str]:
 
 # ---- get_security
 
-SECURITY_TYPES = ("security_probe", "suspected_attack", "log_alert", "outdated_packages")
+SECURITY_TYPES = ("security_probe", "suspected_attack", "log_alert", "app_errors", "outdated_packages")
 
 
 def get_security(ctx: ToolContext, _args: NoArgs) -> tuple[dict[str, Any], str]:

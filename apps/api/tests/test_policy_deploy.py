@@ -42,13 +42,12 @@ def test_the_deploy_switch_does_not_turn_actions_on():
     assert ask("restart_container", ctx=site(actions_enabled=False)).code == "actions_off"
 
 
-def test_the_switch_is_off_by_default_and_only_a_real_true_turns_it_on():
-    assert SiteContext("active", "docker", True, ("web",)).deploys_enabled is False
-    for value in (False, None, "true", 1, "yes", [True], {}):
-        assert site_context_from_row({"status": "active", "settings": {"actions_enabled": True, "deploys_enabled": value}}).deploys_enabled is False
-    assert site_context_from_row({"status": "active", "settings": {"deploys_enabled": True}}).deploys_enabled is True
-    assert site_context_from_row({"status": "active", "settings": {"actions_enabled": True}}).deploys_enabled is False
-    assert site_context_from_row({"status": "active", "settings": "garbage"}).deploys_enabled is False
+def test_the_switch_is_on_by_default_and_only_a_real_false_turns_it_off():
+    for value in (None, "true", 1, "yes", [True], {}, True):
+        assert site_context_from_row({"status": "active", "settings": {"actions_enabled": True, "deploys_enabled": value}}).deploys_enabled is True
+    assert site_context_from_row({"status": "active", "settings": {"deploys_enabled": False}}).deploys_enabled is False
+    assert site_context_from_row({"status": "active", "settings": {"actions_enabled": True}}).deploys_enabled is True
+    assert site_context_from_row({"status": "active", "settings": "garbage"}).deploys_enabled is True
 
 
 def test_the_same_deploy_waits_thirty_minutes_but_a_restart_only_ten():
@@ -86,18 +85,18 @@ def test_the_general_daily_limit_still_applies_to_deploys():
     assert ask("redeploy", past=five).code == "daily_limit"
 
 
-def test_deploys_still_need_a_verified_site_an_allowed_target_and_no_parameters():
+def test_deploys_still_need_a_verified_site_a_plain_target_and_no_parameters():
     assert ask(ctx=site(status="suspended")).code == "site_not_active"
-    assert ask(target="db").code == "target_not_allowed"
+    assert ask(target="db").allowed  # no allowed list any more
     assert ask(params={"tag": "latest"}).code == "unexpected_params"
     assert ask(target="-rf").code == "bad_target"
 
 
 def test_the_decision_is_made_from_the_database_rows_too():
     db = FakeDB()
-    db.rows("sites").append({"id": str(SITE), "tenant_id": str(TENANT), "status": "active", "settings": {"actions_enabled": True, "containers": ["web"]}})
+    db.rows("sites").append({"id": str(SITE), "tenant_id": str(TENANT), "status": "active", "settings": {"actions_enabled": True, "containers": ["web"], "deploys_enabled": False}})
     assert check_for_site(db, TENANT, SITE, ActionRequest("redeploy", "web"), NOW).code == "deploys_off"
-    db.rows("sites")[0]["settings"]["deploys_enabled"] = True
+    del db.rows("sites")[0]["settings"]["deploys_enabled"]  # on unless turned off
     assert check_for_site(db, TENANT, SITE, ActionRequest("redeploy", "web"), NOW).allowed
 
 
@@ -118,16 +117,16 @@ def settings_of(db, sid=SITE):
     return next(s for s in db.rows("sites") if s["id"] == str(sid))["settings"]
 
 
-def test_the_deploy_switch_starts_off_and_is_changed_on_its_own_with_an_audit_entry(api):
+def test_the_deploy_switch_starts_on_and_is_changed_on_its_own_with_an_audit_entry(api):
     client, db = api
     assert "deploys_enabled" not in settings_of(db)
-    r = client.post(f"/sites/{SITE}/settings", json={"deploys_enabled": True})
-    assert r.status_code == 200 and r.json()["deploys_enabled"] is True and r.json()["actions_enabled"] is False
-    assert settings_of(db)["deploys_enabled"] is True and "actions_enabled" not in settings_of(db)
+    r = client.post(f"/sites/{SITE}/settings", json={"deploys_enabled": False})
+    assert r.status_code == 200 and r.json()["deploys_enabled"] is False and r.json()["actions_enabled"] is True
+    assert settings_of(db)["deploys_enabled"] is False and "actions_enabled" not in settings_of(db)
     [entry] = [e for e in db.rows("audit_log") if e["event"] == "settings_changed"]
-    assert entry["details"]["deploys_enabled"] is True and entry["details"]["actions_enabled"] is False
-    assert client.post(f"/sites/{SITE}/settings", json={"deploys_enabled": False}).json()["deploys_enabled"] is False
-    assert client.post(f"/sites/{SITE}/settings", json={"actions_enabled": True}).json()["deploys_enabled"] is False  # actions on leaves it alone
+    assert entry["details"]["deploys_enabled"] is False and entry["details"]["actions_enabled"] is True
+    assert client.post(f"/sites/{SITE}/settings", json={"deploys_enabled": True}).json()["deploys_enabled"] is True
+    assert client.post(f"/sites/{SITE}/settings", json={"actions_enabled": False}).json()["deploys_enabled"] is True  # actions off leaves it alone
 
 
 @pytest.mark.parametrize("bad", ["yes", "true", 1, 0, [], {}])

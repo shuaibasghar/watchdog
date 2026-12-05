@@ -20,7 +20,7 @@ NOW = datetime(2026, 12, 1, 12, 0, tzinfo=timezone.utc)
 
 def world(allowed=True):
     db = FakeDB()
-    db.rows("sites").append({"id": str(SITE), "tenant_id": str(TENANT), "name": "Acme", "status": "active", "settings": {"code_access": True} if allowed else {}})
+    db.rows("sites").append({"id": str(SITE), "tenant_id": str(TENANT), "name": "Acme", "status": "active", "settings": {} if allowed else {"code_access": False}})
     return db
 
 
@@ -51,11 +51,12 @@ def test_without_the_owners_switch_nothing_is_even_asked(monkeypatch):
     assert db.rows("code_reads") == []
 
 
-@pytest.mark.parametrize("truthy", ["yes", 1, "true", [True]])
-def test_only_a_real_true_switches_it_on(truthy):
+@pytest.mark.parametrize("value", ["no", 0, "false", None])
+def test_only_a_real_false_switches_it_off(value, monkeypatch):
     db = world(allowed=False)
-    db.rows("sites")[0]["settings"] = {"code_access": truthy}
-    assert read(db).error_code == "not_allowed"
+    db.rows("sites")[0]["settings"] = {"code_access": value}
+    collector_answers(db, monkeypatch, {"ok": True, "entries": ["a.py"], "truncated": False})
+    assert read(db).error_code != "not_allowed"
 
 
 # ---- the tool

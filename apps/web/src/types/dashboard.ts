@@ -148,6 +148,7 @@ export type IncidentType = "site_down" | "high_cpu" | "high_memory" | "disk_pres
   | "unreachable_outside"
   | "security_probe"
   | "log_alert"
+  | "app_errors"
   | "outdated_packages"
   | "vulnerable_libraries"
   | "ssl_expiry"
@@ -178,7 +179,9 @@ export type CommandAction =
   | "stop_container"
   | "start_container"
   | "stop_pm2_process"
-  | "start_pm2_process";
+  | "start_pm2_process"
+  | "run_command"
+  | "write_file";
 
 /** approved: waiting for the collector. running: the collector is doing it. */
 export type CommandStatus = "pending_approval" | "approved" | "running" | "succeeded" | "failed" | "rejected" | "expired";
@@ -190,6 +193,8 @@ export type Command = {
   incidentId: string | null;
   action: CommandAction;
   target: string;
+  /** For a command or a file change: exactly what runs or changes. */
+  detail?: string | null;
   status: CommandStatus;
   reason: string;
   requestedAt: string;

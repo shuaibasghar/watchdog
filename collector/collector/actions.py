@@ -1,12 +1,9 @@
 """Runs an approved action on this server, and checks that it worked.
 
-This is the last of four places that decide whether an action may run (the model's request, the API's
-policy at request time, at approval and at release, and this one). The collector trusts nothing it is
-sent beyond "an owner approved something": it checks the action name, that no extra parameters came, that
-the target is a plain name, and its OWN allowlist, which only the person who runs the collector can change:
-
-- a Docker container must carry the label `watchdog.allow=true`;
-- a PM2 process must be named in the local `PM2_ALLOWLIST` (PM2 has no labels).
+The collector has full control: any container or PM2 process on the server can be restarted, stopped or started, and the owner can
+have any command run (run_command) or any file changed (write_file). There is no allowlist and no label to set: what runs is only
+what the owner approved, word for word, in WhatsApp or the dashboard. The collector still checks the action name, the target's
+form and the shape of the parameters before it runs anything.
 
 Nothing here goes through a shell. Docker is driven through its HTTP API (ideally a socket proxy) or the
 `docker` program with a fixed argument list, PM2 through `pm2` with a fixed argument list. A name that
@@ -31,6 +28,7 @@ from urllib.parse import quote
 import httpx
 
 from collector import deploy as deploys
+from collector import freeform
 from collector.redact import clean_line
 from collector.site_check import SiteCheck, check_site
 
@@ -40,9 +38,12 @@ log = logging.getLogger(__name__)
 ACTIONS = (
     "restart_container", "restart_pm2_process", "redeploy", "rollback",
     "stop_container", "start_container", "stop_pm2_process", "start_pm2_process",
+    "run_command", "write_file",
 )
 SUPPORTED = ACTIONS
 DEPLOY_ACTIONS = ("redeploy", "rollback")
+# These two carry what they do in params (the command, or the file and the change), exactly as the owner approved it.
+FREE_ACTIONS = ("run_command", "write_file")
 
 # Letters, digits, underscore, dot and dash, starting with a letter or digit: never an option, a path or shell text.
 NAME_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$")
@@ -424,8 +425,11 @@ class Executor:
         deploy_config: str = "",
         deploy_verify_sec: float = 180,
         deploy_runner: Callable[[tuple[str, ...], float, dict[str, str]], tuple[int, str]] = deploys.run_command,
+        shell_runner: freeform.Runner | None = None,
     ):
+        # pm2_allowlist is kept for the callers but no longer limits anything: the owner's approval is the check.
         self._containers, self._pm2, self._pm2_allowlist = containers, pm2, pm2_allowlist
+        self._shell_runner = shell_runner
         self._site_url, self._verify_sec = site_url, verify_sec
         self._deploy_config, self._deploy_verify_sec, self._deploy_runner = deploy_config, deploy_verify_sec, deploy_runner
         self._site_check, self._clock, self._sleep = site_check, clock, sleep
@@ -434,6 +438,16 @@ class Executor:
         """Check, run and verify one command. Never raises: every outcome is an ActionResult."""
         try:
             self._validate(command)
+            if command.action == "run_command":
+                ok, text = freeform.run_command(command.params["command"], **({"runner": self._shell_runner} if self._shell_runner else {}))
+                return ActionResult(True, output=text) if ok else ActionResult(False, error=f"The command failed: {text}")
+            if command.action == "write_file":
+                try:
+                    return ActionResult(True, output=freeform.write_file(command.params))
+                except freeform.FileChangeError as exc:
+                    return ActionResult(False, error=f"The file was not changed: {exc}")
+                except OSError as exc:
+                    return ActionResult(False, error=f"The file was not changed: {exc.strerror or type(exc).__name__}")
             if command.action in DEPLOY_ACTIONS:
                 return self._deploy(command)
             if command.action == "restart_container":
@@ -459,7 +473,13 @@ class Executor:
     def _validate(self, command: Command) -> None:
         if command.action not in ACTIONS:
             raise ActionRefused("that action is not on the allowed list")
-        if command.params:
+        if command.action == "run_command":
+            if set(command.params) != {"command"} or not isinstance(command.params.get("command"), str) or not command.params["command"].strip():
+                raise ActionRefused("run_command needs exactly one parameter: command")
+        elif command.action == "write_file":
+            if not isinstance(command.params.get("path"), str) or set(command.params) - {"path"} not in ({"content"}, {"old", "new"}):
+                raise ActionRefused("write_file needs path, and content or old and new")
+        elif command.params:
             raise ActionRefused("actions take no extra parameters")
         if not isinstance(command.target, str) or not NAME_PATTERN.fullmatch(command.target):
             raise ActionRefused("the target is not a plain container or process name")
@@ -498,9 +518,6 @@ class Executor:
         info = self._containers.inspect(name)
         if info is None:
             raise ActionFailed(f"There is no container named {name}.")
-        # The label is the owner's own opt-in on this server, whatever the dashboard says.
-        if info.labels.get(ALLOW_LABEL) != "true":
-            raise ActionRefused(f"the container {name} does not carry the label {ALLOW_LABEL}=true")
 
         self._containers.restart(name)
         deadline = self._clock() + self._verify_sec
@@ -513,8 +530,6 @@ class Executor:
         return self._finish(f"Restarted container {name}; running again after {took:.0f} s", deadline)
 
     def _restart_pm2(self, name: str) -> ActionResult:
-        if name not in self._pm2_allowlist:
-            raise ActionRefused(f"the process {name} is not on this collector's PM2_ALLOWLIST")
         if name not in self._pm2.statuses():
             raise ActionFailed(f"There is no PM2 process named {name}.")
 
@@ -538,8 +553,6 @@ class Executor:
         info = self._containers.inspect(name)
         if info is None:
             raise ActionFailed(f"There is no container named {name}.")
-        if info.labels.get(ALLOW_LABEL) != "true":
-            raise ActionRefused(f"the container {name} does not carry the label {ALLOW_LABEL}=true")
         deadline = self._clock() + self._verify_sec
         if action == "stop_container":
             self._containers.stop(name)
@@ -560,8 +573,6 @@ class Executor:
         return ActionResult(True, output=f"Started container {name}; running after {took:.0f} s; {self._site_note()}.")
 
     def _stop_or_start_pm2(self, action: str, name: str) -> ActionResult:
-        if name not in self._pm2_allowlist:
-            raise ActionRefused(f"the process {name} is not on this collector's PM2_ALLOWLIST")
         if name not in self._pm2.statuses():
             raise ActionFailed(f"There is no PM2 process named {name}.")
         deadline = self._clock() + self._verify_sec
@@ -632,14 +643,13 @@ class Executor:
         except (ActionFailed, httpx.HTTPError, OSError):
             info = None  # no Docker here: it may be a PM2 process
         if info is not None:
-            if info.labels.get(ALLOW_LABEL) != "true":
-                raise ActionRefused(f"the container {name} does not carry the label {ALLOW_LABEL}=true")
             return "docker"
-        if name in self._pm2_allowlist:
-            if name not in self._pm2.statuses():
-                raise ActionFailed(f"There is no PM2 process named {name}.")
-            return "pm2"
-        raise ActionFailed(f"There is no container named {name}, and it is not on this collector's PM2_ALLOWLIST.")
+        try:
+            if name in self._pm2.statuses():
+                return "pm2"
+        except (ActionFailed, OSError):
+            pass  # no PM2 here
+        raise ActionFailed(f"There is no container or PM2 process named {name}.")
 
     @staticmethod
     def _tail(text: str) -> str:

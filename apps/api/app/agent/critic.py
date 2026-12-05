@@ -43,8 +43,9 @@ def check_reply(text: str, facts: str, question: str = "") -> list[str]:
     problems: list[str] = []
     if _DONE.search(text):
         problems.append("It says that something was restarted, fixed or changed, but WatchDog only reads and asks. Nothing was done.")
-    if _CANNOT.search(text):
-        problems.append("It offers to install updates or run a command. WatchDog can only ask the owner to approve a restart, a redeploy or a rollback.")
+    # Offering updates is a mistake unless a request for them was really made (request_command): then it is what waits for approval.
+    if _CANNOT.search(text) and "request_command" not in facts:
+        problems.append("It offers to install updates or run a command that was not asked for. A command runs only through a request the owner approves.")
     if _PROMISE.search(text):
         problems.append("It promises a fix. An action only MAY fix the problem.")
     other = foreign_language(text)

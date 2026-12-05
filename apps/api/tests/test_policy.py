@@ -50,14 +50,51 @@ def test_only_the_four_known_actions_exist(action):
 def test_the_allowlist_is_exactly_these():
     assert set(ACTIONS) == {
         "restart_container", "restart_pm2_process", "redeploy", "rollback", "stop_container", "start_container", "stop_pm2_process", "start_pm2_process",
+        "run_command", "write_file",
     }
 
 
 @pytest.mark.parametrize("action", ["stop_container", "start_container"])
-def test_stop_and_start_need_the_same_allowed_list_and_switch_as_a_restart(action):
-    assert ask(action=action).allowed
-    assert ask(action=action, target="db").code == "target_not_allowed"
+def test_stop_and_start_work_on_any_container_and_still_need_the_switch(action):
+    assert ask(action=action).allowed and ask(action=action, target="db").allowed
+    assert ask(action=action, ctx=site(actions_enabled=False)).code == "actions_off"
     assert ask(action=action.replace("container", "pm2_process")).code == "wrong_runtime"
+
+
+# ---- full control: any command or file change, with exactly the right params
+
+def test_a_command_is_allowed_with_its_text_and_needs_no_list():
+    assert ask(action="run_command", target="cmd-1a2b3c4d5e", params={"command": "df -h"}, ctx=site(allowed_targets=())).allowed
+
+
+@pytest.mark.parametrize("params", [{}, {"command": ""}, {"command": "  "}, {"command": "x" * 4001}, {"command": "ls", "x": 1}, {"command": 5}])
+def test_a_command_with_bad_params_is_refused(params):
+    assert ask(action="run_command", target="cmd-1", params=params).code == "bad_params"
+
+
+def test_a_file_change_needs_a_full_path_and_one_kind_of_change():
+    good = [{"path": "/srv/app/a.py", "old": "a", "new": "b"}, {"path": "/srv/app/a.py", "content": ""}]
+    for params in good:
+        assert ask(action="write_file", target="file-1", params=params).allowed
+    bad = [{"path": "a.py", "content": "x"}, {"path": "/a", "old": "a"}, {"path": "/a", "old": "a", "new": "a"}, {"path": "/a", "content": "x", "old": "a", "new": "b"}, {"content": "x"}]
+    for params in bad:
+        assert ask(action="write_file", target="file-1", params=params).code == "bad_params"
+
+
+def test_commands_are_not_held_to_the_cooldown_or_the_daily_number():
+    runs = [past(action="run_command", target=f"cmd-{i}", minutes_ago=1) for i in range(10)]
+    assert ask(action="run_command", target="cmd-new", params={"command": "uptime"}, past=runs).allowed
+    # The same command waiting already is still a duplicate.
+    waiting = [past(action="run_command", target="cmd-new", status="pending")]
+    assert ask(action="run_command", target="cmd-new", params={"command": "uptime"}, past=waiting).code == "duplicate_pending"
+
+
+def test_the_target_of_a_free_request_is_made_from_what_it_does():
+    from app.policy.check import free_target
+
+    assert free_target("run_command", {"command": "ls"}) == free_target("run_command", {"command": "ls"})
+    assert free_target("run_command", {"command": "ls"}) != free_target("run_command", {"command": "ls -la"})
+    assert free_target("write_file", {"path": "/a", "content": "x"}).startswith("file-")
 
 
 @pytest.mark.parametrize("status", ["pending_verification", "suspended", ""])
@@ -92,15 +129,10 @@ def test_a_target_that_is_not_a_plain_name_is_refused_before_anything_else(targe
     assert ask(target=target, ctx=site(allowed_targets=("web", "-rf", "../web", "we b"))).code == "bad_target"
 
 
-def test_the_target_must_be_on_the_sites_allowed_list_exactly():
-    assert ask(target="db").code == "target_not_allowed"
-    assert ask(target="web2").code == "target_not_allowed"  # not a prefix match
-    assert ask(target="Web").code == "target_not_allowed"  # not case insensitive
-    assert ask(target="worker").allowed
-
-
-def test_an_empty_allowed_list_allows_nothing():
-    assert ask(ctx=site(allowed_targets=())).code == "target_not_allowed"
+def test_there_is_no_allowed_list_any_plain_name_can_be_asked_for():
+    for target in ("db", "web2", "Web", "worker"):
+        assert ask(target=target).allowed
+    assert ask(ctx=site(allowed_targets=())).allowed
 
 
 def test_a_request_already_waiting_is_a_duplicate():
@@ -154,10 +186,11 @@ def test_the_first_refusal_wins_so_the_reason_is_the_most_basic_one():
 
 # ---- loading the facts from the database
 
-def test_actions_are_off_unless_the_setting_is_literally_true():
-    for value in ("true", 1, "yes", None, [], {}):
-        assert site_context_from_row({"status": "active", "settings": {"actions_enabled": value}}).actions_enabled is False
-    assert site_context_from_row({"status": "active", "settings": {"actions_enabled": True}}).actions_enabled is True
+def test_actions_are_on_unless_the_owner_turned_them_off():
+    for value in ("true", 1, "yes", None, [], {}, True):
+        assert site_context_from_row({"status": "active", "settings": {"actions_enabled": value}}).actions_enabled is True
+    assert site_context_from_row({"status": "active", "settings": {}}).actions_enabled is True
+    assert site_context_from_row({"status": "active", "settings": {"actions_enabled": False}}).actions_enabled is False
 
 
 def test_site_settings_are_read_defensively():
@@ -165,7 +198,7 @@ def test_site_settings_are_read_defensively():
     assert ctx.runtime == "pm2" and ctx.allowed_targets == ("a", "p")
     for bad in (None, [], "x", 5):
         ctx = site_context_from_row({"status": "active", "settings": bad})
-        assert ctx.runtime == "docker" and ctx.allowed_targets == () and ctx.actions_enabled is False
+        assert ctx.runtime == "docker" and ctx.allowed_targets == () and ctx.actions_enabled is True
     assert site_context_from_row({}).status == ""
 
 

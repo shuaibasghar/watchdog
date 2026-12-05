@@ -76,6 +76,22 @@ def not_running(ctx: ToolContext) -> tuple[str, ...]:
     return tuple(r["name"] for r in rows)
 
 
+def reported_names(ctx: ToolContext) -> tuple[str, ...]:
+    """Every container and process the collector reports for the site (there is no allowed list to fill in any more)."""
+    try:
+        rows = ctx.db.table("site_services").select("name").eq("site_id", str(ctx.site_id)).eq("tenant_id", str(ctx.tenant_id)).execute().data
+    except Exception:  # noqa: BLE001
+        return ()
+    return tuple(dict.fromkeys(r["name"] for r in rows if isinstance(r.get("name"), str)))
+
+
+def candidates(ctx: ToolContext, listed: tuple[str, ...], *, named: bool) -> tuple[str, ...]:
+    """The names a target is picked from: the site's own list first; a name the owner typed is also matched against every reported one."""
+    if named:
+        return tuple(dict.fromkeys([*listed, *reported_names(ctx)]))
+    return listed or reported_names(ctx)
+
+
 def live_line(ctx: ToolContext, target: str) -> str:
     """What the collector last reported about the target, in one line ('web: running for 3 h, 2 restarts'), or '' when it is not reported."""
     try:
@@ -223,14 +239,14 @@ def note_for(proposal: Proposal | None, refusal: Refusal | None) -> str:
             f"I asked the owner to approve: {proposal.action} on {proposal.target}, as they asked. Nothing has been done yet. "
             f"It only runs if the owner approves, and the request expires in {proposal.expires_in_minutes} minutes. "
             + ("Say plainly that stopping it takes down whatever it serves until it is started again. " if proposal.action.startswith("stop_") else "")
-            + "End the answer with a short question: should I run it? The Approve and Reject buttons are shown with the answer."
+            + "End the answer with a short question: should I run it? The request and its code are sent after the answer."
         )
     if proposal:
         return (
             f"I asked the owner to approve: {proposal.action} on {proposal.target}. Nothing has been done. "
             f"It only runs if the owner approves, and the request expires in {proposal.expires_in_minutes} minutes. "
             "End the answer with a short question: should I run it, since it may fix this (say 'may', it is not certain)? "
-            "The Approve and Reject buttons are shown with the answer."
+            "The request and its code are sent after the answer."
         )
     if refusal:
         return f"I could not ask for an action: {refusal.message}"

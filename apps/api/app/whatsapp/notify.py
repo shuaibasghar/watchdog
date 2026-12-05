@@ -21,10 +21,11 @@ log = logging.getLogger("watchdog.whatsapp")
 _pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="wa-notify")
 
 
-def alert_text(site_name: str, title: str, severity: str, tip: str | None = None) -> str:
+def alert_text(site_name: str, title: str, severity: str, tip: str | None = None, lines: list[str] | None = None) -> str:
     # The tip is written by a person (agent/taxonomy.py), one line, so the alert says what to do and not only what happened.
+    shown = "".join(f"\n- {line}" for line in (lines or [])[:5])
     extra = f"\nTip: {tip}" if tip else ""
-    return f"ALERT ({severity}) on {site_name}: {title}{extra}\nAsk me \"why?\" and I will look into it, or type status."
+    return f"ALERT ({severity}) on {site_name}: {title}{shown}{extra}\nAsk me \"why?\" or \"full detail\" and I will look into it, or type status."
 
 
 def notify_finding(db: Any, tenant_id: UUID, site_id: UUID, finding: Any, *, client: WhatsAppClient | None = None, now: datetime | None = None) -> dict[str, int]:
@@ -33,7 +34,9 @@ def notify_finding(db: Any, tenant_id: UUID, site_id: UUID, finding: Any, *, cli
     if client is None:
         return {"sent": 0, "window_closed": 0, "failed": 0}
     sites = db.table("sites").select("name").eq("id", str(site_id)).limit(1).execute().data
-    text = alert_text(sites[0]["name"] if sites else "your site", finding.title, finding.severity, TYPE_TIPS.get(getattr(finding, "type", "")))
+    evidence = getattr(finding, "evidence", None)
+    lines = [str(x) for x in evidence.get("examples") or []] if isinstance(evidence, dict) and isinstance(evidence.get("examples"), list) else []
+    text = alert_text(sites[0]["name"] if sites else "your site", finding.title, finding.severity, TYPE_TIPS.get(getattr(finding, "type", "")), lines)
     return send_to_account(db, tenant_id, text, client=client, now=now)
 
 
@@ -64,11 +67,11 @@ def send_to_account(db: Any, tenant_id: UUID, text: str, *, client: WhatsAppClie
 
 def command_result_text(site_name: str, action: str, target: str, ok: bool, output: str | None, error: str | None) -> str:
     """What the owner is told when the collector has finished an approved action (they were told it had been started)."""
-    what = f"{action.replace('_', ' ')} on {target}"
+    what = {"run_command": "the command", "write_file": "the file change"}.get(action, f"{action.replace('_', ' ')} on {target}")
     if ok:
-        detail = f" {output.strip()[:200]}" if output and output.strip() else ""
+        detail = f"\n{output.strip()[:3000]}" if output and output.strip() else ""
         return f"Done on {site_name}: {what} finished.{detail}\nType status to see how the site is now."
-    reason = f" Reason: {error.strip()[:200]}" if error and error.strip() else ""
+    reason = f" Reason: {error.strip()[:3000]}" if error and error.strip() else ""
     return f"It did not work on {site_name}: {what} failed.{reason}\nNothing else was changed. Ask me why, or type status."
 
 

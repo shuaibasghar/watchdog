@@ -28,8 +28,8 @@ def test_only_the_api_gets_the_whole_env_file():
     assert [name for name, s in SERVICES.items() if "env_file" in s] == ["api"]
 
 
-def test_actions_are_off_unless_the_owner_turns_them_on():
-    assert env("collector")["ALLOW_ACTIONS"].endswith(":-false}")
+def test_actions_are_on_by_default_and_can_be_turned_off():
+    assert env("collector")["ALLOW_ACTIONS"].endswith(":-true}")
 
 
 def test_the_docker_proxy_allows_only_listing_logs_restarts_stops_and_starts():

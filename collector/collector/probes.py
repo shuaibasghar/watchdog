@@ -199,11 +199,12 @@ def _config_text(text: str) -> str:
 
 def _container_row(item: dict[str, Any], now: datetime) -> dict[str, Any]:
     labels = item.get("Labels") or {}
+    name = str((item.get("Names") or ["?"])[0]).lstrip("/")
     ports = sorted({f"{p.get('PublicPort')}->{p.get('PrivatePort')}/{p.get('Type')}" if p.get("PublicPort") else f"{p.get('PrivatePort')}/{p.get('Type')} (inside only)"
                     for p in item.get("Ports") or [] if p.get("PrivatePort")})
     created = item.get("Created")
     row = {
-        "name": str((item.get("Names") or ["?"])[0]).lstrip("/"),
+        "name": name,
         # A digest (@sha256:...) looks like a secret to the redaction rules and says nothing to the owner.
         "image": _text(re.sub(r"@sha256:[0-9a-f]+", "", str(item.get("Image") or "")), 120),
         "state": item.get("State"),
@@ -212,7 +213,6 @@ def _container_row(item: dict[str, Any], now: datetime) -> dict[str, Any]:
         "compose_project": labels.get("com.docker.compose.project"),
         "compose_service": labels.get("com.docker.compose.service"),
         "monitored": labels.get("watchdog.monitor") == "true" or labels.get("watchdog.allow") == "true",
-        "restart_allowed": labels.get("watchdog.allow") == "true",
         "created_days_ago": round((now.timestamp() - created) / 86400, 1) if isinstance(created, (int, float)) else None,
     }
     # Only what is there: an empty port list, a missing project or a false flag is left out, so many containers fit in one answer.

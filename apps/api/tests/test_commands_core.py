@@ -76,7 +76,7 @@ def test_the_reason_is_redacted_and_cut():
     "setup, req, status, code",
     [
         (dict(actions=False), RESTART, 403, "actions_off"),
-        (dict(), ActionRequest("restart_container", "db"), 403, "target_not_allowed"),
+        (dict(), ActionRequest("run_command", "cmd-1", {"command": ""}), 403, "bad_params"),
         (dict(), ActionRequest("delete_server", "web"), 403, "action_not_allowed"),
         (dict(), ActionRequest("restart_container", "-rf"), 403, "bad_target"),
         (dict(), ActionRequest("restart_pm2_process", "web"), 403, "wrong_runtime"),
@@ -185,13 +185,23 @@ def test_approval_checks_the_rules_again_so_a_switched_off_site_cannot_be_approv
     assert db.rows("audit_log")[-1]["event"] == "refused" and db.rows("audit_log")[-1]["details"]["stage"] == "approval"
 
 
-def test_a_target_removed_from_the_allowed_list_cannot_be_approved():
+def test_actions_switched_off_meanwhile_cannot_be_approved():
     db = new_db()
     row = request(db)
-    db.rows("sites")[0]["settings"]["containers"] = ["worker"]
+    db.rows("sites")[0]["settings"]["actions_enabled"] = False
     with pytest.raises(core.Denied) as info:
         core.decide(db, TENANT, uuid.UUID(row["id"]), approve=True, user_id=USER, now=NOW)
-    assert info.value.decision.code == "target_not_allowed"
+    assert info.value.decision.code == "actions_off"
+
+
+def test_a_command_is_stored_with_its_params_and_handed_to_the_collector_word_for_word():
+    db = new_db()
+    params = {"command": "df -h"}
+    row = request(db, ActionRequest("run_command", "cmd-1a2b3c4d5e", params))
+    assert row["params"] == params
+    core.decide(db, TENANT, uuid.UUID(row["id"]), approve=True, user_id=USER, now=NOW)
+    work = core.claim_next(db, SITE_CTX, NOW + timedelta(minutes=1))
+    assert work == {"id": row["id"], "action": "run_command", "target": "cmd-1a2b3c4d5e", "params": params}
 
 
 def test_the_same_action_finishing_meanwhile_triggers_the_cooldown_at_approval():
@@ -292,7 +302,7 @@ def test_a_successful_result_is_stored_redacted_and_audited():
     row = core.record_result(db, SITE_CTX, uuid.UUID(cid), ok=True, output="restarted web at 10.0.0.1 token=abc123456789 " + "y" * 5000, now=NOW + timedelta(minutes=3))
     assert row["status"] == "done" and row["finished_at"] == at(minutes=3)
     out = row["result"]["output"]
-    assert "10.0.0.1" not in out and "abc123456789" not in out and len(out) <= 2000
+    assert "10.0.0.1" not in out and "abc123456789" not in out and len(out) <= 6000
     assert events(db)[-1] == ("succeeded", "collector")
 
 

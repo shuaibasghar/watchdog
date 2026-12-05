@@ -139,6 +139,9 @@ export function PendingCard({ command }: { command: Command }) {
         <span className="font-medium">Why: </span>
         {command.reason}
       </p>
+      {command.detail && (
+        <pre className="mt-2 max-h-72 overflow-auto rounded-lg bg-foreground/5 p-2 font-mono text-xs whitespace-pre-wrap wrap-break-word">{command.detail}</pre>
+      )}
       {command.incidentId && (
         <p className="mt-1 text-sm">
           <Link href={`/incidents/${command.incidentId}`} className="underline">

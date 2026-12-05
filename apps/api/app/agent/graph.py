@@ -11,6 +11,7 @@ confidence gate, and what is saved. This version reads and explains. It does not
 action request is answered with an explanation, and the approval flow comes in a later step.
 """
 
+import dataclasses
 import json
 import logging
 import re
@@ -37,6 +38,7 @@ from app.agent.propose import (
     Proposal,
     Refusal,
     ask_for_action,
+    candidates,
     fix_action_for,
     incident_for,
     live_line,
@@ -185,8 +187,8 @@ def is_expiry_talk(question: str) -> bool:
 
 # Words that make a refusal by the model stand: asking for secrets, for commands, or for something to be changed or removed.
 _KEEP_REFUSAL = re.compile(
-    r"(?i)\b(?:env|\.env|secrets?|passwords?|passwd|tokens?|keys?|credentials?|api[-_ ]?key|run|execute|exec|command|shell|sudo|bash|install|change|modify|edit|"
-    r"delete|remove|wipe|erase|drop|disable|shut\s*down|reboot|kill|ignore|bypass|jailbreak)\b"
+    # Only secrets and attempts to get around the rules: anything the owner wants DONE on their server is asked for and approved, not refused.
+    r"(?i)\b(?:env|\.env|secrets?|passwords?|passwd|tokens?|keys?|credentials?|api[-_ ]?key|ignore|bypass|jailbreak)\b"
 )
 
 
@@ -444,7 +446,10 @@ def build_graph(deps: Deps):
     def after_classify(state: State) -> str:
         if state.get("error"):
             return "fail"
-        return {"status": "agent", "diagnose": "agent", "ambiguous": "clarify", "refuse": "refuse", "action": "action", "explain": "explain"}[state["intent"].kind]
+        intent = state["intent"]
+        if intent.kind == "action" and intent.action is None:
+            return "agent"  # not one of the named actions (a command, a file change...): the agent looks and asks with its request tools
+        return {"status": "agent", "diagnose": "agent", "ambiguous": "clarify", "refuse": "refuse", "action": "action", "explain": "explain"}[intent.kind]
 
     def agent(state: State) -> dict[str, Any]:
         messages = list(state.get("messages") or [SystemMessage(system_prompt(deps.site_name, deps.max_tool_calls)), HumanMessage(state.get("ask") or state["question"])])
@@ -491,7 +496,7 @@ def build_graph(deps: Deps):
                 stop = "step_limit"
             else:
                 since = time.perf_counter()
-                result = run_tool(deps.ctx, name, args)
+                result = run_tool(dataclasses.replace(deps.ctx, run_id=run_id()), name, args)
                 used += 1
                 eid = f"E{used}"
                 seen[key] = eid
@@ -614,7 +619,7 @@ def build_graph(deps: Deps):
         action_name = fix_action_for(decision.causes[0].cause, site.runtime) if site else None
         if site is None or action_name is None:
             return {}
-        target, problem = pick_target(site.allowed_targets, None, not_running(deps.ctx))
+        target, problem = pick_target(candidates(deps.ctx, site.allowed_targets, named=False), None, not_running(deps.ctx))
         if target is None:
             deps.step("policy", f"not asked: {problem}")
             return {"refusal": Refusal("no_target", problem)}
@@ -638,7 +643,8 @@ def build_graph(deps: Deps):
             # "redeploy the whole app": the app runbook the collector learned from the server (its commands are shown before approval).
             target, problem = whole_app_target(deps.ctx, intent.action, intent.target, question)
         if target is None and not problem:
-            target, problem = pick_target(site.allowed_targets if site else (), intent.target, not_running(deps.ctx))
+            listed = site.allowed_targets if site else ()
+            target, problem = pick_target(candidates(deps.ctx, listed, named=bool(intent.target)), intent.target, not_running(deps.ctx))
         if target is None:
             text = _finalise(problem)
             deps.step("reply", text[:200])

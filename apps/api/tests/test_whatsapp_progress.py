@@ -129,10 +129,11 @@ def test_the_owner_is_told_how_an_approved_action_ended_in_plain_words():
     from app.whatsapp.notify import command_result_text
 
     ok = command_result_text("Acme", "restart_container", "web", True, "web restarted and the site answers", None)
-    assert ok.startswith("Done on Acme: restart container on web finished. web restarted and the site answers") and "status" in ok
+    assert ok.startswith("Done on Acme: restart container on web finished.\nweb restarted and the site answers") and "status" in ok
     bad = command_result_text("Acme", "rollback", "web", False, None, "the deploy command exited with 1")
     assert "did not work" in bad and "rollback on web failed" in bad and "exited with 1" in bad and "Nothing else was changed" in bad
-    assert len(command_result_text("A", "redeploy", "web", True, "x" * 900, None)) < 400  # a long output is cut
+    assert len(command_result_text("A", "redeploy", "web", True, "x" * 9000, None)) < 3200  # a long output is cut (WhatsApp allows 4096)
+    assert "Done on A: the command finished.\nexit code 0" in command_result_text("A", "run_command", "cmd-1", True, "exit code 0\n/dev/sda1 50G", None)
 
 
 def test_the_result_goes_to_the_confirmed_numbers_with_an_open_window_and_is_kept_for_the_rest():

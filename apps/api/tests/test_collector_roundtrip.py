@@ -111,13 +111,12 @@ def test_a_site_that_is_still_down_after_the_restart_is_recorded_as_failed(world
     assert audit_events(db)[-1] == "failed"
 
 
-def test_the_collectors_own_allowlist_overrules_the_api(world):
+def test_a_container_without_a_label_is_restarted_after_approval_full_control(world):
     db, client = world
-    docker = Docker({})  # no watchdog.allow label on this container
+    docker = Docker({})  # no label: none is needed any more, the owner's approval is the check
     approved(client)
     collector_round(client, executor(docker))
-    assert not docker.restarted
-    assert only_command(db)["status"] == "failed" and "watchdog.allow=true" in only_command(db)["error"]
+    assert docker.restarted and only_command(db)["status"] == "done"
 
 
 def test_a_collector_in_monitor_only_mode_reports_why_nothing_ran(world):

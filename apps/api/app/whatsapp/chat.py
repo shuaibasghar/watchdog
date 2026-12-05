@@ -47,7 +47,7 @@ NOT_CONFIRMED = "This number is added to a WatchDog account, but it is not confi
 CONFIRMED = "Your number is confirmed. You can ask me about your site in your own words, or type help."
 TAKEN = "I cannot confirm this number: it is already confirmed on another WatchDog account."
 CONTACT_NOTE = "Your number is set up to receive alerts from WatchDog. Only an owner of the account can ask questions or approve actions here."
-OTHER_TYPE = "I can read text messages and the Approve and Reject buttons. Please type your question."
+OTHER_TYPE = "I can read text messages only. Please type your question, or approve CODE / reject CODE."
 NO_ASSISTANT = "The assistant is not set up on this server (no OPENAI_API_KEY), but you can still type status, pending, approve CODE or reject CODE."
 
 
@@ -75,13 +75,16 @@ class Say:
             self._keep(result, body, "text")
 
     def request_buttons(self, requests: list[dict[str, Any]]) -> None:
+        """Each waiting request as a plain text message (no buttons, no template): the owner answers by typing approve or reject with the code."""
         for request in requests[:MAX_BUTTON_REQUESTS]:
+            code = request["code"]
+            params = request.get("params")
             body = (
-                f"{owner_commands.describe(request['action'], request['target'])} on {request['site_name']}? If you approve, {owner_commands.runs(request['action'], request['target'])}. "
-                f"About {request['minutes_left']} min left."
+                f"{owner_commands.describe(request['action'], request['target'], params)} on {request['site_name']}? "
+                f"If you approve, {owner_commands.runs(request['action'], request['target'], params)}. "
+                f"About {request['minutes_left']} min left.\n\nReply: approve {code}\nor: reject {code}"
             )
-            result = self.client.send_buttons(self.phone, body, [(f"approve:{request['code']}", "Approve"), (f"reject:{request['code']}", "Reject")], reply_to=self.reply_to)
-            self._keep(result, body, "interactive")
+            self.text(body)
 
     def _keep(self, result: Any, body: str, kind: str) -> None:
         if not result.ok:
@@ -163,7 +166,8 @@ def _ask_agent(db: Any, provider: Callable[[], AgentLLM], user: CurrentUser, tex
         for timer in timers:
             timer.cancel()
     say.text(result.reply)
-    if result.outcome == "action_proposed" and result.run_id:
+    # Every request this run created (a restart, a command, a file change) is sent on its own, with its code.
+    if result.run_id:
         say.request_buttons(owner_commands.waiting(db, user.tenant_id, now, run_id=result.run_id))
 
 
@@ -212,8 +216,7 @@ def handle_inbound(db: Any, client: WhatsAppClient, provider: Callable[[], Agent
         user = CurrentUser(id=sender.user_id, tenant_id=sender.tenant_id)  # type: ignore[arg-type]
         handled = owner_commands.handle(db, user, text, now, via="whatsapp")
         if handled is not None:
-            say.text(handled.text)
-            say.request_buttons(handled.requests)
+            say.text(handled.text)  # the list of waiting requests, with their codes, is already in this text
             return
         _ask_agent(db, provider, user, text, prior, say, now)
     except Exception:  # noqa: BLE001 - a webhook must not fail: Meta would deliver it again and again

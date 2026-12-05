@@ -87,8 +87,8 @@ services:
     environment:
       COLLECTOR_TOKEN: ${COLLECTOR_TOKEN:-}
       COLLECT_INTERVAL_SEC: ${COLLECT_INTERVAL_SEC:-30}
-      # Off unless you turn it on, on this machine.
-      ALLOW_ACTIONS: ${ALLOW_ACTIONS:-false}
+      # On by default (every action still waits for the owner's approval); ALLOW_ACTIONS=false to monitor only.
+      ALLOW_ACTIONS: ${ALLOW_ACTIONS:-true}
       COMMAND_POLL_SEC: ${COMMAND_POLL_SEC:-5}
       ACTION_VERIFY_SEC: ${ACTION_VERIFY_SEC:-60}
       # Inside the network: the API by its service name, the site the way a visitor reaches it (through Caddy).

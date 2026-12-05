@@ -224,16 +224,15 @@ def test_a_pm2_process_is_deployed_when_it_is_on_the_list(tmp_path):
     assert result.ok and "Redeployed api" in result.output
 
 
-def test_a_container_without_the_allow_label_is_refused_and_nothing_runs(tmp_path):
+def test_a_container_without_a_label_is_redeployed_too(tmp_path):
     world = World(container(allowed=False), [container()])
-    result = executor(world, tmp_path).run(cmd())
-    assert not result.ok and "watchdog.allow" in result.error and world.calls == []
+    assert executor(world, tmp_path).run(cmd()).ok and world.calls
 
 
 def test_an_unknown_container_that_is_not_pm2_either_fails_and_nothing_runs(tmp_path):
     world = World(None, [None])
     result = executor(world, tmp_path).run(cmd())
-    assert not result.ok and "There is no container named web" in result.error and world.calls == []
+    assert not result.ok and "There is no container or PM2 process named web" in result.error and world.calls == []
 
 
 def test_no_deploy_file_or_no_entry_or_no_command_is_a_refusal_and_nothing_runs(tmp_path):

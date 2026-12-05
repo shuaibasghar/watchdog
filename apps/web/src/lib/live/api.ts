@@ -218,7 +218,7 @@ export async function startReverify(siteId: string): Promise<void> {
 
 // ---- action requests, approvals and the audit log
 
-const COMMAND_COLUMNS = "id,site_id,incident_id,action,target,status,reason,requested_at,expires_at,decided_at,decided_via,decided_by";
+const COMMAND_COLUMNS = "id,site_id,incident_id,action,target,params,status,reason,requested_at,expires_at,decided_at,decided_via,decided_by";
 const AUDIT_COLUMNS = "id,site_id,created_at,event,actor,details";
 const COMMAND_LIMIT = 100;
 const AUDIT_LIMIT = 200;

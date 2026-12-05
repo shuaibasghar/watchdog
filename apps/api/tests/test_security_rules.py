@@ -20,7 +20,19 @@ def row(path=None, message="x", status=404, minutes_ago=1, level="warning"):
 
 def test_a_quiet_log_opens_nothing_and_clears_both():
     out = evaluate_security([row("/", status=200), row("/about", status=404)], NOW)
-    assert out.firing == {} and out.clear == {PROBE_TYPE, LOG_ALERT_TYPE}
+    assert out.firing == {} and out.clear == {PROBE_TYPE, LOG_ALERT_TYPE, "app_errors"}
+
+
+def test_new_error_and_warning_lines_open_a_notice_with_the_lines_grouped():
+    lines = [row("", status=None, message=f"TypeError: x is undefined at /app/a.js:{n}", level="error") for n in (10, 11, 12)]
+    lines.append(row("", status=None, message="deprecated option used", level="warning"))
+    lines.append(row("/x", status=502, message="upstream failed", level=None))
+    out = evaluate_security(lines, NOW)
+    finding = out.firing["app_errors"]
+    assert "New errors in the logs: 5 lines of 3 kinds" in finding.title
+    assert any("TypeError: x is undefined" in e and "(x3)" in e for e in finding.evidence["examples"])
+    # Info lines and requests that answered are not errors.
+    assert "app_errors" not in evaluate_security([row("", status=None, message="started", level="info"), row("/", status=404)], NOW).firing
 
 
 def test_a_few_odd_requests_are_not_a_probe_but_a_run_of_them_is():

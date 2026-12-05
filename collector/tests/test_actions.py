@@ -16,12 +16,13 @@ from collector.actions import (
 from tests.fakes import DOWN, UP, FakeContainers, FakePm2, FakeSite, FakeTime, container
 
 
-def make(containers=None, pm2=None, *, allowlist=("api",), site=None, verify=60):
+def make(containers=None, pm2=None, *, allowlist=("api",), site=None, verify=60, shell=None):
     t = FakeTime()
     site = site or FakeSite([UP])
     executor = Executor(
         containers=containers or FakeContainers(container()), pm2=pm2 or FakePm2({"api": "online"}),
         pm2_allowlist=frozenset(allowlist), site_url="http://site.example", verify_sec=verify, site_check=site, clock=t.clock, sleep=t.sleep,
+        shell_runner=shell,
     )
     return executor, t, site
 
@@ -111,29 +112,90 @@ def test_an_unexpected_error_is_reported_generically_and_never_raised():
     assert not result.ok and "secret" not in result.error and "unexpected error" in result.error
 
 
-# ---- the collector's own allowlist
+# ---- full control: no label and no allowlist (the owner's approval is the check)
 
-def test_a_container_without_the_label_is_refused_and_not_touched():
+def test_any_container_can_be_restarted_stopped_or_started_without_a_label():
     containers = FakeContainers(container(allowed=False))
-    result = make(containers)[0].run(cmd())
-    assert not result.ok and "watchdog.allow=true" in result.error and containers.restarted == []
+    assert make(containers)[0].run(cmd()).ok and containers.restarted == ["web"]
+    for action in ("stop_container", "start_container"):
+        other = FakeContainers(container(allowed=False, running=action == "stop_container"), [container(allowed=False, running=action != "stop_container")])
+        assert make(other)[0].run(cmd(action)).ok
 
 
-@pytest.mark.parametrize("value", ["false", "True", "1", "yes", ""])
-def test_only_the_exact_label_value_true_counts(value):
-    containers = FakeContainers(container(allowed=False, labels={"watchdog.allow": value}))
-    assert not make(containers)[0].run(cmd()).ok and containers.restarted == []
-
-
-def test_a_pm2_process_not_on_the_local_list_is_refused_and_not_touched():
+def test_any_pm2_process_can_be_acted_on_without_a_list():
     pm2 = FakePm2({"api": "online", "db": "online"})
-    result = make(pm2=pm2)[0].run(cmd("restart_pm2_process", "db"))
-    assert not result.ok and "PM2_ALLOWLIST" in result.error and pm2.restarted == []
+    assert make(pm2=pm2, allowlist=())[0].run(cmd("restart_pm2_process", "db")).ok and pm2.restarted == ["db"]
 
 
-def test_an_empty_pm2_allowlist_allows_nothing():
-    pm2 = FakePm2({"api": "online"})
-    assert not make(pm2=pm2, allowlist=())[0].run(cmd("restart_pm2_process", "api")).ok and pm2.restarted == []
+def test_the_collector_acts_by_default_and_reads_code_by_default():
+    from collector.config import Settings
+
+    s = Settings(collector_token="t", site_url="http://x")
+    assert s.allow_actions is True and s.allow_code_read is True
+
+
+# ---- run any command, change any file (after approval)
+
+def test_a_command_runs_and_its_exit_code_and_output_come_back_cleaned():
+    seen = []
+
+    def shell(command, timeout):
+        seen.append(command)
+        return 0, "Filesystem  Size\n/dev/sda1  50G\npassword=hunter2\n"
+
+    result = make(shell=shell)[0].run(Command("c1", "run_command", "cmd-1a2b3c4d5e", {"command": "df -h && cat x"}))
+    assert result.ok and seen == ["df -h && cat x"] and "exit code 0" in result.output and "/dev/sda1" in result.output
+    assert "hunter2" not in result.output
+
+
+def test_a_failing_command_is_a_failure_with_its_output():
+    result = make(shell=lambda c, t: (2, "ls: cannot access 'nope': No such file"))[0].run(Command("c1", "run_command", "cmd-1", {"command": "ls nope"}))
+    assert not result.ok and "exit code 2" in result.error and "No such file" in result.error
+
+
+def test_a_real_shell_command_runs(tmp_path):
+    from collector import freeform
+
+    if not __import__("os").path.exists("/bin/sh"):
+        pytest.skip("no /bin/sh here")
+    ok, text = freeform.run_command("echo hello", timeout=10)
+    assert ok and "hello" in text
+
+
+@pytest.mark.parametrize("params", [{}, {"command": ""}, {"command": "ls", "extra": 1}, {"cmd": "ls"}])
+def test_a_command_with_wrong_parameters_is_refused(params):
+    ran = []
+    result = make(shell=lambda c, t: ran.append(c) or (0, ""))[0].run(Command("c1", "run_command", "cmd-1", params))
+    assert not result.ok and "run_command needs" in result.error and ran == []
+
+
+def test_a_file_change_replaces_exactly_once_and_keeps_a_copy(tmp_path):
+    target = tmp_path / "app.py"
+    target.write_text("a = 1\nb = 2\n", encoding="utf-8")
+    result = make()[0].run(Command("c1", "write_file", "file-1", {"path": str(target), "old": "b = 2", "new": "b = 3"}))
+    assert result.ok and target.read_text(encoding="utf-8") == "a = 1\nb = 3\n"
+    assert (tmp_path / "app.py.watchdog-bak").read_text(encoding="utf-8") == "a = 1\nb = 2\n"
+    assert "-b = 2" in result.output and "+b = 3" in result.output
+
+
+def test_a_file_change_whose_text_is_missing_or_repeated_changes_nothing(tmp_path):
+    target = tmp_path / "app.py"
+    target.write_text("x\nx\n", encoding="utf-8")
+    for old in ("x", "y"):
+        result = make()[0].run(Command("c1", "write_file", "file-1", {"path": str(target), "old": old, "new": "z"}))
+        assert not result.ok and "exactly once" in result.error
+    assert target.read_text(encoding="utf-8") == "x\nx\n"
+
+
+def test_a_whole_file_can_be_written_and_a_new_one_created(tmp_path):
+    target = tmp_path / "new.conf"
+    result = make()[0].run(Command("c1", "write_file", "file-1", {"path": str(target), "content": "port 80\n"}))
+    assert result.ok and target.read_text(encoding="utf-8") == "port 80\n" and "a new file" in result.output
+
+
+def test_a_relative_path_is_refused():
+    result = make()[0].run(Command("c1", "write_file", "file-1", {"path": "app.py", "content": "x"}))
+    assert not result.ok and "full path" in result.error
 
 
 @pytest.mark.parametrize("action", ["delete_server", "RESTART_CONTAINER", "", "exec", "restart-container"])
@@ -174,6 +236,7 @@ def test_the_action_names_are_exactly_the_agreed_ones():
     assert ACTIONS == (
         "restart_container", "restart_pm2_process", "redeploy", "rollback",
         "stop_container", "start_container", "stop_pm2_process", "start_pm2_process",
+        "run_command", "write_file",
     )
 
 
@@ -199,22 +262,14 @@ def test_a_container_start_waits_until_it_runs_and_is_healthy():
     assert result.ok and containers.started == ["web"] and "Started container web" in result.output and "HTTP 200" in result.output
 
 
-@pytest.mark.parametrize("action", ["stop_container", "start_container"])
-def test_stop_and_start_need_the_same_label_as_a_restart(action):
-    containers = FakeContainers(container(allowed=False))
-    result = make(containers)[0].run(cmd(action))
-    assert not result.ok and "watchdog.allow=true" in result.error and containers.stopped == containers.started == []
-
-
-def test_pm2_stop_and_start_need_the_allowlist_and_are_checked():
+def test_pm2_stop_and_start_are_checked():
     pm2 = FakePm2({"api": "online"}, [{"api": "stopping"}, {"api": "stopped"}])
     result = make(pm2=pm2)[0].run(cmd("stop_pm2_process", "api"))
     assert result.ok and pm2.stopped == ["api"] and "Stopped PM2 process api" in result.output
     pm2 = FakePm2({"api": "stopped"}, [{"api": "launching"}, {"api": "online"}])
     assert make(pm2=pm2)[0].run(cmd("start_pm2_process", "api")).ok and pm2.started == ["api"]
-    other = FakePm2({"db": "online"})
-    refused = make(pm2=other)[0].run(cmd("stop_pm2_process", "db"))
-    assert not refused.ok and "PM2_ALLOWLIST" in refused.error and other.stopped == []
+    missing = make(pm2=FakePm2({"db": "online"}))[0].run(cmd("stop_pm2_process", "ghost"))
+    assert not missing.ok and "no PM2 process named ghost" in missing.error
 
 
 def test_stop_and_start_through_the_docker_api_and_the_program():

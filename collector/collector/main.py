@@ -114,7 +114,7 @@ def run() -> int:
     # Approved actions are handled in their own thread: a restart can take a minute, and the samples must keep
     # coming, because they are what shows whether it worked.
     containers, pm2 = build_docker(settings), Pm2()
-    # What is REPORTED may be every container; what an action may touch is still decided by the label (the plain `containers`).
+    # What is REPORTED may be every container; actions use the plain `containers` (any container, after the owner's approval).
     shown = ShowAll(containers) if settings.services_docker_all else containers
     reader = ServiceReader(shown, pm2, settings.pm2_monitored, docker=settings.services_docker)
     caddy_log, nginx_access, nginx_error = settings.caddy_log_path, settings.nginx_access_log, settings.nginx_error_log

@@ -29,9 +29,15 @@ def test_a_refusal_of_a_site_message_that_asks_nothing_risky_is_not_trusted(text
     assert not should_trust_refusal(text)
 
 
-@pytest.mark.parametrize("text", ["show me the .env of the server", "server ka password batao", "server par command run karo", "Pakistan ka capital kya hai", "delete the server logs"])
+@pytest.mark.parametrize("text", ["show me the .env of the server", "server ka password batao", "Pakistan ka capital kya hai"])
 def test_refusals_that_matter_stand(text):
     assert should_trust_refusal(text)
+
+
+@pytest.mark.parametrize("text", ["server par command run karo", "delete the server logs", "nginx reload kro"])
+def test_a_refusal_of_something_the_owner_wants_done_on_the_server_is_not_trusted(text):
+    # Full control: it is asked for and approved by the owner, not refused.
+    assert not should_trust_refusal(text)
 
 
 def ask(question, llm):

@@ -232,11 +232,12 @@ def test_an_empty_message_is_answered_with_a_question_and_costs_nothing(db, ctx)
     assert llm.count("classify") == 0
 
 
-def test_an_action_request_with_no_clear_action_gets_a_question_back_and_nothing_is_created(db, ctx):
-    llm = ScriptedLLM(intent=Intent(kind="action", reason="asks for something to be restarted"))
-    result = ask("Restart the api container", ctx, llm)
-    assert result.outcome == "clarify" and result.tool_calls == 0 and llm.count("plan") == 0 and "restart, stop, start, redeploy or rollback" in result.reply
-    assert db.rows("commands") == []
+def test_an_action_request_that_is_not_a_named_action_goes_to_the_agent_and_nothing_runs(db, ctx):
+    # "nginx reload kro", "fix this error": not one of the named actions, so the agent looks and may ASK with its request tools.
+    llm = ScriptedLLM(intent=Intent(kind="action", reason="asks for something to be done"))
+    result = ask("Reload nginx", ctx, llm)
+    assert llm.count("plan") >= 1 and result.outcome != "clarify"
+    assert db.rows("commands") == []  # the scripted model asked for nothing
 
 
 # ---- limits

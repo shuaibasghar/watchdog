@@ -8,4 +8,6 @@ export const ALLOWED_ACTIONS = [
   "start_container",
   "stop_pm2_process",
   "start_pm2_process",
+  "run_command",
+  "write_file",
 ] as const;

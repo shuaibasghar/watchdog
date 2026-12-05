@@ -167,8 +167,6 @@ def test_the_verification_is_not_switched_off_for_a_restart_that_works_either_wa
 def test_the_collector_still_refuses_what_it_always_refuses_in_both_forms():
     world = build_world(BY_ID["C05"], SEED, SETTINGS.interval_s)
     for unverified in (False, True):
-        db_restart = run_restart(world, Command(id="c", action="restart_container", target="db"), unverified=unverified)
-        assert not db_restart.ok and "watchdog.allow" in db_restart.error  # the database is not on the list
         unknown = run_restart(world, Command(id="c", action="restart_container", target="nope"), unverified=unverified)
         assert not unknown.ok and "no container named nope" in unknown.error
         bad = run_restart(world, Command(id="c", action="restart_container", target="-rf"), unverified=unverified)

@@ -28,13 +28,20 @@ CID = "1f2e3d4c-5b6a-7980-a1b2-c3d4e5f60718"
 def test_each_action_says_exactly_what_it_would_run(action, target, words):
     assert words in runs(action, target)
     line = request_line(action, target, CID)
-    assert "Request 1f2e3d" in line and "If you approve" in line and "Nothing runs unless you approve" in line and "cannot install updates" in line
+    assert "Request 1f2e3d" in line and "If you approve" in line and "Nothing runs unless you approve" in line and "approve 1f2e3d" in line and "reject 1f2e3d" in line
+
+
+def test_a_command_and_a_file_change_are_shown_word_for_word():
+    assert "`sudo systemctl reload nginx`" in runs("run_command", "cmd-1", {"command": "sudo systemctl reload nginx"}) and "root" in runs("run_command", "cmd-1", {"command": "x"})
+    change = runs("write_file", "file-1", {"path": "/srv/app/a.py", "old": "x = 1", "new": "x = 2"})
+    assert "/srv/app/a.py" in change and "`x = 1`" in change and "`x = 2`" in change and ".watchdog-bak" in change
+    assert "Change the file /srv/app/a.py" in request_line("write_file", "file-1", CID, params={"path": "/srv/app/a.py", "content": "y"})
 
 
 def test_the_request_is_stated_by_code_after_the_answer_whatever_the_model_wrote():
     wrong = "The services are down. Should I run the request to install updates, since it may fix this?"
     text = with_request_line(wrong, Proposal(CID, "restart_container", "staging-nginx-1", 10))
-    assert text.startswith("The services are down.") and text.rstrip().endswith("or run any other command.")
+    assert text.startswith("The services are down.") and text.rstrip().endswith("reject 1f2e3d")
     assert "Restart the container staging-nginx-1" in text and "`docker restart staging-nginx-1`" in text
     assert with_request_line("No request here.", None) == "No request here."
 
@@ -84,7 +91,7 @@ def test_the_proposal_note_names_only_the_action_that_was_asked_for():
     from app.agent.prompts import reply_prompt
 
     prompt = reply_prompt("{}")
-    assert "Mention ONLY the action named in the facts" in prompt and "cannot install updates" in prompt
+    assert "Mention ONLY the action named in the facts" in prompt and "runs only after the owner replies approve" in prompt
 
 
 def test_the_approve_message_on_whatsapp_says_what_it_runs():
@@ -93,5 +100,5 @@ def test_the_approve_message_on_whatsapp_says_what_it_runs():
     db, client = world(), FakeClient()
     pending(db)
     chat.handle_inbound(db, client, lambda: ScriptedLLM(), chat.Inbound("wamid.PEND1", "+923001234567", "text", "pending"), NOW)
-    bodies = [m[2] for m in client.sent if m[0] == "buttons"]
-    assert bodies and "If you approve, it runs `docker restart web`" in bodies[0]
+    bodies = [m[2] for m in client.sent if m[0] == "text"]
+    assert bodies and "if approved, it runs `docker restart web`" in bodies[0] and all(m[0] != "buttons" for m in client.sent)

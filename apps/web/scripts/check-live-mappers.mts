@@ -22,6 +22,7 @@ import {
   mapIncident,
   mapSeries,
   mapSite,
+  commandDetail,
   mapSiteDetail,
   pickIncident,
   sslExpiresAt,
@@ -95,25 +96,31 @@ check("no status row -> no latest, waiting for first report", () => {
   assert.equal(mapped.latest, null);
   assert.deepEqual(mapped.collector, { online: false, lastReportAt: null });
 });
-check("deploys are off by default and only a real true turns them on, whatever actions say", () => {
-  assert.equal(mapSite(site, status(), [], NOW).deploysEnabled, false);
-  assert.equal(mapSite({ ...site, settings: { actions_enabled: true } }, status(), [], NOW).deploysEnabled, false);
+check("deploys are on by default and only a real false turns them off, whatever actions say", () => {
+  assert.equal(mapSite(site, status(), [], NOW).deploysEnabled, true);
   for (const value of ["true", "yes", 1, [true], null]) {
-    assert.equal(mapSite({ ...site, settings: { actions_enabled: true, deploys_enabled: value } }, status(), [], NOW).deploysEnabled, false);
+    assert.equal(mapSite({ ...site, settings: { actions_enabled: true, deploys_enabled: value } }, status(), [], NOW).deploysEnabled, true);
   }
-  const on = mapSite({ ...site, settings: { actions_enabled: false, deploys_enabled: true } }, status(), [], NOW);
-  assert.deepEqual([on.actionsEnabled, on.deploysEnabled], [false, true]);
+  const off = mapSite({ ...site, settings: { actions_enabled: true, deploys_enabled: false } }, status(), [], NOW);
+  assert.deepEqual([off.actionsEnabled, off.deploysEnabled], [true, false]);
 });
-check("settings: defaults are safe (actions off, docker, no proxy, no targets)", () => {
+check("settings: defaults are full control (actions on, code reading on, docker, no proxy, no targets)", () => {
   const mapped = mapSite(site, status(), [], NOW);
-  assert.deepEqual([mapped.actionsEnabled, mapped.runtime, mapped.proxy, mapped.allowedTargets], [false, "docker", "none", []]);
+  assert.deepEqual([mapped.actionsEnabled, mapped.codeAccess, mapped.runtime, mapped.proxy, mapped.allowedTargets], [true, true, "docker", "none", []]);
 });
 check("settings: read from the jsonb", () => {
   const mapped = mapSite({ ...site, settings: { runtime: "pm2", proxy: "nginx", actions_enabled: true, processes: ["api"], containers: ["web", 5, null] } }, status(), [], NOW);
   assert.deepEqual([mapped.actionsEnabled, mapped.runtime, mapped.proxy, mapped.allowedTargets], [true, "pm2", "nginx", ["web", "api"]]);
 });
-check("settings: actions_enabled must be literally true", () =>
-  assert.equal(mapSite({ ...site, settings: { actions_enabled: "yes" } }, status(), [], NOW).actionsEnabled, false));
+check("settings: only a literal false turns actions off", () => {
+  assert.equal(mapSite({ ...site, settings: { actions_enabled: "no" } }, status(), [], NOW).actionsEnabled, true);
+  assert.equal(mapSite({ ...site, settings: { actions_enabled: false } }, status(), [], NOW).actionsEnabled, false);
+});
+check("a command or a file change is shown word for word", () => {
+  assert.equal(commandDetail("run_command", { command: "df -h" }), "$ df -h");
+  assert.match(commandDetail("write_file", { path: "/srv/a.py", old: "x = 1", new: "x = 2" }) ?? "", /\/srv\/a\.py[\s\S]*x = 1[\s\S]*x = 2/);
+  assert.equal(commandDetail("restart_container", {}), null);
+});
 check("settings: garbage jsonb does not crash", () => {
   assert.equal(mapSite({ ...site, settings: [] as never }, status(), [], NOW).runtime, "docker");
   assert.equal(mapSite({ ...site, settings: "x" as never }, status(), [], NOW).runtime, "docker");

@@ -29,8 +29,8 @@ class Settings(BaseSettings):
     disk_path: str = "/"
 
     # ---- actions (restart a container or a PM2 process after the owner approved it)
-    # Off by default: a collector only runs actions when the person who runs it has chosen so.
-    allow_actions: bool = False
+    # On by default (full control): every action still runs only after the owner approved it. ALLOW_ACTIONS=false turns it off.
+    allow_actions: bool = True
     # Seconds between asking the API for an approved action.
     command_poll_sec: float = Field(5, ge=1, le=300)
     # How long to wait, after a restart, for the container or process and then the site to be back.
@@ -43,7 +43,7 @@ class Settings(BaseSettings):
     # Docker: an HTTP address (a docker-socket-proxy, ideally), else the local socket, else the `docker` program.
     docker_url: str = ""
     docker_socket: str = "/var/run/docker.sock"
-    # PM2 has no labels, so the processes an action may touch are listed here, separated by commas.
+    # PM2 processes that are always reported (kept from when it was also an allowlist; actions no longer need it).
     pm2_allowlist: str = ""
 
     # ---- reporting which containers and processes are running (names, state and uptime only)
@@ -57,14 +57,13 @@ class Settings(BaseSettings):
     # are found by themselves; list more here, separated by commas. Only the folder name, the library names and versions are sent.
     check_libraries: bool = True
     # Let the assistant READ the website's code and configuration (never secrets, never outside the project folders) when the owner has also
-    # switched it on for the site in the dashboard. Off unless this server's owner turns it on here (the install command: WD_CODE=1).
-    allow_code_read: bool = False
+    # has not switched it off for the site in the dashboard. On by default; WD_CODE=0 in the install command turns it off.
+    allow_code_read: bool = True
     # Let the assistant ask this server live, read-only questions (containers, one container's logs, stats, the web server's config, PM2,
     # services, open ports, package files...). Named reads only, secrets hidden, nothing is changed (see collector/probes.py). WD_LIVE=0 turns it off.
     allow_live_read: bool = True
     app_paths: str = ""
-    # Report EVERY container on the server (name, image, state, uptime, error lines), not only the labelled ones. Actions are not
-    # affected: a restart still needs the label watchdog.allow=true on the container and ALLOW_ACTIONS here.
+    # Report EVERY container on the server (name, image, state, uptime, error lines), not only the labelled ones.
     services_docker_all: bool = False
     # PM2 processes to report. The ones in PM2_ALLOWLIST are always reported as well.
     pm2_monitor: str = ""

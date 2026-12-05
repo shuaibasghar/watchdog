@@ -74,7 +74,7 @@ def test_the_learned_names_can_be_asked_for_and_the_switches_still_decide():
     db = make_db(targets=("web",))
     store_runbooks(db, TENANT, SITE, GOOD, NOW)
     site = load_site_context(db, TENANT, SITE)
-    assert set(site.allowed_targets) == {"web", "app-shop", "shop-web-1"} and site.deploys_enabled is False and site.actions_enabled is True
+    assert set(site.allowed_targets) == {"web", "app-shop", "shop-web-1"} and site.deploys_enabled is True and site.actions_enabled is True
     assert load_site_context(make_db(targets=("web",)), TENANT, SITE).allowed_targets == ("web",)  # nothing learned: only the typed list
 
 

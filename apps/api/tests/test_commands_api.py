@@ -96,7 +96,6 @@ def test_the_dashboard_gets_a_safe_view_without_internal_fields(owner):
     [
         ("off", {}, 403),
         ("none", {"action": "delete_server"}, 403),
-        ("none", {"target": "db"}, 403),
         ("none", {"target": "-rf"}, 403),
         ("none", {"site": OTHER_SITE}, 404),
         ("none", {"site": uuid.uuid4()}, 404),

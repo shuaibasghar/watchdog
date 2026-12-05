@@ -199,6 +199,7 @@ def test_a_request_cannot_be_decided_twice():
 
 def test_a_deploy_still_needs_its_own_switch_when_approved_by_typing():
     db = new_db()
+    db.rows("sites")[0]["settings"]["deploys_enabled"] = False
     cid = pending(db, action="redeploy")
     assert "switched off" in handle(db, f"approve {oc.code_of(cid)}").text and db.rows("commands")[0]["status"] == "pending"
     db.rows("sites")[0]["settings"]["deploys_enabled"] = True
