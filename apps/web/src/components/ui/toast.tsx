@@ -58,8 +58,13 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 }
 
 const styles: Record<ToastKind, string> = {
-  success: "border-neon-green/40 bg-[rgba(0,40,28,0.92)] text-neon-green shadow-[0_0_24px_rgba(0,255,157,0.15)]",
-  error: "border-neon-red/40 bg-[rgba(48,8,16,0.92)] text-neon-red shadow-[0_0_24px_rgba(255,59,92,0.18)]",
+  success: "border-emerald-200 bg-white/95 text-emerald-800 shadow-[0_18px_40px_-12px_rgba(4,120,87,0.35)]",
+  error: "border-red-200 bg-white/95 text-red-700 shadow-[0_18px_40px_-12px_rgba(220,38,38,0.35)]",
+};
+
+const icons: Record<ToastKind, React.ReactNode> = {
+  success: <path className="draw" d="M5 12.5l4.5 4.5L19 7.5" />,
+  error: <path className="draw" d="M7 7l10 10M17 7L7 17" />,
 };
 
 function ToastBox({ toast, onClose }: { toast: ToastItem; onClose: (id: number) => void }) {
@@ -72,9 +77,14 @@ function ToastBox({ toast, onClose }: { toast: ToastItem; onClose: (id: number) 
   return (
     <div
       role={toast.kind === "error" ? "alert" : "status"}
-      className={`pointer-events-auto flex w-full max-w-md items-start gap-3 rounded-xl border p-4 shadow-lg ${styles[toast.kind]}`}
+      className={`pop-in pointer-events-auto flex w-full max-w-md items-start gap-3 rounded-2xl border p-4 backdrop-blur ${toast.kind === "error" ? "shake" : ""} ${styles[toast.kind]}`}
     >
-      <p className="flex-1 text-sm font-medium">{toast.message}</p>
+      <span aria-hidden className={`grid size-7 shrink-0 place-items-center rounded-full text-white ${toast.kind === "success" ? "bg-emerald-600" : "bg-red-600"}`}>
+        <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
+          {icons[toast.kind]}
+        </svg>
+      </span>
+      <p className="flex-1 pt-0.5 text-sm font-medium">{toast.message}</p>
       <button
         type="button"
         onClick={() => onClose(toast.id)}

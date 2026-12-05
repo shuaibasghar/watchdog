@@ -382,3 +382,55 @@ export type AiProvider = { id: AiProviderId; label: string; models: string[]; co
 
 /** Which provider and model the assistant uses for this account (WhatsApp and the chat), and the providers the server can use. */
 export type AiSettings = { provider: AiProviderId; model: string; providers: AiProvider[] };
+
+/** What is happening right now, for the Live Ops panel: the agent and its tools, the collector's jobs, actions and reports. */
+export type LiveEventKind = "agent" | "tool" | "probe" | "command" | "collector";
+export type LiveEventState = "running" | "waiting" | "done" | "failed";
+export type LiveEvent = {
+  id: string;
+  at: string;
+  kind: LiveEventKind;
+  state: LiveEventState;
+  title: string;
+  detail: string;
+  site: string | null;
+  /** For a tool step: the agent run it belongs to, so its steps can be shown under it. */
+  runId?: string | null;
+  durationMs?: number | null;
+};
+/** One collector's heartbeat: when it last reported and the numbers it sent. */
+export type CollectorBeat = { siteId: string; site: string; at: string | null; cpu: number | null; ram: number | null; responseMs: number | null; up: boolean | null };
+export type LiveActivity = { events: LiveEvent[]; beats: CollectorBeat[] };
+
+/** One step of an agent run, with the part of the agent that did it (a model role, or plain code). */
+export type AgentRunStep = {
+  index: number;
+  type: string;
+  /** Who did it: "Classifier", "Investigator", "Ranker", "Confidence gate", "Policy check", "Critic", "Reply writer"... */
+  agent: string;
+  /** "llm" for a model call, "code" for a check written in code, "tool" for a tool the investigator called. */
+  by: "llm" | "code" | "tool" | "owner";
+  tool: string | null;
+  args: Record<string, unknown> | null;
+  summary: string;
+  durationMs: number | null;
+  at: string;
+};
+
+/** The full record of one message: what was asked, every step, the answer, and what it cost. */
+export type AgentRunRecord = {
+  id: string;
+  site: string | null;
+  channel: "web" | "whatsapp" | "incident";
+  input: string;
+  reply: string | null;
+  status: "running" | "completed" | "failed";
+  outcome: string | null;
+  error: string | null;
+  promptTokens: number;
+  completionTokens: number;
+  costUsd: number;
+  startedAt: string;
+  finishedAt: string | null;
+  steps: AgentRunStep[];
+};

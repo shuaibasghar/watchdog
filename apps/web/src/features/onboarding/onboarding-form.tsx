@@ -1,5 +1,6 @@
 "use client";
 
+import { WatchDogLoader } from "@/components/ui/loader";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
@@ -11,7 +12,7 @@ import { tenantQueryKey } from "./use-tenant";
 
 const MAX_NAME_LENGTH = 80;
 const inputClass =
-  "w-full rounded-lg border border-foreground/25 bg-transparent px-3 py-2 outline-none focus:border-foreground";
+  "w-full rounded-lg border border-slate-400 bg-white shadow-sm transition px-3 py-2 outline-none focus:border-indigo-500 focus:ring-4 focus:ring-indigo-100";
 
 export function OnboardingForm({ needsOrganization }: { needsOrganization: boolean }) {
   const router = useRouter();
@@ -60,9 +61,10 @@ export function OnboardingForm({ needsOrganization }: { needsOrganization: boole
   }
 
   return (
-    <form onSubmit={onSubmit} className="w-full max-w-sm space-y-5 rounded-2xl border border-foreground/15 p-8">
+    <form onSubmit={onSubmit} className="panel rise w-full max-w-sm space-y-5 rounded-3xl p-8">
+      <div className="flex justify-center"><WatchDogLoader size={72} calm /></div>
       <div className="space-y-1">
-        <h1 className="text-2xl font-semibold">Set up your account</h1>
+        <h1 className="bg-gradient-to-r from-slate-900 via-indigo-800 to-teal-700 bg-clip-text text-center text-2xl font-extrabold text-transparent">Set up your account</h1>
         <p className="text-sm opacity-70">One more step before you add your first website.</p>
       </div>
 
@@ -124,7 +126,7 @@ export function OnboardingForm({ needsOrganization }: { needsOrganization: boole
       <button
         type="submit"
         disabled={submit.isPending || !ready}
-        className="w-full rounded-[10px] border border-cyan/40 bg-gradient-to-br from-cyan/20 to-cyan/10 px-4 py-2.5 font-semibold text-cyan shadow-[0_0_20px_rgba(0,240,255,0.15)] transition hover:bg-cyan/25 disabled:opacity-60"
+        className="w-full rounded-[10px] bg-gradient-to-b from-indigo-500 to-indigo-600 px-4 py-2.5 font-semibold text-white shadow-[0_6px_16px_-4px_rgba(79,70,229,0.55)] transition hover:-translate-y-0.5 disabled:opacity-60"
       >
         {submit.isPending ? "Saving..." : "Continue"}
       </button>

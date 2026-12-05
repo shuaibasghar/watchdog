@@ -9,6 +9,7 @@
 import { ApiError, apiFetch, apiStream } from "@/lib/api-client";
 import { RANGE_SETTINGS } from "@/lib/ranges";
 import { getSupabase } from "@/lib/supabase/client";
+import { roleOf } from "@/lib/agent-roles";
 import type {
   AiProviderId,
   AiSettings,
@@ -39,6 +40,10 @@ import type {
   SiteLibraries,
   LibraryProblem,
   TimelineEvent,
+  LiveActivity,
+  LiveEvent,
+  LiveEventState,
+  AgentRunRecord,
 } from "@/types/dashboard";
 import {
   mapAgentAnswer,
@@ -555,4 +560,118 @@ export async function getDeployProfile(siteId: string): Promise<DeployProfile | 
     }];
   });
   return { projects, runbooks, learnedAt: row.reported_at };
+}
+
+// ---- live activity: what the agent, its tools, the collector and the actions are doing right now
+
+const RUN_WORDS: Record<string, string> = {
+  answered: "Agent answered", unsure: "Agent is not sure", refused: "Agent declined", action_proposed: "Agent asked for your approval",
+  step_limit: "Agent reached its step limit", error: "Agent hit an error",
+};
+const COMMAND_STATE: Record<string, LiveEventState> = { pending: "waiting", approved: "waiting", running: "running", done: "done", failed: "failed", rejected: "failed", expired: "failed" };
+
+/** A query that may fail on its own (a table not migrated yet) without taking the whole panel down. */
+async function optional<T>(query: PromiseLike<{ data: unknown; error: { message: string } | null }>): Promise<T[]> {
+  try {
+    const answer = await query;
+    return answer.error ? [] : ((answer.data as T[] | null) ?? []);
+  } catch {
+    return [];
+  }
+}
+
+export async function getLiveActivity(): Promise<LiveActivity> {
+  const db = getSupabase();
+  type Run = { id: string; site_id: string; channel: string; input: string; status: string; outcome: string | null; started_at: string; finished_at: string | null };
+  type Step = { id: number; run_id: string; step_type: string; tool_name: string | null; result_summary: string | null; duration_ms: number | null; created_at: string };
+  type Probe = { id: string; site_id: string; probe: string; status: string; error: string | null; created_at: string; finished_at: string | null };
+  type Cmd = { id: string; site_id: string; action: string; target: string; status: string; error: string | null; requested_at: string; started_at: string | null; finished_at: string | null };
+  type Beat = { site_id: string; is_up: boolean | null; cpu_percent: number | null; ram_percent: number | null; response_time_ms: number | null; updated_at: string | null };
+
+  const [runs, steps, probes, cmds, beats, names] = await Promise.all([
+    optional<Run>(db.from("agent_runs").select("id,site_id,channel,input,status,outcome,started_at,finished_at").order("started_at", { ascending: false }).limit(10)),
+    optional<Step>(db.from("agent_steps").select("id,run_id,step_type,tool_name,result_summary,duration_ms,created_at").eq("step_type", "tool").order("created_at", { ascending: false }).limit(40)),
+    optional<Probe>(db.from("live_reads").select("id,site_id,probe,status,error,created_at,finished_at").order("created_at", { ascending: false }).limit(12)),
+    optional<Cmd>(db.from("commands").select("id,site_id,action,target,status,error,requested_at,started_at,finished_at").order("requested_at", { ascending: false }).limit(8)),
+    optional<Beat>(db.from("site_status").select(STATUS_COLUMNS)),
+    siteNames(),
+  ]);
+  const site = (id: string) => names.get(id) ?? null;
+  const runSite = new Map(runs.map((r) => [r.id, r.site_id]));
+  const ms = (from: string, to: string | null) => (to ? Math.max(0, Date.parse(to) - Date.parse(from)) : null);
+
+  const events: LiveEvent[] = [
+    ...runs.map((r): LiveEvent => ({
+      id: `run-${r.id}`, at: r.finished_at ?? r.started_at, kind: "agent", runId: r.id,
+      state: r.status === "running" ? "running" : r.status === "failed" ? "failed" : "done",
+      title: r.status === "running" ? "Agent is investigating" : RUN_WORDS[r.outcome ?? ""] ?? "Agent finished",
+      detail: `${r.channel === "whatsapp" ? "WhatsApp" : r.channel === "incident" ? "Incident" : "Chat"}: ${r.input.slice(0, 120)}`,
+      site: site(r.site_id), durationMs: ms(r.started_at, r.finished_at),
+    })),
+    ...steps.map((s): LiveEvent => ({
+      id: `step-${s.id}`, at: s.created_at, kind: "tool", runId: s.run_id, state: "done",
+      title: s.tool_name ?? "tool", detail: s.result_summary ?? "", site: site(runSite.get(s.run_id) ?? ""), durationMs: s.duration_ms,
+    })),
+    ...probes.map((p): LiveEvent => ({
+      id: `probe-${p.id}`, at: p.finished_at ?? p.created_at, kind: "probe",
+      state: p.status === "done" ? "done" : p.status === "failed" || p.status === "expired" ? "failed" : p.status === "running" ? "running" : "waiting",
+      title: p.probe, detail: p.error ?? (p.status === "done" ? "answered" : p.status === "pending" ? "waiting for the collector" : p.status), site: site(p.site_id),
+      durationMs: ms(p.created_at, p.finished_at),
+    })),
+    ...cmds.map((c): LiveEvent => ({
+      id: `cmd-${c.id}`, at: c.finished_at ?? c.started_at ?? c.requested_at, kind: "command", state: COMMAND_STATE[c.status] ?? "waiting",
+      title: c.action.replace(/_/g, " ") + (c.action === "run_command" || c.action === "write_file" ? "" : ` ${c.target}`),
+      detail: c.error ?? (c.status === "pending" ? "waiting for your approval" : c.status), site: site(c.site_id),
+    })),
+  ].sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+
+  return {
+    events,
+    beats: beats.map((b) => ({ siteId: b.site_id, site: site(b.site_id) ?? "site", at: b.updated_at, cpu: b.cpu_percent, ram: b.ram_percent, responseMs: b.response_time_ms, up: b.is_up })),
+  };
+}
+
+// ---- the record of every message: agent runs and their steps
+
+type RunRow = {
+  id: string; site_id: string; channel: string; input: string; reply?: string | null; status: string; outcome: string | null; error: string | null;
+  prompt_tokens: number | null; completion_tokens: number | null; cost_usd: number | string | null; started_at: string; finished_at: string | null;
+};
+type StepRow = { run_id: string; step_index: number; step_type: string; tool_name: string | null; tool_args: unknown; result_summary: string | null; duration_ms: number | null; created_at: string };
+
+function mapRun(row: RunRow, names: Map<string, string>, steps: StepRow[]): AgentRunRecord {
+  return {
+    id: row.id, site: names.get(row.site_id) ?? null,
+    channel: row.channel === "whatsapp" || row.channel === "incident" ? row.channel : "web",
+    input: row.input, reply: row.reply ?? null,
+    status: row.status === "running" ? "running" : row.status === "failed" ? "failed" : "completed",
+    outcome: row.outcome, error: row.error,
+    promptTokens: row.prompt_tokens ?? 0, completionTokens: row.completion_tokens ?? 0, costUsd: Number(row.cost_usd ?? 0) || 0,
+    startedAt: row.started_at, finishedAt: row.finished_at,
+    steps: steps
+      .filter((s) => s.run_id === row.id)
+      .sort((a, b) => a.step_index - b.step_index)
+      .map((s) => {
+        const role = roleOf(s.step_type);
+        return {
+          index: s.step_index, type: s.step_type, agent: role.agent, by: role.by, tool: s.tool_name,
+          args: s.tool_args && typeof s.tool_args === "object" && !Array.isArray(s.tool_args) ? (s.tool_args as Record<string, unknown>) : null,
+          summary: s.result_summary ?? "", durationMs: s.duration_ms, at: s.created_at,
+        };
+      }),
+  };
+}
+
+const RUN_COLUMNS = "id,site_id,channel,input,reply,status,outcome,error,prompt_tokens,completion_tokens,cost_usd,started_at,finished_at";
+const STEP_COLUMNS = "run_id,step_index,step_type,tool_name,tool_args,result_summary,duration_ms,created_at";
+
+/** The latest messages and what the agent did for each (newest first), with all their steps. */
+export async function listAgentRuns(limit = 40): Promise<AgentRunRecord[]> {
+  const db = getSupabase();
+  const [runsAnswer, names] = await Promise.all([db.from("agent_runs").select(RUN_COLUMNS).order("started_at", { ascending: false }).limit(limit), siteNames()]);
+  const runs = rows<RunRow>(runsAnswer as Answer<RunRow[]>);
+  if (runs.length === 0) return [];
+  const stepsAnswer = await db.from("agent_steps").select(STEP_COLUMNS).in("run_id", runs.map((r) => r.id)).order("step_index").limit(2000);
+  const steps = rows<StepRow>(stepsAnswer as Answer<StepRow[]>);
+  return runs.map((r) => mapRun(r, names, steps));
 }

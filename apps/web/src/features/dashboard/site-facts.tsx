@@ -67,7 +67,7 @@ export function IncidentCallout({ site, now }: { site: Site; now: number }) {
   return (
     <div
       className={`relative z-10 mt-4 rounded-xl border p-3 text-[13px] leading-snug ${
-        incident.severity === "critical" ? "border-neon-red/30 bg-neon-red/10 text-rose-300" : "border-neon-amber/25 bg-neon-amber/10 text-amber-200"
+        incident.severity === "critical" ? "border-neon-red/30 bg-neon-red/10 text-neon-red" : "border-neon-amber/25 bg-neon-amber/10 text-neon-amber"
       }`}
     >
       <p className="flex flex-wrap items-center gap-2 font-medium">

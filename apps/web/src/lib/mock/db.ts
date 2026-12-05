@@ -33,8 +33,14 @@ import type {
   DeployProfile,
   SiteLibraries,
   TimelineEvent,
+  CollectorBeat,
+  LiveActivity,
+  LiveEvent,
+  AgentRunRecord,
+  AgentRunStep,
 } from "@/types/dashboard";
 import { ALLOWED_ACTIONS } from "../allowed-actions";
+import { roleOf } from "../agent-roles";
 import { buildMetrics, type MetricProfile } from "./seed";
 
 const MINUTE = 60_000;
@@ -1094,4 +1100,119 @@ export async function getDeployProfile(siteId: string): Promise<DeployProfile | 
     ],
     learnedAt: iso(Date.now() - 2 * HOUR),
   };
+}
+
+// ---- live activity (demo): a story that moves on its own, so the Live Ops panel shows work in progress
+
+const DEMO_TOOLS = ["get_status", "docker_containers", "docker_logs", "get_metrics", "read_code", "http_check", "get_error_logs"];
+const DEMO_PROBES = ["docker_stats", "system_info", "docker_logs", "listening_ports", "disk_usage"];
+
+export async function getLiveActivity(): Promise<LiveActivity> {
+  await sleep(120);
+  const now = Date.now();
+  const tick = Math.floor(now / 4000); // the story moves on every 4 seconds
+  const sites = db().sites.filter((s) => s.ownership === "active");
+  const siteName = (i: number) => sites[i % Math.max(1, sites.length)]?.name ?? "Acme Shop";
+  const events: LiveEvent[] = [];
+
+  // The agent answers a question: its tool steps appear one after the other, then it is done.
+  const phase = tick % 8;
+  const runId = `run-${Math.floor(tick / 8)}`;
+  events.push({
+    id: runId, at: iso(now - phase * 4000), kind: "agent", state: phase < 6 ? "running" : "done", runId,
+    title: phase < 6 ? "Agent is investigating" : "Agent answered", detail: "why is the shop slow?", site: siteName(0), durationMs: phase < 6 ? null : 21_400,
+  });
+  for (let step = 0; step < Math.min(phase, 5); step++) {
+    events.push({
+      id: `${runId}-s${step}`, at: iso(now - (phase - step) * 4000 + 1500), kind: "tool", state: step === phase - 1 && phase < 6 ? "running" : "done", runId,
+      title: DEMO_TOOLS[step], detail: ["site is up, 2 open incidents", "9 containers, 1 restarting", "42 lines, 3 errors", "CPU 71% avg, rising", "src/api/orders.ts line 88"][step],
+      site: siteName(0), durationMs: 300 + step * 420,
+    });
+  }
+
+  // The collector answers live reads.
+  for (let i = 0; i < 3; i++) {
+    const state = (tick + i) % 3 === 0 ? "running" : (tick + i) % 7 === 0 ? "failed" : "done";
+    events.push({
+      id: `probe-${tick - i}`, at: iso(now - i * 9000 - 2000), kind: "probe", state,
+      title: DEMO_PROBES[(tick + i) % DEMO_PROBES.length], detail: state === "failed" ? "the collector did not answer in time" : state === "running" ? "asking the server" : "answered",
+      site: siteName(i),
+    });
+  }
+
+  // An approved action runs, then finishes.
+  events.push({
+    id: `cmd-${Math.floor(tick / 5)}`, at: iso(now - (tick % 5) * 4000), kind: "command", state: tick % 5 < 3 ? "running" : "done",
+    title: "Restart the container acme-worker", detail: tick % 5 < 3 ? "running on the server" : "running again after 6 s, the site answers", site: siteName(0),
+  });
+
+  for (const site of sites) {
+    events.push({ id: `beat-${site.id}-${tick}`, at: iso(now - (tick % 3) * 1000), kind: "collector", state: "done", title: "Collector reported", detail: "metrics, services and logs", site: site.name });
+  }
+
+  const beats: CollectorBeat[] = sites.map((s, i) => ({
+    siteId: s.id, site: s.name, at: iso(now - ((tick + i) % 4) * 7000),
+    cpu: Math.round(30 + 25 * Math.abs(Math.sin(tick / 3 + i))), ram: Math.round(50 + 15 * Math.abs(Math.cos(tick / 4 + i))),
+    responseMs: Math.round(140 + 90 * Math.abs(Math.sin(tick / 2 + i))), up: s.status !== "down",
+  }));
+  events.sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+  return { events, beats };
+}
+
+// ---- agent runs (demo): a few finished ones, and one that is working right now
+
+function demoStep(index: number, type: string, at: number, summary: string, tool: string | null = null, args: Record<string, unknown> | null = null, durationMs = 400): AgentRunStep {
+  const role = roleOf(type);
+  return { index, type, agent: role.agent, by: role.by, tool, args, summary, durationMs, at: iso(at) };
+}
+
+export async function listAgentRuns(): Promise<AgentRunRecord[]> {
+  await sleep(150);
+  const now = Date.now();
+  const phase = Math.floor(now / 4000) % 8; // the live run moves on every 4 seconds, like getLiveActivity
+  const started = now - phase * 4000;
+  const liveSteps: AgentRunStep[] = [
+    demoStep(1, "intent", started + 900, "diagnose: asks why the shop is slow", null, null, 820),
+    demoStep(2, "tool", started + 4000, "site is up, reply 1.8 s, 2 open incidents", "get_status", {}, 310),
+    demoStep(3, "tool", started + 8000, "9 containers, acme-worker restarting", "docker_containers", { all: true }, 640),
+    demoStep(4, "tool", started + 12000, "42 lines, 3 TimeoutError in orders", "docker_logs", { name: "acme-api", errors_only: true, minutes: 30 }, 980),
+    demoStep(5, "tool", started + 16000, "src/api/orders.ts line 88: a query without an index", "read_code", { action: "read", path: "src/api/orders.ts", start: 70 }, 1200),
+    demoStep(6, "rank", started + 20000, "slow_database 0.82, runaway_process 0.21", null, null, 2100),
+    demoStep(7, "gate", started + 21000, "answered: high confidence, evidence E3 and E4", null, null, 2),
+    demoStep(8, "reply", started + 24000, "The shop is slow because the orders query waits on the database...", null, null, 3100),
+  ];
+  const live: AgentRunRecord = {
+    id: `run-live-${Math.floor(now / 32000)}`, site: "Acme Shop", channel: "whatsapp", input: "shop itni slow kyun hai?",
+    reply: phase >= 7 ? "Maine logs aur code check kiye: orders ka query database par ruk raha hai (src/api/orders.ts line 88) [E3, E4]. Index lagane se ye theek ho sakta hai." : null,
+    status: phase >= 7 ? "completed" : "running", outcome: phase >= 7 ? "answered" : null, error: null,
+    promptTokens: 1800 + phase * 2100, completionTokens: 120 + phase * 90, costUsd: 0.0009 * (phase + 1),
+    startedAt: iso(started), finishedAt: phase >= 7 ? iso(started + 25000) : null,
+    steps: liveSteps.slice(0, Math.max(1, phase + 1)),
+  };
+  const done = (id: string, minutesAgo: number, channel: AgentRunRecord["channel"], input: string, reply: string, outcome: string, steps: AgentRunStep[]): AgentRunRecord => ({
+    id, site: "Acme Shop", channel, input, reply, status: "completed", outcome, error: null, promptTokens: 9400, completionTokens: 610, costUsd: 0.0041,
+    startedAt: iso(now - minutesAgo * MINUTE), finishedAt: iso(now - minutesAgo * MINUTE + 14000), steps,
+  });
+  const t = (m: number, s: number) => now - m * MINUTE + s * 1000;
+  return [
+    live,
+    done("run-d1", 6, "web", "restart the worker container", "I asked for your approval: restart acme-worker. Should I run it?", "action_proposed", [
+      demoStep(1, "intent", t(6, 1), "action: restart_container acme-worker", null, null, 700),
+      demoStep(2, "tool", t(6, 2), "acme-worker is restarting, 4 restarts so far", "get_container_status", {}, 120),
+      demoStep(3, "policy", t(6, 3), "allowed: asked the owner to approve restart_container on acme-worker", null, null, 15),
+      demoStep(4, "reply", t(6, 6), "I asked for your approval: restart acme-worker...", null, null, 2400),
+    ]),
+    done("run-d2", 22, "whatsapp", "nginx reload kro", "Request 3fa9c1 bheji hai: `systemctl reload nginx`. Approve karein to chalegi.", "answered", [
+      demoStep(1, "intent", t(22, 1), "action: not a named action, the agent prepares it", null, null, 640),
+      demoStep(2, "tool", t(22, 3), "nginx -t: syntax is ok", "webserver_config", { server: "nginx" }, 900),
+      demoStep(3, "tool", t(22, 5), "asked the owner to approve request 3fa9c1", "request_command", { command: "systemctl reload nginx", reason: "the owner asked" }, 60),
+      demoStep(4, "critic", t(22, 7), "ok: the draft matches the facts", null, null, 1100),
+      demoStep(5, "reply", t(22, 9), "Request 3fa9c1 bheji hai...", null, null, 1900),
+    ]),
+    done("run-d3", 75, "web", "how is my site?", "Acme Shop is up: CPU 34%, memory 58%, reply 210 ms [E1].", "answered", [
+      demoStep(1, "intent", t(75, 1), "status: asks how the site is", null, null, 500),
+      demoStep(2, "tool", t(75, 2), "up, CPU 34%, RAM 58%, reply 210 ms", "get_status", {}, 140),
+      demoStep(3, "reply", t(75, 4), "Acme Shop is up...", null, null, 1500),
+    ]),
+  ];
 }

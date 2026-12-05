@@ -45,7 +45,7 @@ export function IncidentsList() {
             aria-pressed={filter === f.value}
             onClick={() => setFilter(f.value)}
             className={`rounded-md px-3 py-1 text-xs font-medium ${
-              filter === f.value ? "bg-cyan/15 text-cyan shadow-[inset_0_0_0_1px_rgba(0,240,255,0.35)]" : "text-dim hover:bg-cyan/5"
+              filter === f.value ? "bg-cyan/15 text-cyan shadow-[inset_0_0_0_1px_rgba(79,70,229,0.35)]" : "text-dim hover:bg-cyan/5"
             }`}
           >
             {f.label}

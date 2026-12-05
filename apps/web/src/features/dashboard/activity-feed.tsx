@@ -14,7 +14,7 @@ function dotFor(event: string): string {
   const text = event.toLowerCase();
   if (/reject|fail|refus|error/.test(text)) return "bg-neon-red shadow-[0_0_8px_var(--red)]";
   if (/approved|verified|restarted|succeeded|done/.test(text)) return "bg-neon-green shadow-[0_0_8px_var(--green)]";
-  if (/attack|suspect|warn|slow|expir/.test(text)) return /expired/.test(text) ? "bg-slate-500" : "bg-neon-amber shadow-[0_0_8px_var(--amber)]";
+  if (/attack|suspect|warn|slow|expir/.test(text)) return /expired/.test(text) ? "bg-dim" : "bg-neon-amber shadow-[0_0_8px_var(--amber)]";
   return "bg-cyan shadow-[0_0_8px_var(--cyan)]";
 }
 
@@ -38,12 +38,12 @@ export function ActivityFeed() {
       {audit.isSuccess && audit.data.length > 0 && (
         <ul>
           {audit.data.slice(0, ITEMS_SHOWN).map((entry) => (
-            <li key={entry.id} className="flex gap-3.5 border-b border-white/5 py-3 last:border-b-0">
+            <li key={entry.id} className="flex gap-3.5 border-b border-edge py-3 last:border-b-0">
               <span aria-hidden className={`mt-1.5 size-2 shrink-0 rounded-full ${dotFor(entry.event)}`} />
               <div>
                 <p className="text-[13.5px] font-medium">{entry.event}</p>
                 <p className="text-[12.5px] leading-snug text-dim">{entry.detail}</p>
-                <p className="mt-0.5 text-[11px] text-slate-500">
+                <p className="mt-0.5 text-[11px] text-dim">
                   {entry.actor} · {shortAgo(entry.at, now)}
                 </p>
               </div>

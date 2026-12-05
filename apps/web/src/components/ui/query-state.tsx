@@ -30,7 +30,7 @@ export function LoadError({ message, onRetry }: { message?: string; onRetry?: ()
         <button
           type="button"
           onClick={onRetry}
-          className="rounded-lg border border-edge px-3 py-1.5 text-sm text-dim transition hover:border-cyan/40 hover:text-foreground"
+          className="rounded-xl border border-edge bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 shadow-sm transition hover:-translate-y-0.5 hover:border-indigo-300 hover:text-indigo-700"
         >
           Try again
         </button>
@@ -40,5 +40,12 @@ export function LoadError({ message, onRetry }: { message?: string; onRetry?: ()
 }
 
 export function Empty({ children }: { children: React.ReactNode }) {
-  return <p className="rounded-2xl border border-dashed border-foreground/25 p-8 text-center text-sm opacity-70">{children}</p>;
+  return (
+    <div className="rise flex flex-col items-center gap-3 rounded-3xl border-2 border-dashed border-indigo-200 bg-white/60 p-8 text-center">
+      <span className="float-a">
+        <WatchDogLoader size={56} calm />
+      </span>
+      <p className="max-w-md text-sm text-slate-600">{children}</p>
+    </div>
+  );
 }

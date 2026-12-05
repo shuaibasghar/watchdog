@@ -1,3 +1,5 @@
+import { WatchDogLoader } from "@/components/ui/loader";
+
 /** The small line icons of the side menu. Decoration only: the words next to them carry the meaning. */
 const PATHS: Record<string, React.ReactNode> = {
   sites: (
@@ -30,6 +32,19 @@ const PATHS: Record<string, React.ReactNode> = {
     </>
   ),
   whatsapp: <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" />,
+  runs: (
+    <>
+      <circle cx="5" cy="6" r="2" />
+      <circle cx="5" cy="18" r="2" />
+      <circle cx="19" cy="12" r="2" />
+      <path d="M7 6h4a4 4 0 0 1 4 4v0M7 18h4a4 4 0 0 0 4-4v0M15 12h2" />
+    </>
+  ),
+  live: (
+    <>
+      <path d="M22 12h-4l-3 9L9 3l-3 9H2" />
+    </>
+  ),
   settings: (
     <>
       <circle cx="12" cy="12" r="3" />
@@ -42,19 +57,13 @@ export type NavIconName = keyof typeof PATHS;
 
 export function NavIcon({ name }: { name: NavIconName }) {
   return (
-    <svg aria-hidden viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="size-[18px] shrink-0 opacity-85">
+    <svg aria-hidden viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="size-[18px] shrink-0">
       {PATHS[name]}
     </svg>
   );
 }
 
-/** The logo: a shield on a cyan to magenta square. */
-export function LogoMark() {
-  return (
-    <span aria-hidden className="grid size-7 place-items-center rounded-lg bg-gradient-to-br from-cyan to-magenta shadow-[0_0_20px_rgba(0,240,255,0.4)]">
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#05070b" strokeWidth="2.5">
-        <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
-      </svg>
-    </span>
-  );
+/** The logo: the same little watchdog as the loader, calmer (the ring turns slowly, the ears wag now and then). */
+export function LogoMark({ size = 40 }: { size?: number }) {
+  return <WatchDogLoader size={size} calm />;
 }

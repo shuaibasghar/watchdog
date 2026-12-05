@@ -20,7 +20,7 @@ import {
 } from "./hooks";
 
 const inputClass =
-  "w-full rounded-lg border border-foreground/25 bg-transparent px-3 py-2 text-sm outline-none focus:border-foreground";
+  "w-full rounded-lg border border-slate-400 bg-white shadow-sm transition px-3 py-2 text-sm outline-none focus:border-indigo-500 focus:ring-4 focus:ring-indigo-100";
 
 /** Change a WhatsApp number in place: one field, Save and Cancel. Used for your own number and for the people you added. */
 export function ChangeNumber({ personId, current, label = "Change number", onDone }: { personId: string; current: string; label?: string; onDone?: () => void }) {
@@ -72,7 +72,7 @@ export function ChangeNumber({ personId, current, label = "Change number", onDon
         inputMode="tel"
         autoFocus
         required
-        className="w-44 rounded-lg border border-foreground/25 bg-transparent px-2 py-1 text-sm outline-none focus:border-foreground"
+        className="w-44 rounded-lg border border-slate-400 bg-white shadow-sm transition px-2 py-1 text-sm outline-none focus:border-indigo-500 focus:ring-4 focus:ring-indigo-100"
       />
       <button type="submit" disabled={update.isPending} className={buttonClass}>
         {update.isPending ? "Saving..." : "Save"}
@@ -323,7 +323,7 @@ function AlertForm({ initial }: { initial: AlertSettings }) {
             disabled={!draft.quietHours.enabled}
             value={draft.quietHours.from}
             onChange={(e) => setDraft({ ...draft, quietHours: { ...draft.quietHours, from: e.target.value } })}
-            className="rounded-lg border border-foreground/25 bg-transparent px-2 py-1 disabled:opacity-50"
+            className="rounded-lg border border-slate-400 bg-white shadow-sm transition px-2 py-1 disabled:opacity-50"
           />
           <label htmlFor="quiet-to">to</label>
           <input
@@ -332,7 +332,7 @@ function AlertForm({ initial }: { initial: AlertSettings }) {
             disabled={!draft.quietHours.enabled}
             value={draft.quietHours.to}
             onChange={(e) => setDraft({ ...draft, quietHours: { ...draft.quietHours, to: e.target.value } })}
-            className="rounded-lg border border-foreground/25 bg-transparent px-2 py-1 disabled:opacity-50"
+            className="rounded-lg border border-slate-400 bg-white shadow-sm transition px-2 py-1 disabled:opacity-50"
           />
         </div>
         <p className="text-xs opacity-60">A site that goes down is still reported during quiet hours. Only warnings wait.</p>

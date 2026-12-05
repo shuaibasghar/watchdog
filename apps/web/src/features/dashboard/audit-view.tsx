@@ -50,7 +50,7 @@ export function AuditView() {
               aria-pressed={filter === f.value}
               onClick={() => setFilter(f.value)}
               className={`rounded-md px-3 py-1 text-xs font-medium ${
-                filter === f.value ? "bg-cyan/15 text-cyan shadow-[inset_0_0_0_1px_rgba(0,240,255,0.35)]" : "text-dim hover:bg-cyan/5"
+                filter === f.value ? "bg-cyan/15 text-cyan shadow-[inset_0_0_0_1px_rgba(79,70,229,0.35)]" : "text-dim hover:bg-cyan/5"
               }`}
             >
               {f.label}
@@ -66,7 +66,7 @@ export function AuditView() {
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           placeholder="Search the log..."
-          className="min-w-0 flex-1 rounded-lg border border-foreground/25 bg-transparent px-3 py-1.5 text-sm outline-none focus:border-foreground sm:max-w-xs"
+          className="min-w-0 flex-1 rounded-lg border border-slate-400 bg-white shadow-sm transition px-3 py-1.5 text-sm outline-none focus:border-indigo-500 focus:ring-4 focus:ring-indigo-100 sm:max-w-xs"
         />
       </div>
 

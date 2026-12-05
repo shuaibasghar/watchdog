@@ -4,6 +4,8 @@ import { useQueryClient } from "@tanstack/react-query";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { buttonClass } from "@/components/ui/card";
+import { BouncingDots, WatchDogLoader } from "@/components/ui/loader";
+import { StateIcon } from "./live-ops";
 import { useToast } from "@/components/ui/toast";
 import { Badge } from "@/components/ui/status-badge";
 import type { AgentOutcome, PendingRequest, TraceStep } from "@/types/dashboard";
@@ -153,21 +155,22 @@ export function ChatWidget() {
   }
 
   return (
-    <div className="fixed bottom-4 left-4 z-40 flex flex-col items-start gap-3">
+    <div className="fixed right-4 bottom-4 z-40 flex flex-col items-end gap-3 xl:right-[364px]">
       <section
         id="chat-panel"
         aria-label="Chat"
         hidden={!open}
-        className="panel flex h-[min(34rem,calc(100vh-6rem))] w-[calc(100vw-2rem)] max-w-sm flex-col bg-[rgba(8,13,22,0.96)] shadow-2xl"
+        className="panel pop-in flex h-[min(36rem,calc(100vh-6rem))] w-[calc(100vw-2rem)] max-w-sm flex-col overflow-hidden rounded-3xl bg-white shadow-2xl"
       >
-        <header className="flex items-center justify-between border-b border-foreground/15 px-4 py-3">
-          <div>
+        <header className="flex items-center justify-between gap-3 bg-gradient-to-r from-indigo-600 to-teal-600 px-4 py-3 text-white">
+          <WatchDogLoader size={38} calm />
+          <div className="min-w-0 flex-1">
             <h2 className="text-sm font-semibold">Ask WatchDog</h2>
-            <p className="text-xs opacity-60">
-              {siteName ? `About ${siteName}. ` : ""}It can read your sites. It cannot change anything.
+            <p className="text-xs text-indigo-100">
+              {siteName ? `About ${siteName}. ` : ""}It reads your servers, and asks you before it changes anything.
             </p>
           </div>
-          <button type="button" onClick={() => setOpen(false)} aria-label="Close chat" className="rounded p-1 text-lg leading-none opacity-70 hover:opacity-100">
+          <button type="button" onClick={() => setOpen(false)} aria-label="Close chat" className="rounded-lg p-1 text-lg leading-none text-white/80 hover:bg-white/15 hover:text-white">
             &times;
           </button>
         </header>
@@ -183,7 +186,7 @@ export function ChatWidget() {
                     key={s}
                     type="button"
                     onClick={() => send(s)}
-                    className="rounded-full border border-foreground/25 px-3 py-1 text-xs hover:bg-foreground/10"
+                    className="rounded-full border border-indigo-200 bg-indigo-50 px-3 py-1 text-xs font-medium text-indigo-700 transition hover:-translate-y-0.5 hover:bg-indigo-100"
                   >
                     {s}
                   </button>
@@ -194,11 +197,11 @@ export function ChatWidget() {
 
           {messages.map((m) =>
             m.role === "user" ? (
-              <div key={m.id} className="ml-auto w-fit max-w-[85%] rounded-2xl border border-cyan/30 bg-cyan/15 px-4 py-2 text-sm text-foreground">
+              <div key={m.id} className="pop-in ml-auto w-fit max-w-[85%] rounded-2xl rounded-br-md bg-gradient-to-br from-indigo-600 to-indigo-500 px-4 py-2 text-sm text-white shadow-[0_8px_18px_-8px_rgba(79,70,229,0.7)]">
                 {m.text}
               </div>
             ) : (
-              <div key={m.id} className="max-w-[92%] rounded-2xl border border-foreground/20 px-4 py-2 text-sm">
+              <div key={m.id} className="rise max-w-[92%] rounded-2xl rounded-bl-md border border-edge bg-slate-50 px-4 py-2 text-sm">
                 <p className="whitespace-pre-line">{m.text}</p>
                 {m.requests && m.requests.length > 0 && (
                   <div className="mt-2 space-y-2">
@@ -238,24 +241,36 @@ export function ChatWidget() {
           )}
 
           {ask.isPending && (
-            <div className="text-sm opacity-70" role="status">
-              <p>Looking into it...</p>
+            <div className="rise rounded-2xl rounded-bl-md border border-indigo-200 bg-indigo-50/60 p-3 text-sm" role="status">
+              <div className="flex items-center gap-2.5">
+                <WatchDogLoader size={34} />
+                <p className="font-semibold text-indigo-800">
+                  {liveSteps.length ? "Working on it" : "Thinking"}
+                  <BouncingDots />
+                </p>
+              </div>
+              <div className="mt-2 h-1 overflow-hidden rounded-full bg-indigo-100">
+                <div className="indeterminate h-full w-2/5 rounded-full bg-gradient-to-r from-indigo-500 to-teal-400" />
+              </div>
               {liveSteps.length > 0 && (
-                <ul className="mt-1 space-y-0.5 text-xs">
-                  {liveSteps.map((step) => (
-                    <li key={step.id}>
-                      <span aria-hidden>&#10003; </span>
-                      {step.title}
+                <ol className="mt-2.5 space-y-1.5 border-l-2 border-indigo-200 pl-3 text-xs">
+                  {liveSteps.map((step, i) => (
+                    <li key={step.id} className="slide-in flex items-start gap-2">
+                      <StateIcon state={i === liveSteps.length - 1 ? "running" : "done"} size={15} />
+                      <span className="min-w-0">
+                        <span className="font-semibold">{step.title}</span>
+                        {step.detail && <span className="block truncate text-dim">{step.detail}</span>}
+                      </span>
                     </li>
                   ))}
-                </ul>
+                </ol>
               )}
             </div>
           )}
           <div ref={bottom} />
         </div>
 
-        <form onSubmit={onSubmit} className="flex gap-2 border-t border-foreground/15 p-3">
+        <form onSubmit={onSubmit} className="flex gap-2 border-t border-edge bg-white p-3">
           <label htmlFor="question" className="sr-only">
             Your question
           </label>
@@ -266,7 +281,7 @@ export function ChatWidget() {
             maxLength={MAX_QUESTION_LENGTH}
             placeholder="Ask, or type status, pending, approve CODE..."
             autoComplete="off"
-            className="min-w-0 flex-1 rounded-lg border border-foreground/25 bg-transparent px-3 py-2 text-sm outline-none focus:border-foreground"
+            className="min-w-0 flex-1 rounded-xl border border-edge bg-slate-50 px-3 py-2 text-sm outline-none transition focus:border-indigo-400 focus:bg-white focus:ring-4 focus:ring-indigo-100"
           />
           <button type="submit" disabled={ask.isPending || !text.trim()} className={buttonClass}>
             Send
@@ -279,11 +294,12 @@ export function ChatWidget() {
         aria-expanded={open}
         aria-controls="chat-panel"
         onClick={() => setOpen((value) => !value)}
-        className="rounded-full border border-cyan/40 bg-gradient-to-br from-cyan/25 to-cyan/10 px-5 py-3 text-sm font-semibold text-cyan shadow-[0_0_28px_rgba(0,240,255,0.3)] backdrop-blur transition hover:bg-cyan/25"
+        className="group inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-indigo-600 to-teal-600 py-1.5 pr-5 pl-1.5 text-sm font-bold text-white shadow-[0_14px_30px_-10px_rgba(79,70,229,0.8)] transition duration-300 hover:-translate-y-1 hover:shadow-[0_20px_36px_-10px_rgba(79,70,229,0.85)]"
       >
+        <span className="rounded-full bg-white p-0.5 transition-transform duration-500 group-hover:rotate-12"><WatchDogLoader size={34} calm /></span>
         {open ? "Close chat" : "Ask WatchDog"}
         {!open && pending > 0 && (
-          <span className="ml-2 rounded-full bg-red-600 px-1.5 text-xs font-medium text-white" aria-label={`${pending} waiting for you`}>
+          <span className="pop-in rounded-full bg-pink-500 px-1.5 text-xs font-bold text-white" aria-label={`${pending} waiting for you`}>
             {pending}
           </span>
         )}

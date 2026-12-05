@@ -1,5 +1,6 @@
 "use client";
 
+import { WatchDogLoader } from "@/components/ui/loader";
 import { useMutation } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -37,9 +38,10 @@ export function LoginForm() {
   if (loading || session) return null;
 
   return (
-    <form onSubmit={onSubmit} className="w-full max-w-sm space-y-5 rounded-2xl border border-foreground/15 p-8">
+    <form onSubmit={onSubmit} className="panel rise w-full max-w-sm space-y-5 rounded-3xl p-8">
+      <div className="flex justify-center"><WatchDogLoader size={72} calm /></div>
       <div className="space-y-1">
-        <h1 className="text-2xl font-semibold">Log in to WatchDog</h1>
+        <h1 className="bg-gradient-to-r from-slate-900 via-indigo-800 to-teal-700 bg-clip-text text-center text-2xl font-extrabold text-transparent">Log in to WatchDog</h1>
         <p className="text-sm opacity-70">Use the email and password for your account.</p>
       </div>
 
@@ -54,7 +56,7 @@ export function LoginForm() {
           required
           value={email}
           onChange={(e) => setEmail(e.target.value)}
-          className="w-full rounded-lg border border-foreground/25 bg-transparent px-3 py-2 outline-none focus:border-foreground"
+          className="w-full rounded-lg border border-slate-400 bg-white shadow-sm transition px-3 py-2 outline-none focus:border-indigo-500 focus:ring-4 focus:ring-indigo-100"
         />
       </div>
 
@@ -69,7 +71,7 @@ export function LoginForm() {
           required
           value={password}
           onChange={(e) => setPassword(e.target.value)}
-          className="w-full rounded-lg border border-foreground/25 bg-transparent px-3 py-2 outline-none focus:border-foreground"
+          className="w-full rounded-lg border border-slate-400 bg-white shadow-sm transition px-3 py-2 outline-none focus:border-indigo-500 focus:ring-4 focus:ring-indigo-100"
         />
       </div>
 
@@ -83,7 +85,7 @@ export function LoginForm() {
       <button
         type="submit"
         disabled={login.isPending}
-        className="w-full rounded-[10px] border border-cyan/40 bg-gradient-to-br from-cyan/20 to-cyan/10 px-4 py-2.5 font-semibold text-cyan shadow-[0_0_20px_rgba(0,240,255,0.15)] transition hover:bg-cyan/25 disabled:opacity-60"
+        className="w-full rounded-[10px] bg-gradient-to-b from-indigo-500 to-indigo-600 px-4 py-2.5 font-semibold text-white shadow-[0_6px_16px_-4px_rgba(79,70,229,0.55)] transition hover:-translate-y-0.5 disabled:opacity-60"
       >
         {login.isPending ? "Logging in..." : "Log in"}
       </button>

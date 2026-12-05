@@ -1,29 +1,55 @@
 @import "tailwindcss";
 
-/* The `dark:` variants of every component are always on: this dashboard has one look, a dark cyber-ops one. */
+/* The `dark:` variants stay wired to a .dark class that is never set: the dashboard has one light, calm look. */
 @custom-variant dark (&:where(.dark, .dark *));
 
+/*
+ * Colours, chosen with HCI rules in mind (WCAG 2.1 AA):
+ * - text on the light background: slate 900 (about 17:1) and the muted text slate 600 (about 6:1), both above 4.5:1;
+ * - ONE accent for what you can act on (indigo 600, 6.3:1 on white), a second (teal) only for data;
+ * - status colours that pass 4.5:1 as text (red 600, amber 700, emerald 700) and are never alone: every status also has a word or an icon.
+ * The token names (cyan, magenta, neon-*) are kept so every screen picks the new colours up without being rewritten.
+ */
 :root {
-  color-scheme: dark;
-  --background: #05070b;
-  --foreground: #e8f0ff;
-  --card: rgba(12, 18, 28, 0.72);
-  --edge: rgba(0, 240, 255, 0.12);
-  --cyan: #00f0ff;
-  --magenta: #ff2d95;
-  --amber: #ffb020;
-  --red: #ff3b5c;
-  --green: #00ff9d;
-  --dim: #8b9bb4;
+  color-scheme: light;
+  --background: #f3f5fb;
+  --foreground: #0f172a;
+  --card: rgba(255, 255, 255, 0.82);
+  --card-solid: #ffffff;
+  --edge: rgba(15, 23, 42, 0.09);
+  --cyan: #4f46e5; /* primary: indigo 600 */
+  --primary-soft: #eef2ff;
+  --magenta: #db2777; /* accent: pink 600 */
+  --teal: #0d9488; /* data */
+  --amber: #b45309;
+  --red: #dc2626;
+  --green: #047857;
+  --dim: #526077;
+
+  /* Chart series: told apart by hue AND by lightness, so they still read for colour blind people. */
+  --chart-1: #4f46e5;
+  --chart-2: #0d9488;
+  --chart-3: #d97706;
+  --chart-4: #db2777;
+  --chart-5: #7c3aed;
+  --chart-grid: rgba(15, 23, 42, 0.07);
+
+  /* Depth: three layers of shadow make a surface float above the page. */
+  --shadow-1: 0 1px 2px rgba(15, 23, 42, 0.05), 0 2px 6px rgba(15, 23, 42, 0.04);
+  --shadow-2: 0 1px 2px rgba(15, 23, 42, 0.05), 0 8px 24px -6px rgba(15, 23, 42, 0.1), 0 24px 48px -24px rgba(79, 70, 229, 0.18);
+  --shadow-3: 0 2px 4px rgba(15, 23, 42, 0.06), 0 18px 40px -10px rgba(15, 23, 42, 0.16), 0 40px 80px -30px rgba(79, 70, 229, 0.3);
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
+  --color-card-solid: var(--card-solid);
   --color-edge: var(--edge);
   --color-cyan: var(--cyan);
+  --color-primary-soft: var(--primary-soft);
   --color-magenta: var(--magenta);
+  --color-teal: var(--teal);
   --color-neon-amber: var(--amber);
   --color-neon-red: var(--red);
   --color-neon-green: var(--green);
@@ -35,67 +61,153 @@
 body {
   background-color: var(--background);
   background-image:
-    radial-gradient(ellipse at 20% 20%, rgba(0, 240, 255, 0.06) 0%, transparent 50%),
-    radial-gradient(ellipse at 80% 60%, rgba(255, 45, 149, 0.05) 0%, transparent 45%),
-    linear-gradient(180deg, #05070b 0%, #0a1018 100%);
+    radial-gradient(1200px 600px at 0% 0%, rgba(99, 102, 241, 0.1), transparent 60%),
+    radial-gradient(900px 500px at 100% 20%, rgba(13, 148, 136, 0.08), transparent 60%),
+    radial-gradient(800px 600px at 50% 110%, rgba(219, 39, 119, 0.06), transparent 60%);
   background-attachment: fixed;
   color: var(--foreground);
   font-family: var(--font-sans);
   overflow-x: hidden;
 }
 
-/* A faint grid under everything. */
+/* A faint dotted grid, like graph paper, under everything. */
 body::before {
   content: "";
   position: fixed;
   inset: 0;
-  background-image:
-    linear-gradient(rgba(0, 240, 255, 0.03) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(0, 240, 255, 0.03) 1px, transparent 1px);
-  background-size: 48px 48px;
+  background-image: radial-gradient(rgba(15, 23, 42, 0.07) 1px, transparent 1px);
+  background-size: 26px 26px;
+  mask-image: linear-gradient(180deg, black, transparent 85%);
   pointer-events: none;
   z-index: 0;
 }
 
 ::selection {
-  background: rgba(0, 240, 255, 0.3);
+  background: rgba(79, 70, 229, 0.18);
 }
 
-/* A glass panel: every card, chart and list sits on one. A thin light runs along its top edge. */
+/* Keyboard users always see where they are (HCI: visible focus). */
+:focus-visible {
+  outline: 2.5px solid var(--cyan);
+  outline-offset: 2px;
+  border-radius: 8px;
+}
+
+/* ---- surfaces ---------------------------------------------------------------------------------------------------- */
+
+/* A frosted card that floats: a white glass top, three soft shadows and a light rim. */
 .panel {
   position: relative;
-  background: var(--card);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.95), rgba(255, 255, 255, 0.8));
   border: 1px solid var(--edge);
-  border-radius: 18px;
-  backdrop-filter: blur(14px);
+  border-radius: 20px;
+  box-shadow: var(--shadow-2), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  backdrop-filter: blur(16px) saturate(1.4);
+  transition: box-shadow 0.35s ease, transform 0.35s cubic-bezier(0.2, 0.8, 0.2, 1), border-color 0.35s ease;
 }
 
+/* A thin coloured light along the top edge. */
 .panel::before {
   content: "";
   position: absolute;
-  top: 0;
-  left: 12px;
-  right: 12px;
-  height: 1px;
-  background: linear-gradient(90deg, transparent, rgba(0, 240, 255, 0.4), transparent);
+  top: -1px;
+  left: 18px;
+  right: 18px;
+  height: 2px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, transparent, rgba(79, 70, 229, 0.45), rgba(13, 148, 136, 0.45), transparent);
+  opacity: 0.55;
   pointer-events: none;
 }
 
-/* Something that needs attention glows slowly. */
+/* Lifts towards you on hover. */
+.lift:hover {
+  transform: translateY(-4px);
+  box-shadow: var(--shadow-3), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  border-color: rgba(79, 70, 229, 0.25);
+}
+
+/* 3D tilt: the Tilt component writes --rx and --ry from the pointer. */
+.tilt {
+  transform: perspective(900px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)) translateZ(0);
+  transform-style: preserve-3d;
+  will-change: transform;
+}
+.tilt .pop {
+  transform: translateZ(28px);
+}
+.tilt::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: radial-gradient(400px circle at var(--mx, 50%) var(--my, 0%), rgba(255, 255, 255, 0.55), transparent 45%);
+  opacity: var(--shine, 0);
+  transition: opacity 0.3s ease;
+  pointer-events: none;
+}
+
+/* Something that needs attention breathes slowly with a red halo. */
 @keyframes critical-glow {
   0%,
   100% {
-    box-shadow: 0 0 0 0 rgba(255, 59, 92, 0);
-    border-color: rgba(255, 59, 92, 0.25);
+    box-shadow: var(--shadow-2), 0 0 0 0 rgba(220, 38, 38, 0);
+    border-color: rgba(220, 38, 38, 0.25);
   }
   50% {
-    box-shadow: 0 0 30px rgba(255, 59, 92, 0.25);
-    border-color: rgba(255, 59, 92, 0.5);
+    box-shadow: var(--shadow-2), 0 0 0 6px rgba(220, 38, 38, 0.1);
+    border-color: rgba(220, 38, 38, 0.5);
   }
 }
-
 .glow-critical {
   animation: critical-glow 2.6s ease-in-out infinite;
+}
+
+/* ---- motion ------------------------------------------------------------------------------------------------------ */
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.rise {
+  animation: rise 0.6s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+@keyframes pop-in {
+  0% {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+  70% {
+    transform: scale(1.06);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+.pop-in {
+  animation: pop-in 0.45s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+@keyframes slide-in {
+  from {
+    opacity: 0;
+    transform: translateX(16px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.slide-in {
+  animation: slide-in 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 
 @keyframes pulse-dot {
@@ -105,45 +217,187 @@ body::before {
     transform: scale(1);
   }
   50% {
-    opacity: 0.5;
+    opacity: 0.55;
     transform: scale(0.85);
   }
 }
-
 .pulse-dot {
   animation: pulse-dot 1.6s ease-in-out infinite;
 }
 
-@keyframes drift {
+/* A ring that spreads out from a live dot. */
+@keyframes ping-ring {
   0% {
-    transform: translateY(100vh) translateX(0);
-    opacity: 0;
-  }
-  10% {
-    opacity: 0.5;
-  }
-  90% {
-    opacity: 0.3;
+    transform: scale(1);
+    opacity: 0.6;
   }
   100% {
-    transform: translateY(-20vh) translateX(40px);
+    transform: scale(2.6);
     opacity: 0;
   }
 }
-
-.particle {
-  position: fixed;
-  width: 3px;
-  height: 3px;
-  border-radius: 50%;
-  background: var(--cyan);
-  opacity: 0.4;
-  pointer-events: none;
-  animation: drift 12s linear infinite;
-  z-index: 0;
+.ping-ring {
+  animation: ping-ring 1.6s cubic-bezier(0, 0, 0.2, 1) infinite;
 }
 
-/* The loader (components/ui/loader.tsx): a ring that goes round, ears that wag, eyes that blink, a tongue that bobs. */
+/* A moving sheen for work in progress. */
+@keyframes shimmer {
+  from {
+    background-position: -200% 0;
+  }
+  to {
+    background-position: 200% 0;
+  }
+}
+.shimmer {
+  background-image: linear-gradient(90deg, transparent 0%, rgba(79, 70, 229, 0.12) 50%, transparent 100%);
+  background-size: 200% 100%;
+  animation: shimmer 1.6s linear infinite;
+}
+
+/* A progress bar that never ends, for jobs with no percentage. */
+@keyframes indeterminate {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(250%);
+  }
+}
+.indeterminate {
+  animation: indeterminate 1.3s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+/* A check mark and a cross that draw themselves. */
+@keyframes draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+.draw {
+  stroke-dasharray: 30;
+  stroke-dashoffset: 30;
+  animation: draw 0.6s 0.1s ease-out forwards;
+}
+
+@keyframes shake {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  25% {
+    transform: translateX(-3px);
+  }
+  75% {
+    transform: translateX(3px);
+  }
+}
+.shake {
+  animation: shake 0.4s ease-in-out 2;
+}
+
+/* The radar sweep of a collector at work. */
+@keyframes sweep {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.sweep {
+  transform-origin: 50% 50%;
+  transform-box: fill-box;
+  animation: sweep 2.4s linear infinite;
+}
+.spin-slow {
+  animation: sweep 14s linear infinite;
+}
+.spin {
+  animation: sweep 1s linear infinite;
+}
+
+/* Dots that circle an agent while it thinks. */
+@keyframes orbit {
+  from {
+    transform: rotate(0deg) translateX(13px) rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg) translateX(13px) rotate(-360deg);
+  }
+}
+.orbit {
+  animation: orbit 1.8s linear infinite;
+}
+
+/* The heartbeat line of a collector that reports. */
+@keyframes ekg {
+  from {
+    stroke-dashoffset: 120;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+.ekg {
+  stroke-dasharray: 60 60;
+  animation: ekg 1.8s linear infinite;
+}
+
+/* Floating 3D shapes in the background. */
+@keyframes float-a {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+  50% {
+    transform: translate3d(18px, -26px, 0) rotate(12deg);
+  }
+}
+@keyframes float-b {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+  50% {
+    transform: translate3d(-22px, 20px, 0) rotate(-16deg);
+  }
+}
+@keyframes blob {
+  0%,
+  100% {
+    border-radius: 42% 58% 63% 37% / 41% 44% 56% 59%;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    border-radius: 58% 42% 37% 63% / 56% 59% 41% 44%;
+    transform: translate3d(30px, -20px, 0) scale(1.08);
+  }
+}
+.float-a {
+  animation: float-a 14s ease-in-out infinite;
+}
+.float-b {
+  animation: float-b 17s ease-in-out infinite;
+}
+.blob {
+  animation: blob 22s ease-in-out infinite;
+  filter: blur(40px);
+}
+
+/* A number that just changed flashes softly. */
+@keyframes flash {
+  from {
+    background-color: rgba(79, 70, 229, 0.16);
+  }
+  to {
+    background-color: transparent;
+  }
+}
+.flash {
+  animation: flash 1.2s ease-out;
+  border-radius: 6px;
+}
+
+/* ---- the loader and logo (components/ui/loader.tsx) ---------------------------------------------------------------- */
+
 .wd-ring {
   transform-origin: 40px 40px;
   animation: wd-spin 1.4s linear infinite;
@@ -170,6 +424,14 @@ body::before {
 }
 .wd-dot {
   animation: wd-bounce 0.9s ease-in-out infinite;
+}
+/* As a logo it is calmer: the ring turns slowly and the ears wag now and then. */
+.wd-calm .wd-ring {
+  animation-duration: 6s;
+}
+.wd-calm .wd-ear-left,
+.wd-calm .wd-ear-right {
+  animation-duration: 3.6s;
 }
 @keyframes wd-spin {
   to {
@@ -225,25 +487,21 @@ body::before {
   }
 }
 
-/* People who ask their system for less motion get none of it. */
+/* People who ask their system for less motion get none of it (HCI: user control). */
 @media (prefers-reduced-motion: reduce) {
-  .glow-critical,
-  .pulse-dot,
-  .particle,
-  .wd-ring,
-  .wd-ear,
-  .wd-eyes,
-  .wd-tongue,
-  .wd-dot {
-    animation: none;
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
   }
-  .particle {
-    display: none;
+  .tilt {
+    transform: none !important;
   }
 }
 
-/* The dark scroll bars of a control room. */
 * {
   scrollbar-width: thin;
-  scrollbar-color: rgba(0, 240, 255, 0.25) transparent;
+  scrollbar-color: rgba(79, 70, 229, 0.25) transparent;
 }

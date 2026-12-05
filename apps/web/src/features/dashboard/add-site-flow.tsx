@@ -22,7 +22,7 @@ const PROXIES: { value: Proxy; label: string }[] = [
 ];
 
 const inputClass =
-  "w-full rounded-lg border border-foreground/25 bg-transparent px-3 py-2 outline-none focus:border-foreground";
+  "w-full rounded-lg border border-slate-400 bg-white shadow-sm transition px-3 py-2 outline-none focus:border-indigo-500 focus:ring-4 focus:ring-indigo-100";
 
 /**
  * Add a website in three steps: enter the domain, publish a DNS TXT record to prove you own it,

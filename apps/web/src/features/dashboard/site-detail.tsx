@@ -181,7 +181,7 @@ function VerifiedSite({ site }: { site: SiteDetail }) {
               aria-pressed={range === r.value}
               onClick={() => setRange(r.value)}
               className={`rounded-md px-3 py-1 text-xs font-medium ${
-                range === r.value ? "bg-cyan/15 text-cyan shadow-[inset_0_0_0_1px_rgba(0,240,255,0.35)]" : "text-dim hover:bg-cyan/5"
+                range === r.value ? "bg-cyan/15 text-cyan shadow-[inset_0_0_0_1px_rgba(79,70,229,0.35)]" : "text-dim hover:bg-cyan/5"
               }`}
             >
               {r.label}

@@ -34,6 +34,10 @@ const keys = {
   profile: (id: string) => [...dash, "profile", id] as const,
 };
 
+/** The Live Ops feed: asked again every 2.5 seconds while the page is open (and at once when an agent step arrives, see LiveOps). */
+export const useLiveActivity = () =>
+  useQuery({ queryKey: [...dash, "live"], queryFn: backend.getLiveActivity, refetchInterval: 2500, placeholderData: keepPreviousData });
+
 export const useSites = () =>
   useQuery({ queryKey: keys.sites, queryFn: backend.listSites, refetchInterval: LIVE_REFRESH_MS });
 
@@ -240,3 +244,7 @@ export function useUpdatePerson() {
     onSettled: refresh,
   });
 }
+
+/** Every message and what the agent did for it: asked again every 3 seconds, so a run that is working shows each step as it comes. */
+export const useAgentRuns = () =>
+  useQuery({ queryKey: [...dash, "runs"], queryFn: () => backend.listAgentRuns(), refetchInterval: 3000, placeholderData: keepPreviousData });
