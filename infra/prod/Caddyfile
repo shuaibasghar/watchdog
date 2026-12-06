@@ -16,6 +16,16 @@
 		}
 	}
 
+	# Supabase (login, data, Realtime) through our own domain. Some networks block *.supabase.co, and the dashboard then
+	# cannot log in or load anything. With NEXT_PUBLIC_SUPABASE_URL=https://DOMAIN/sb the browser only talks to this
+	# server, which can reach Supabase. Websockets (Realtime) pass through as well.
+	handle_path /sb/* {
+		reverse_proxy https://{$SUPABASE_HOST} {
+			header_up Host {upstream_hostport}
+			flush_interval -1
+		}
+	}
+
 	handle {
 		reverse_proxy web:3000
 	}

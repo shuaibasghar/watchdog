@@ -42,6 +42,8 @@ services:
         condition: service_started
     environment:
       DOMAIN: ${DOMAIN}
+      # The Supabase host behind https://DOMAIN/sb (see the Caddyfile). Not a secret: it is in the dashboard's code anyway.
+      SUPABASE_HOST: ${SUPABASE_HOST:-qxkvqedxasooagckcgpn.supabase.co}
     ports:
       - "80:80"
       - "443:443"
