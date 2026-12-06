@@ -231,7 +231,7 @@ function MessageItem({ run, now, active, onPick }: { run: AgentRunRecord; now: n
 
 function Section({ n, icon: Icon, title, note, children, right }: { n: number; icon: LucideIcon; title: string; note?: string; children: React.ReactNode; right?: React.ReactNode }) {
   return (
-    <section className="panel rise rounded-3xl p-4 sm:p-5" aria-labelledby={`sec-${n}`}>
+    <section className="panel card3d rise rounded-3xl p-4 sm:p-5" aria-labelledby={`sec-${n}`}>
       <header className="mb-4 flex flex-wrap items-center gap-3">
         <span className="block3d grid size-10 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-indigo-500 to-teal-500 text-white" style={{ "--side": "#312e81" } as React.CSSProperties}>
           <Icon aria-hidden className="size-5" />

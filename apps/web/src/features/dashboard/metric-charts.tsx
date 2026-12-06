@@ -77,7 +77,7 @@ export function MetricCharts({
   return (
     <div className="grid gap-4 lg:grid-cols-2">
       {CHARTS.filter((chart) => hasData(chart, points)).map((chart) => (
-        <section key={chart.title} className="panel p-5">
+        <section key={chart.title} className="panel card3d p-5">
           <h3 className="mb-2 text-[13px] font-semibold text-dim">{chart.title}</h3>
           <div className="h-52">
             <ResponsiveContainer width="100%" height="100%">

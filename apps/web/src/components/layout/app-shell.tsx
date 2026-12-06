@@ -15,15 +15,18 @@ import { LiveOps, LiveTicker } from "@/features/dashboard/live-ops";
 import { useRealtimeSync } from "@/features/dashboard/use-realtime-sync";
 import { useOnboarding } from "@/features/onboarding/use-onboarding";
 
-const NAV: { href: string; label: string; icon: NavIconName }[] = [
-  { href: "/", label: "Sites", icon: "sites" },
-  { href: "/incidents", label: "Incidents", icon: "incidents" },
-  { href: "/approvals", label: "Approvals", icon: "approvals" },
-  { href: "/runs", label: "Agent runs", icon: "runs" },
-  { href: "/usage", label: "AI usage", icon: "usage" },
-  { href: "/audit", label: "Audit log", icon: "audit" },
-  { href: "/whatsapp", label: "WhatsApp", icon: "whatsapp" },
-  { href: "/settings", label: "Settings", icon: "settings" },
+/** Each page has its own tile colour (two gradient stops, the darker side, the glow), so it is found by colour AND by name. */
+type Tile = { t1: string; t2: string; ts: string; tg: string };
+const tile = (t1: string, t2: string, ts: string, tg: string): Tile => ({ t1, t2, ts, tg });
+const NAV: { href: string; label: string; icon: NavIconName; tile: Tile }[] = [
+  { href: "/", label: "Sites", icon: "sites", tile: tile("#818cf8", "#4f46e5", "#3730a3", "rgba(79,70,229,0.6)") },
+  { href: "/incidents", label: "Incidents", icon: "incidents", tile: tile("#fb923c", "#dc2626", "#991b1b", "rgba(220,38,38,0.55)") },
+  { href: "/approvals", label: "Approvals", icon: "approvals", tile: tile("#34d399", "#059669", "#065f46", "rgba(5,150,105,0.55)") },
+  { href: "/runs", label: "Agent runs", icon: "runs", tile: tile("#c084fc", "#7c3aed", "#5b21b6", "rgba(124,58,237,0.55)") },
+  { href: "/usage", label: "AI usage", icon: "usage", tile: tile("#fbbf24", "#d97706", "#92400e", "rgba(217,119,6,0.55)") },
+  { href: "/audit", label: "Audit log", icon: "audit", tile: tile("#7dd3fc", "#0284c7", "#075985", "rgba(2,132,199,0.55)") },
+  { href: "/whatsapp", label: "WhatsApp", icon: "whatsapp", tile: tile("#4ade80", "#16a34a", "#166534", "rgba(22,163,74,0.55)") },
+  { href: "/settings", label: "Settings", icon: "settings", tile: tile("#94a3b8", "#475569", "#1e293b", "rgba(71,85,105,0.55)") },
 ];
 
 function isActive(pathname: string, href: string): boolean {
@@ -185,18 +188,17 @@ function SideNav({ pathname, full = false }: { pathname: string; full?: boolean 
                     full ? "" : "md:max-lg:justify-center md:max-lg:px-0"
                   } ${
                     active
-                      ? "bg-gradient-to-r from-indigo-600 to-indigo-500 text-white shadow-[0_10px_22px_-10px_rgba(79,70,229,0.85)]"
-                      : "text-slate-700 hover:bg-indigo-50 hover:text-indigo-700"
+                      ? "bg-white text-indigo-800 shadow-[0_10px_22px_-12px_rgba(79,70,229,0.7)] ring-1 ring-indigo-200 before:absolute before:inset-y-2 before:-left-1 before:w-1.5 before:rounded-full before:bg-gradient-to-b before:from-indigo-500 before:to-teal-500"
+                      : "text-slate-700 hover:bg-white/80 hover:text-indigo-700"
                   }`}
                 >
                   <span
-                    className={`relative grid size-8 shrink-0 place-items-center rounded-lg transition ${
-                      active ? "bg-white/20" : "bg-white text-slate-600 shadow-sm ring-1 ring-slate-200 group-hover:text-indigo-600 group-hover:ring-indigo-200"
-                    }`}
+                    className={`tile3d grid size-9 shrink-0 place-items-center rounded-xl ${active ? "tile3d-on" : ""}`}
+                    style={{ "--t1": item.tile.t1, "--t2": item.tile.t2, "--ts": item.tile.ts, "--tg": item.tile.tg } as React.CSSProperties}
                   >
-                    <NavIcon name={item.icon} />
+                    <NavIcon name={item.icon} className="relative z-10 size-[18px]" />
                     {badge > 0 && (
-                      <span className={`absolute -top-1.5 -right-1.5 grid min-w-[18px] place-items-center rounded-full bg-pink-600 px-1 text-[11px] leading-[18px] font-bold text-white ring-2 ring-white ${full ? "hidden" : "lg:hidden"}`}>
+                      <span className={`absolute -top-1.5 -right-1.5 z-20 grid min-w-[18px] place-items-center rounded-full bg-pink-600 px-1 text-[11px] leading-[18px] font-bold text-white ring-2 ring-white ${full ? "hidden" : "lg:hidden"}`}>
                         {badge}
                       </span>
                     )}
@@ -204,7 +206,7 @@ function SideNav({ pathname, full = false }: { pathname: string; full?: boolean 
                   <span className={`min-w-0 flex-1 truncate ${label}`}>{item.label}</span>
                   {badge > 0 && (
                     <span
-                      className={`pop-in grid min-w-6 place-items-center rounded-full px-1.5 text-[11px] leading-5 font-bold ${active ? "bg-white text-indigo-700" : "bg-pink-600 text-white"} ${full ? "" : "md:max-lg:hidden"}`}
+                      className={`pop-in grid min-w-6 place-items-center rounded-full px-1.5 text-[11px] leading-5 font-bold bg-pink-600 text-white ${full ? "" : "md:max-lg:hidden"}`}
                       aria-label={`${badge} waiting`}
                     >
                       {badge}

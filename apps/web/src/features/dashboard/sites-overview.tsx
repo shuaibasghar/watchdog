@@ -105,7 +105,7 @@ function Hero({ list, ready, needsAttention, action }: { list: Site[]; ready: bo
   const dot = (s: Site) => ({ up: "#10b981", degraded: "#f59e0b", down: "#ef4444" } as Record<string, string>)[s.status] ?? "#94a3b8";
 
   return (
-    <section className="panel rise relative mb-6 overflow-hidden rounded-3xl p-5 sm:p-6 lg:px-8 lg:py-7">
+    <section className="panel card3d rise relative mb-6 overflow-hidden rounded-3xl p-5 sm:p-6 lg:px-8 lg:py-7">
       <div aria-hidden className="absolute inset-0 bg-gradient-to-br from-indigo-50 via-white to-teal-50" />
       <div aria-hidden className="blob absolute -right-10 -bottom-24 size-72 bg-indigo-200/50" />
       <div className="relative grid items-center gap-4 md:grid-cols-[minmax(0,1fr)_auto]">

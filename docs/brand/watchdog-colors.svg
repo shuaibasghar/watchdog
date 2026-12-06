@@ -1,0 +1,92 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="2400" height="1500" viewBox="0 0 800 500">
+  <title>WatchDog colour palette</title>
+  <rect width="800" height="500" fill="#f3f5fb"/>
+  <text x="40" y="52" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="26" font-weight="800" fill="#0f172a">WatchDog colour palette</text>
+  <text x="40" y="76" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="12" fill="#526077">Light, calm, WCAG 2.1 AA: one action colour (indigo), one data colour (teal), status colours that always come with a word or an icon.</text>
+
+  <g font-family="Inter, 'Segoe UI', Arial, sans-serif">
+    <!-- Row 1: brand -->
+    <g transform="translate(40 100)">
+      <rect width="170" height="110" rx="14" fill="#4f46e5"/>
+      <text x="14" y="30" font-size="15" font-weight="800" fill="#ffffff">Indigo (primary)</text>
+      <text x="14" y="76" font-size="11" fill="#ffffff">#4F46E5 · RGB 79 70 229</text>
+      <text x="14" y="94" font-size="11" fill="#ffffff">CMYK 66 69 0 10</text>
+    </g>
+    <g transform="translate(225 100)">
+      <rect width="170" height="110" rx="14" fill="#0d9488"/>
+      <text x="14" y="30" font-size="15" font-weight="800" fill="#ffffff">Teal (data)</text>
+      <text x="14" y="76" font-size="11" fill="#ffffff">#0D9488 · RGB 13 148 136</text>
+      <text x="14" y="94" font-size="11" fill="#ffffff">CMYK 91 0 8 42</text>
+    </g>
+    <g transform="translate(410 100)">
+      <rect width="170" height="110" rx="14" fill="#3730a3"/>
+      <text x="14" y="30" font-size="15" font-weight="800" fill="#ffffff">Deep indigo</text>
+      <text x="14" y="76" font-size="11" fill="#ffffff">#3730A3 · RGB 55 48 163</text>
+      <text x="14" y="94" font-size="11" fill="#ffffff">CMYK 66 71 0 36</text>
+    </g>
+    <g transform="translate(595 100)">
+      <rect width="170" height="110" rx="14" fill="#db2777"/>
+      <text x="14" y="30" font-size="15" font-weight="800" fill="#ffffff">Pink (accent)</text>
+      <text x="14" y="76" font-size="11" fill="#ffffff">#DB2777 · RGB 219 39 119</text>
+      <text x="14" y="94" font-size="11" fill="#ffffff">CMYK 0 82 46 14</text>
+    </g>
+
+    <!-- Row 2: text and surfaces -->
+    <g transform="translate(40 225)">
+      <rect width="170" height="110" rx="14" fill="#0f172a"/>
+      <text x="14" y="30" font-size="15" font-weight="800" fill="#ffffff">Ink (text)</text>
+      <text x="14" y="76" font-size="11" fill="#ffffff">#0F172A · RGB 15 23 42</text>
+      <text x="14" y="94" font-size="11" fill="#ffffff">CMYK 64 45 0 84</text>
+    </g>
+    <g transform="translate(225 225)">
+      <rect width="170" height="110" rx="14" fill="#526077"/>
+      <text x="14" y="30" font-size="15" font-weight="800" fill="#ffffff">Slate (muted text)</text>
+      <text x="14" y="76" font-size="11" fill="#ffffff">#526077 · RGB 82 96 119</text>
+      <text x="14" y="94" font-size="11" fill="#ffffff">CMYK 31 19 0 53</text>
+    </g>
+    <g transform="translate(410 225)">
+      <rect width="170" height="110" rx="14" fill="#f3f5fb" stroke="#cbd5e1"/>
+      <text x="14" y="30" font-size="15" font-weight="800" fill="#0f172a">Mist (background)</text>
+      <text x="14" y="76" font-size="11" fill="#0f172a">#F3F5FB · RGB 243 245 251</text>
+      <text x="14" y="94" font-size="11" fill="#0f172a">CMYK 3 2 0 2</text>
+    </g>
+    <g transform="translate(595 225)">
+      <rect width="170" height="110" rx="14" fill="#e0e7ff"/>
+      <text x="14" y="30" font-size="15" font-weight="800" fill="#3730a3">Lavender (soft)</text>
+      <text x="14" y="76" font-size="11" fill="#3730a3">#E0E7FF · RGB 224 231 255</text>
+      <text x="14" y="94" font-size="11" fill="#3730a3">CMYK 12 9 0 0</text>
+    </g>
+
+    <!-- Row 3: status -->
+    <g transform="translate(40 350)">
+      <rect width="170" height="80" rx="14" fill="#047857"/>
+      <text x="14" y="30" font-size="15" font-weight="800" fill="#ffffff">✓ Up / done</text>
+      <text x="14" y="58" font-size="11" fill="#ffffff">#047857 · CMYK 97 0 28 53</text>
+    </g>
+    <g transform="translate(225 350)">
+      <rect width="170" height="80" rx="14" fill="#b45309"/>
+      <text x="14" y="30" font-size="15" font-weight="800" fill="#ffffff">! Slow / waiting</text>
+      <text x="14" y="58" font-size="11" fill="#ffffff">#B45309 · CMYK 0 54 95 29</text>
+    </g>
+    <g transform="translate(410 350)">
+      <rect width="170" height="80" rx="14" fill="#dc2626"/>
+      <text x="14" y="30" font-size="15" font-weight="800" fill="#ffffff">✕ Down / failed</text>
+      <text x="14" y="58" font-size="11" fill="#ffffff">#DC2626 · CMYK 0 83 83 14</text>
+    </g>
+    <g transform="translate(595 350)">
+      <rect width="170" height="80" rx="14" fill="#7c3aed"/>
+      <text x="14" y="30" font-size="15" font-weight="800" fill="#ffffff">AI model steps</text>
+      <text x="14" y="58" font-size="11" fill="#ffffff">#7C3AED · CMYK 48 76 0 7</text>
+    </g>
+
+    <!-- The signature gradient -->
+    <defs>
+      <linearGradient id="sig" x1="0" y1="0" x2="1" y2="0">
+        <stop offset="0" stop-color="#4f46e5"/>
+        <stop offset="1" stop-color="#0d9488"/>
+      </linearGradient>
+    </defs>
+    <rect x="40" y="445" width="725" height="36" rx="12" fill="url(#sig)"/>
+    <text x="56" y="468" font-size="13" font-weight="800" fill="#ffffff">Signature gradient: Indigo #4F46E5 → Teal #0D9488 (logo ring, headings, main buttons)</text>
+  </g>
+</svg>

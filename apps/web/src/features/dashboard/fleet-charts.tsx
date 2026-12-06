@@ -23,7 +23,7 @@ type ChartState = { loading: boolean; error: boolean; empty: boolean; onRetry: (
 /** A chart tile that shows its own loading, error and empty message instead of an empty box. */
 function ChartCard({ title, note, state, children }: { title: string; note?: string; state: ChartState; children: React.ReactNode }) {
   return (
-    <section className="panel p-5">
+    <section className="panel card3d p-5">
       <h3 className="text-base font-bold">{title}</h3>
       {note && <p className="mb-2 text-[13px] text-dim">{note}</p>}
       <div className="mt-2 h-56">

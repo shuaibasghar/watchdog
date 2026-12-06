@@ -1,10 +1,7 @@
 "use client";
 
-import { useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
-import { useEffect, useMemo } from "react";
-import { isLive } from "@/lib/data-source";
-import { getSupabase } from "@/lib/supabase/client";
+import { useMemo } from "react";
 import { useNow } from "@/lib/use-now";
 import type { CollectorBeat, LiveEvent, LiveEventState } from "@/types/dashboard";
 import { useLiveActivity } from "./hooks";
@@ -19,20 +16,6 @@ function ago(iso: string | null, now: number): string {
   if (s < 60) return `${s}s ago`;
   if (s < 3600) return `${Math.floor(s / 60)}m ago`;
   return `${Math.floor(s / 3600)}h ago`;
-}
-
-/** When an agent step is written, ask for the feed at once instead of waiting for the next poll. */
-function useInstantSteps() {
-  const client = useQueryClient();
-  useEffect(() => {
-    if (!isLive) return;
-    const supabase = getSupabase();
-    const channel = supabase
-      .channel("live-ops")
-      .on("postgres_changes", { event: "INSERT", schema: "public", table: "agent_steps" }, () => void client.invalidateQueries({ queryKey: ["dash", "live"] }))
-      .subscribe();
-    return () => void supabase.removeChannel(channel);
-  }, [client]);
 }
 
 // ---- small animated pieces
@@ -167,7 +150,6 @@ type Run = { run: LiveEvent; steps: LiveEvent[] };
  * and every collector's heartbeat. New items pop in, running ones spin or sweep, finished ones draw a check.
  */
 export function LiveOps({ compact = false }: { compact?: boolean }) {
-  useInstantSteps();
   const live = useLiveActivity();
   const now = useNow(1000);
   const events = useMemo(() => live.data?.events ?? [], [live.data]);

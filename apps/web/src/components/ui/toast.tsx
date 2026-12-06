@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { BellRing, Check, Info, X } from "lucide-react";
+import { WatchDogLoader } from "@/components/ui/loader";
 
 /**
  * The action spotlight: every action (something you did, or something WatchDog did on your server) is announced in a big box in the
@@ -29,6 +30,10 @@ export type Spot = {
   actions?: SpotAction[];
   /** Null: stays until closed. Default: success and info close after a few seconds, errors and attention never. */
   autoCloseMs?: number | null;
+  /** Something is still running: the dog works (its ring spins) and the box stays until the result replaces it. */
+  busy?: boolean;
+  /** The same thing seen again (an action's id): its box is updated in place, so "Running" turns into "Done" or "Failed". */
+  trackId?: string;
 };
 
 type SpotOptions = Partial<Omit<Spot, "tone" | "message">>;
@@ -58,9 +63,11 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const nextId = useRef(0);
 
   const show = useCallback((spot: Spot) => {
-    const id = nextId.current++;
     setQueue((current) => {
-      const next = [...current, { ...spot, id }];
+      // An update of a box that is shown or waiting: it changes in place (same id, so it is not drawn again from the start).
+      const same = spot.trackId ? current.findIndex((q) => q.trackId === spot.trackId) : -1;
+      if (same >= 0) return current.map((q, i) => (i === same ? { ...spot, id: q.id } : q));
+      const next = [...current, { ...spot, id: nextId.current++ }];
       // The one on screen stays; the oldest waiting ones are dropped first.
       return next.length > MAX_QUEUE ? [next[0], ...next.slice(next.length - MAX_QUEUE + 1)] : next;
     });
@@ -136,11 +143,14 @@ function Spotlight({ spot, position, total, onClose, onCloseAll }: { spot: Queue
   const titleId = useId();
   const textId = useId();
   const boxRef = useRef<HTMLElement>(null);
-  const autoClose = spot.autoCloseMs === undefined ? (spot.tone === "success" || spot.tone === "info" ? AUTO_CLOSE_MS : null) : spot.autoCloseMs;
+  const autoClose = spot.busy ? null : spot.autoCloseMs === undefined ? (spot.tone === "success" || spot.tone === "info" ? AUTO_CLOSE_MS : null) : spot.autoCloseMs;
   const [paused, setPaused] = useState(false);
 
-  // The countdown: a timer for the time that is left, stopped while paused.
+  // The countdown: a timer for the time that is left, stopped while paused. It starts again when the box changes in place.
   const left = useRef(autoClose ?? 0);
+  useEffect(() => {
+    left.current = autoClose ?? 0;
+  }, [autoClose, spot.tone, spot.title]);
   useEffect(() => {
     if (!autoClose || paused) return;
     const started = Date.now();
@@ -149,7 +159,7 @@ function Spotlight({ spot, position, total, onClose, onCloseAll }: { spot: Queue
       clearTimeout(timer);
       left.current = Math.max(0, left.current - (Date.now() - started));
     };
-  }, [autoClose, paused, onClose]);
+  }, [autoClose, paused, onClose, spot.tone, spot.title]);
 
   // Focus goes into the box and comes back to where it was; Escape closes; Tab stays inside.
   useEffect(() => {
@@ -211,17 +221,7 @@ function Spotlight({ spot, position, total, onClose, onCloseAll }: { spot: Queue
             <circle className="spot-drift [animation-delay:-3s]" cx="350" cy="120" r="70" fill="rgba(255,255,255,0.1)" />
             <path d="M0 120 Q100 90 200 120 T400 115 V160 H0Z" fill="rgba(255,255,255,0.14)" className="spot-wave" />
           </svg>
-          {spot.tone === "success" && <Confetti />}
-          <div className="absolute inset-x-0 bottom-0 grid translate-y-1/2 place-items-center">
-            <div className="relative grid size-[104px] place-items-center rounded-full bg-white shadow-[0_18px_40px_-12px_rgba(15,23,42,0.45)]">
-              {[0, 1, 2].map((i) => (
-                <span key={i} aria-hidden className={`spot-ripple absolute inset-0 rounded-full bg-gradient-to-br ${tone.medal}`} style={{ animationDelay: `${i * 0.6}s` }} />
-              ))}
-              <span className={`spot-medal relative grid size-[84px] place-items-center rounded-full bg-gradient-to-br text-white ${tone.medal} ${spot.tone === "error" ? "shake" : ""}`}>
-                <tone.Icon aria-hidden strokeWidth={3} className={`size-11 ${spot.tone === "attention" ? "bell-swing" : "spot-icon"}`} />
-              </span>
-            </div>
-          </div>
+          {spot.tone === "success" && <Confetti key={spot.title} />}
           <button
             type="button"
             onClick={onClose}
@@ -237,14 +237,41 @@ function Spotlight({ spot, position, total, onClose, onCloseAll }: { spot: Queue
           )}
         </div>
 
-        <div className="px-6 pt-16 pb-6 text-center sm:px-8">
-          <p className={`text-xs font-extrabold tracking-[0.18em] uppercase ${tone.text}`}>{tone.word}</p>
+        {/* The WatchDog itself, half over the band: it works while the action runs, then wears the result as a badge. */}
+        <div className="relative z-10 -mt-[62px] grid place-items-center">
+          <div className={`spot-medal relative grid size-[124px] place-items-center rounded-full bg-white shadow-[0_18px_40px_-12px_rgba(15,23,42,0.5)] ${spot.tone === "error" ? "shake" : ""}`}>
+            {[0, 1, 2].map((i) => (
+              <span key={i} aria-hidden className={`spot-ripple absolute inset-0 rounded-full bg-gradient-to-br ${spot.busy ? "from-indigo-500 to-sky-500" : tone.medal}`} style={{ animationDelay: `${i * 0.6}s` }} />
+            ))}
+            <span className="relative">
+              <WatchDogLoader size={112} calm={!spot.busy} className="drop-shadow-none" />
+            </span>
+            <span
+              key={`${spot.tone}-${spot.busy ? 1 : 0}`}
+              className={`pop-in absolute -right-1 -bottom-1 grid size-11 place-items-center rounded-full bg-gradient-to-br text-white shadow-lg ring-4 ring-white ${spot.busy ? "from-indigo-500 to-sky-500" : tone.medal}`}
+            >
+              {spot.busy ? (
+                <span className="spin size-5 rounded-full border-[3px] border-white/40 border-t-white" aria-hidden />
+              ) : (
+                <tone.Icon aria-hidden strokeWidth={3} className={`size-6 ${spot.tone === "attention" ? "bell-swing" : "spot-icon"}`} />
+              )}
+            </span>
+          </div>
+        </div>
+
+        <div className="px-6 pt-4 pb-6 text-center sm:px-8">
+          <p className={`text-xs font-extrabold tracking-[0.18em] uppercase ${spot.busy ? "text-indigo-700" : tone.text}`}>{spot.busy ? "Working" : tone.word}</p>
           <h2 id={titleId} className="mt-1.5 text-2xl font-extrabold tracking-tight text-slate-900 sm:text-[26px]">
             {spot.title}
           </h2>
           <p id={textId} className="mx-auto mt-2 max-w-[42ch] text-[15px] leading-relaxed text-slate-600">
             {spot.message}
           </p>
+          {spot.busy && (
+            <div className="mx-auto mt-4 h-2 max-w-xs overflow-hidden rounded-full bg-indigo-100" role="progressbar" aria-label="Working">
+              <div className="indeterminate h-full w-2/5 rounded-full bg-gradient-to-r from-indigo-500 to-sky-400" />
+            </div>
+          )}
           {spot.detail && (
             <pre className="mt-4 max-h-44 overflow-auto rounded-2xl bg-slate-950 p-4 text-left font-mono text-[12.5px] leading-relaxed whitespace-pre-wrap text-slate-100 shadow-inner">
               {spot.detail}

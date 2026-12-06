@@ -2,7 +2,7 @@ import { CircleArrowDown, CircleCheck, CircleHelp, Gauge, Siren, type LucideIcon
 import { CountUp, Tilt } from "@/components/ui/tilt";
 
 export function Card({ className = "", children }: { className?: string; children: React.ReactNode }) {
-  return <section className={`panel rise p-5 ${className}`}>{children}</section>;
+  return <section className={`panel card3d rise p-5 ${className}`}>{children}</section>;
 }
 
 /** The colour of a status tile. */

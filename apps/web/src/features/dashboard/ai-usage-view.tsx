@@ -88,7 +88,7 @@ export function AiUsageView() {
           ) : (
             <>
               <div className="mb-6 grid gap-4 xl:grid-cols-3">
-                <section className="panel rise min-w-0 p-5 xl:col-span-2">
+                <section className="panel card3d rise min-w-0 p-5 xl:col-span-2">
                   <h2 className="text-base font-bold">Tokens per day</h2>
                   <p className="text-[13px] text-dim">Input and output, stacked. Hover a bar for the numbers.</p>
                   <div className="mt-4 h-72">
@@ -106,7 +106,7 @@ export function AiUsageView() {
                   </div>
                 </section>
 
-                <section className="panel rise min-w-0 p-5">
+                <section className="panel card3d rise min-w-0 p-5">
                   <h2 className="text-base font-bold">By provider</h2>
                   <p className="text-[13px] text-dim">Share of all tokens.</p>
                   <div className="relative mx-auto mt-2 h-48 max-w-[240px]">
@@ -136,7 +136,7 @@ export function AiUsageView() {
               </div>
 
               <div className="grid gap-4 xl:grid-cols-3">
-                <section className="panel rise min-w-0 p-5 xl:col-span-2">
+                <section className="panel card3d rise min-w-0 p-5 xl:col-span-2">
                   <h2 className="text-base font-bold">By model</h2>
                   <div className="scroll-soft mt-3 overflow-x-auto">
                     <table className="w-full min-w-[560px] text-left text-sm">
@@ -183,7 +183,7 @@ export function AiUsageView() {
                   </p>
                 </section>
 
-                <section className="panel rise min-w-0 p-5">
+                <section className="panel card3d rise min-w-0 p-5">
                   <h2 className="text-base font-bold">By channel</h2>
                   <p className="text-[13px] text-dim">Where the questions came from.</p>
                   <ul className="mt-4 space-y-4">
@@ -241,7 +241,7 @@ function ShareRow({ group, total, colour }: { group: UsageGroup; total: number; 
 function CurrentModel({ current, loading }: { current: { provider: AiProviderId; model: string } | null; loading: boolean }) {
   const style = PROVIDER_STYLE[current?.provider ?? "unknown"];
   return (
-    <section className="panel rise relative mb-6 overflow-hidden p-5 sm:p-6">
+    <section className="panel card3d rise relative mb-6 overflow-hidden p-5 sm:p-6">
       <div aria-hidden className="absolute inset-0 bg-gradient-to-br from-indigo-50/80 via-white to-teal-50/80" />
       <div className="relative flex flex-wrap items-center gap-4">
         <span className={`relative grid size-14 shrink-0 place-items-center rounded-2xl bg-gradient-to-br text-white shadow-lg ${style.ring}`}>

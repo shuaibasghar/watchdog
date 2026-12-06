@@ -113,7 +113,7 @@ export function PendingCard({ command }: { command: Command }) {
     decide.mutate(
       { id: command.id, decision },
       {
-        onSuccess: () => toast.success(decision === "approve" ? "Approved. The action ran." : "Rejected. Nothing was run."),
+        onSuccess: () => toast.success(decision === "approve" ? "Approved. The collector runs it next, and a box here shows the result." : "Rejected. Nothing was run.", { title: decision === "approve" ? "Approved" : "Rejected" }),
         onError: (error) => {
           setConfirming(false);
           toast.error(error.message);

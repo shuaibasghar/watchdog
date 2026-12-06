@@ -27,7 +27,8 @@ export function useActionWatcher() {
       const was = before.get(command.id);
       if (was === command.status) continue;
       const spot = spotFor(command, was === undefined);
-      if (spot) toast.show(spot);
+      // The same action keeps one box: "Running" turns into "Action finished" or "Action failed" in place.
+      if (spot) toast.show({ ...spot, trackId: command.id });
     }
   }, [commands.data, toast]);
 }
@@ -53,9 +54,9 @@ function spotFor(command: Command, isNew: boolean): Spot | null {
       };
     case "approved":
       if (fromHere) return null;
-      return { tone: "info", title: "Approved", message: `${capital(what)} was approved${command.decidedVia === "whatsapp" ? " on WhatsApp" : ""}. It runs next.`, meta };
+      return { tone: "info", busy: true, title: "Approved", message: `${capital(what)} was approved${command.decidedVia === "whatsapp" ? " on WhatsApp" : ""}. Waiting for the collector to start it.`, meta, actions: [{ label: "Hide", primary: true }] };
     case "running":
-      return { tone: "info", title: "Running now", message: `The collector is running: ${what}.`, detail: command.detail ?? null, meta };
+      return { tone: "info", busy: true, title: "Running now", message: `The collector is running: ${what}. This box shows the result when it ends.`, detail: command.detail ?? null, meta, actions: [{ label: "Hide", primary: true }] };
     case "succeeded":
       return { tone: "success", title: "Action finished", message: `${capital(what)} worked.`, meta, actions: [log, { label: "Great", primary: true }] };
     case "failed":
