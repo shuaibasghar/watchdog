@@ -105,6 +105,10 @@ def test_the_cost_estimate_uses_the_price_table_and_is_zero_for_an_unknown_model
     assert estimate_cost_usd("gpt-4o-mini", Usage(1_000_000, 1_000_000)) == pytest.approx(0.75)
     assert estimate_cost_usd("gpt-4o-mini", Usage(0, 0)) == 0
     assert estimate_cost_usd("some-new-model", Usage(1000, 1000)) == 0
+    # Claude models are priced too (they were saved with cost 0 before).
+    assert estimate_cost_usd("claude-opus-5-5", Usage(1_000_000, 100_000)) == pytest.approx(6.0)
+    assert estimate_cost_usd("claude-haiku-5-5", Usage(1_000_000, 1_000_000)) == pytest.approx(0.60)
+    assert estimate_cost_usd("claude-sonnet-5-5", Usage(500_000, 50_000)) == pytest.approx(1.5)
 
 
 def test_usage_adds_up():

@@ -15,7 +15,35 @@ export function providerOf(provider: string | null | undefined, model: string | 
 
 export const PROVIDER_LABEL: Record<AiProviderId | "unknown", string> = { openai: "OpenAI", anthropic: "Claude (Anthropic)", unknown: "Not recorded" };
 
-export type UsageTotals = { runs: number; failed: number; promptTokens: number; completionTokens: number; tokens: number; costUsd: number };
+/**
+ * List prices in US dollars per million tokens (input, output). The same table is in apps/api/app/agent/llm.py (PRICE_PER_MILLION).
+ * The cost on the page is worked out from the tokens with this table, so runs saved before a model had a price are costed too.
+ * Claude Haiku 5.5 is this price for prompts up to 100K tokens (the agent's prompts are far smaller).
+ */
+export const MODEL_PRICES: Record<string, { input: number; output: number }> = {
+  "gpt-4o-mini": { input: 0.15, output: 0.6 },
+  "gpt-4o": { input: 2.5, output: 10 },
+  "gpt-4.1-nano": { input: 0.1, output: 0.4 },
+  "gpt-4.1-mini": { input: 0.4, output: 1.6 },
+  "gpt-4.1": { input: 2, output: 8 },
+  "claude-haiku-5-5": { input: 0.1, output: 0.5 },
+  "claude-sonnet-5-5": { input: 2, output: 10 },
+  "claude-opus-5-5": { input: 4, output: 20 },
+  "claude-fable-5-2": { input: 8, output: 40 },
+};
+
+/** The price of a model, or null when it is not in the table (then the cost the run saved is used, if any). */
+export function priceOf(model: string | null | undefined): { input: number; output: number } | null {
+  return (model && MODEL_PRICES[model]) || null;
+}
+
+export type UsageTotals = {
+  runs: number; failed: number; promptTokens: number; completionTokens: number; tokens: number;
+  /** Cost of the input tokens, of the output tokens, and both (plus saved costs of models without a price). */
+  inputCostUsd: number; outputCostUsd: number; costUsd: number;
+  /** Runs of a model with no price and no saved cost: their tokens are not in the cost. */
+  unpricedRuns: number;
+};
 export type UsageGroup = UsageTotals & { key: string; label: string };
 export type UsageDay = { day: string; label: string; promptTokens: number; completionTokens: number; runs: number; costUsd: number };
 export type UsageSummary = {
@@ -26,7 +54,18 @@ export type UsageSummary = {
   byDay: UsageDay[];
 };
 
-const empty = (): UsageTotals => ({ runs: 0, failed: 0, promptTokens: 0, completionTokens: 0, tokens: 0, costUsd: 0 });
+const empty = (): UsageTotals => ({ runs: 0, failed: 0, promptTokens: 0, completionTokens: 0, tokens: 0, inputCostUsd: 0, outputCostUsd: 0, costUsd: 0, unpricedRuns: 0 });
+
+/** The cost of one run: from the price table, else what the run saved (not split into input and output). */
+export function costOf(row: AiUsageRow): { input: number; output: number; total: number; priced: boolean } {
+  const price = priceOf(row.model);
+  if (price) {
+    const input = (row.promptTokens * price.input) / 1_000_000;
+    const output = (row.completionTokens * price.output) / 1_000_000;
+    return { input, output, total: input + output, priced: true };
+  }
+  return { input: 0, output: 0, total: row.costUsd, priced: row.costUsd > 0 };
+}
 
 function add(into: UsageTotals, row: AiUsageRow) {
   into.runs += 1;
@@ -34,7 +73,11 @@ function add(into: UsageTotals, row: AiUsageRow) {
   into.promptTokens += row.promptTokens;
   into.completionTokens += row.completionTokens;
   into.tokens += row.promptTokens + row.completionTokens;
-  into.costUsd += row.costUsd;
+  const cost = costOf(row);
+  into.inputCostUsd += cost.input;
+  into.outputCostUsd += cost.output;
+  into.costUsd += cost.total;
+  into.unpricedRuns += cost.priced || row.promptTokens + row.completionTokens === 0 ? 0 : 1;
 }
 
 const CHANNEL_LABEL: Record<AiUsageRow["channel"], string> = { web: "Dashboard chat", whatsapp: "WhatsApp", incident: "Incident diagnosis" };
@@ -83,7 +126,7 @@ export function summarizeUsage(rows: AiUsageRow[], days: number, now: number): U
       d.promptTokens += row.promptTokens;
       d.completionTokens += row.completionTokens;
       d.runs += 1;
-      d.costUsd += row.costUsd;
+      d.costUsd += costOf(row).total;
     }
   }
 

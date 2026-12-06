@@ -826,7 +826,28 @@ export function mapIncident(row: IncidentRow, siteName: string): Incident {
     summary: row.title,
     diagnosis: mapDiagnosis(row.diagnosis),
     steps,
+    ...adviceFor(row.type, row.evidence),
   };
+}
+
+/** What the owner can do about each kind of attack WatchDog saw. WatchDog only advises: it never blocks addresses or changes a firewall. */
+const ATTACK_ADVICE: Record<string, string> = {
+  sql_injection: "SQL injection: make sure every database query uses parameters (placeholders), never text glued into the SQL. Check the pages in the examples first.",
+  xss: "Cross-site scripting (XSS): escape what visitors type before showing it back (the search page in the examples), and add a Content-Security-Policy header.",
+  path_traversal: "Path traversal: never build a file path from what a visitor sends; serve files only from one folder and refuse \"..\" in names.",
+  command_injection: "Command injection: never pass what a visitor sends to a shell command; use a fixed list of allowed values.",
+  sensitive_file: "Secret files asked for (.env, .git, backups): check that they cannot be downloaded (nginx: deny access to dot files and backups).",
+  probe: "Pages that only attackers ask for: check that admin panels you do not use are not reachable.",
+  scanner: "A vulnerability scanner is testing the site: if it is not yours, rate-limit or block it at your firewall or CDN (Cloudflare), and fix what it finds.",
+  brute_force: "Password guessing: add a rate limit and a lockout after a few wrong passwords on the sign-in page, and turn on two-factor sign-in.",
+  failed_logins: "Many refused sign-ins: add a rate limit on the sign-in page and check that no account is being taken over.",
+};
+
+function adviceFor(type: string, evidence: unknown): { advice?: string[] } {
+  if (type !== "security_probe" || !isRecord(evidence)) return {};
+  const kinds = isRecord(evidence.kinds) ? Object.keys(evidence.kinds) : [];
+  const advice = kinds.map((k) => ATTACK_ADVICE[k]).filter((t): t is string => typeof t === "string");
+  return advice.length ? { advice } : {};
 }
 
 // ---- people

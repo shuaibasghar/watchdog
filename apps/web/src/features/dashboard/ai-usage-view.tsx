@@ -6,7 +6,7 @@ import { Bar, BarChart, CartesianGrid, Cell, Legend, Pie, PieChart, ResponsiveCo
 import { ArrowDownToLine, ArrowUpFromLine, Bot, Coins, Cpu, Layers, MessageCircle, MonitorSmartphone, Settings2, Siren, Sparkles } from "lucide-react";
 import { PageHeader, StatCard } from "@/components/ui/card";
 import { Empty, LoadError, Loading } from "@/components/ui/query-state";
-import { PROVIDER_LABEL, compactNumber, formatUsd, summarizeUsage, type UsageGroup } from "@/lib/ai-usage";
+import { PROVIDER_LABEL, compactNumber, formatUsd, priceOf, summarizeUsage, type UsageGroup, type UsageSummary, type UsageTotals } from "@/lib/ai-usage";
 import type { AiProviderId } from "@/types/dashboard";
 import { useAiUsage } from "./hooks";
 
@@ -78,7 +78,7 @@ export function AiUsageView() {
             <StatCard icon={Layers} label="Total tokens" value={compactNumber(t.tokens)} hint={`${full(t.tokens)} tokens`} />
             <StatCard icon={ArrowDownToLine} label="Input" value={compactNumber(t.promptTokens)} hint="sent to the model" />
             <StatCard icon={ArrowUpFromLine} label="Output" value={compactNumber(t.completionTokens)} hint="written by the model" />
-            <StatCard icon={Coins} label="Cost (est.)" value={priced ? formatUsd(t.costUsd) : "-"} hint={priced ? "from the price table" : "no price for these models"} />
+            <StatCard icon={Coins} label="Cost (est.)" value={priced ? formatUsd(t.costUsd) : "-"} hint={priced ? `in ${formatUsd(t.inputCostUsd)} + out ${formatUsd(t.outputCostUsd)}` : "no price for these models"} />
             <StatCard icon={Bot} label="Answers" value={full(t.runs)} hint={t.failed ? `${t.failed} failed` : "none failed"} />
             <StatCard icon={Cpu} label="Per answer" value={t.runs ? compactNumber(Math.round(t.tokens / t.runs)) : "-"} hint="tokens on average" />
           </div>
@@ -136,52 +136,7 @@ export function AiUsageView() {
               </div>
 
               <div className="grid gap-4 xl:grid-cols-3">
-                <section className="panel card3d rise min-w-0 p-5 xl:col-span-2">
-                  <h2 className="text-base font-bold">By model</h2>
-                  <div className="scroll-soft mt-3 overflow-x-auto">
-                    <table className="w-full min-w-[560px] text-left text-sm">
-                      <thead>
-                        <tr className="border-b border-edge text-xs tracking-wide text-slate-600 uppercase">
-                          <th className="py-2 pr-3 font-semibold">Model</th>
-                          <th className="py-2 pr-3 text-right font-semibold">Answers</th>
-                          <th className="py-2 pr-3 text-right font-semibold">Input</th>
-                          <th className="py-2 pr-3 text-right font-semibold">Output</th>
-                          <th className="py-2 pr-3 text-right font-semibold">Cost</th>
-                          <th className="w-32 py-2 font-semibold">Share</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {summary.byModel.map((m) => {
-                          const style = PROVIDER_STYLE[m.provider];
-                          const share = t.tokens ? (m.tokens / t.tokens) * 100 : 0;
-                          return (
-                            <tr key={m.key} className="border-b border-edge/60 last:border-0 hover:bg-indigo-50/40">
-                              <td className="py-3 pr-3">
-                                <p className="font-mono text-[13px] font-semibold">{m.label}</p>
-                                <span className={`mt-1 inline-block rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1 ${style.pill}`}>{PROVIDER_LABEL[m.provider]}</span>
-                              </td>
-                              <td className="py-3 pr-3 text-right tabular-nums">{full(m.runs)}</td>
-                              <td className="py-3 pr-3 text-right tabular-nums">{compactNumber(m.promptTokens)}</td>
-                              <td className="py-3 pr-3 text-right tabular-nums">{compactNumber(m.completionTokens)}</td>
-                              <td className="py-3 pr-3 text-right tabular-nums">{m.costUsd ? formatUsd(m.costUsd) : "-"}</td>
-                              <td className="py-3">
-                                <div className="flex items-center gap-2">
-                                  <div className="h-2 flex-1 overflow-hidden rounded-full bg-slate-100">
-                                    <div className="h-full rounded-full transition-[width] duration-700" style={{ width: `${share}%`, background: style.colour }} />
-                                  </div>
-                                  <span className="w-10 text-right text-xs tabular-nums">{share.toFixed(0)}%</span>
-                                </div>
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-                  <p className="mt-3 text-xs text-dim">
-                    The cost is an estimate from WatchDog&apos;s price table; a model without a price there shows &quot;-&quot;. Your provider&apos;s bill is the exact number.
-                  </p>
-                </section>
+                <CostTable summary={summary} />
 
                 <section className="panel card3d rise min-w-0 p-5">
                   <h2 className="text-base font-bold">By channel</h2>
@@ -217,6 +172,92 @@ export function AiUsageView() {
         </>
       )}
     </>
+  );
+}
+
+/**
+ * The cost, worked out from the tokens with each model's list price: one block per provider (OpenAI, Claude) with a row per model (its
+ * price per million tokens, the tokens in and out, what each cost and the total), the provider's subtotal under it, and the grand total.
+ */
+function CostTable({ summary }: { summary: UsageSummary }) {
+  const t = summary.totals;
+  const providers = summary.byProvider.map((p) => ({ provider: p, models: summary.byModel.filter((m) => m.provider === p.key) }));
+  const money = (v: number, has: boolean) => (has ? formatUsd(v) : "-");
+  return (
+    <section className="panel card3d rise min-w-0 p-5 xl:col-span-2">
+      <h2 className="text-base font-bold">Cost by provider and model</h2>
+      <p className="text-[13px] text-dim">Tokens times each model&apos;s list price per million tokens, input and output priced separately.</p>
+      <div className="scroll-soft mt-3 overflow-x-auto">
+        <table className="w-full min-w-[720px] text-left text-sm">
+          <thead>
+            <tr className="border-b border-edge text-[11px] tracking-wide text-slate-600 uppercase">
+              <th className="py-2 pr-3 font-semibold">Model</th>
+              <th className="py-2 pr-3 text-right font-semibold">Price / 1M<br />in · out</th>
+              <th className="py-2 pr-3 text-right font-semibold">Answers</th>
+              <th className="py-2 pr-3 text-right font-semibold">Input tokens</th>
+              <th className="py-2 pr-3 text-right font-semibold">Output tokens</th>
+              <th className="py-2 pr-3 text-right font-semibold">Input cost</th>
+              <th className="py-2 pr-3 text-right font-semibold">Output cost</th>
+              <th className="py-2 text-right font-semibold">Total</th>
+            </tr>
+          </thead>
+          {providers.map(({ provider, models }) => {
+            const style = PROVIDER_STYLE[provider.key as AiProviderId | "unknown"];
+            return (
+              <tbody key={provider.key} className="border-b-2 border-edge">
+                <tr>
+                  <td colSpan={8} className="pt-4 pb-1">
+                    <span className={`inline-flex items-center gap-2 rounded-full px-2.5 py-0.5 text-xs font-bold ring-1 ${style.pill}`}>
+                      <span aria-hidden className="size-2 rounded-full" style={{ background: style.colour }} />
+                      {provider.label}
+                    </span>
+                  </td>
+                </tr>
+                {models.map((m) => {
+                  const price = priceOf(m.key);
+                  const split = m.inputCostUsd + m.outputCostUsd > 0;
+                  return (
+                    <tr key={m.key} className="border-t border-edge/60 hover:bg-indigo-50/40">
+                      <td className="py-2.5 pr-3 font-mono text-[13px] font-semibold">{m.label}</td>
+                      <td className="py-2.5 pr-3 text-right text-xs text-dim tabular-nums">{price ? `${price.input} · ${price.output}` : "no price"}</td>
+                      <td className="py-2.5 pr-3 text-right tabular-nums">{full(m.runs)}</td>
+                      <td className="py-2.5 pr-3 text-right tabular-nums">{full(m.promptTokens)}</td>
+                      <td className="py-2.5 pr-3 text-right tabular-nums">{full(m.completionTokens)}</td>
+                      <td className="py-2.5 pr-3 text-right tabular-nums">{money(m.inputCostUsd, split)}</td>
+                      <td className="py-2.5 pr-3 text-right tabular-nums">{money(m.outputCostUsd, split)}</td>
+                      <td className="py-2.5 text-right font-semibold tabular-nums">{money(m.costUsd, m.costUsd > 0)}</td>
+                    </tr>
+                  );
+                })}
+                <SubtotalRow label={`${provider.label} total`} totals={provider} />
+              </tbody>
+            );
+          })}
+          <tfoot>
+            <SubtotalRow label="All providers" totals={t} grand />
+          </tfoot>
+        </table>
+      </div>
+      <p className="mt-3 text-xs text-dim">
+        List prices (Claude Haiku 5.5: prompts up to 100K tokens). An estimate: discounts, cached tokens and taxes are not counted, so your provider&apos;s bill is the
+        exact number.{t.unpricedRuns > 0 && ` ${t.unpricedRuns} answer${t.unpricedRuns === 1 ? "" : "s"} from a model with no price are not in the cost.`}
+      </p>
+    </section>
+  );
+}
+
+function SubtotalRow({ label, totals, grand = false }: { label: string; totals: UsageTotals; grand?: boolean }) {
+  const has = totals.costUsd > 0;
+  return (
+    <tr className={grand ? "bg-indigo-50/70 text-[15px] font-extrabold" : "bg-slate-50/80 font-bold"}>
+      <td className="py-2.5 pr-3 pl-2" colSpan={2}>{label}</td>
+      <td className="py-2.5 pr-3 text-right tabular-nums">{full(totals.runs)}</td>
+      <td className="py-2.5 pr-3 text-right tabular-nums">{full(totals.promptTokens)}</td>
+      <td className="py-2.5 pr-3 text-right tabular-nums">{full(totals.completionTokens)}</td>
+      <td className="py-2.5 pr-3 text-right tabular-nums">{has ? formatUsd(totals.inputCostUsd) : "-"}</td>
+      <td className="py-2.5 pr-3 text-right tabular-nums">{has ? formatUsd(totals.outputCostUsd) : "-"}</td>
+      <td className="py-2.5 pr-2 text-right tabular-nums">{has ? formatUsd(totals.costUsd) : "-"}</td>
+    </tr>
   );
 }
 

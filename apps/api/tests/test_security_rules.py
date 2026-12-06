@@ -170,3 +170,35 @@ def test_a_whatsapp_alert_carries_the_tip_for_its_kind_of_incident():
     text = alert_text("Acme", "4 security updates waiting", "warning", "Install the updates.")
     assert "Tip: Install the updates." in text and text.startswith("ALERT (warning) on Acme")
     assert "Tip:" not in alert_text("Acme", "x", "warning")
+
+
+# ---- attacks tagged by the collector (every request is checked, whatever the site answered)
+
+def tagged(kind, path="/search", status=200, extra="", times=1):
+    count = f" (x{times})" if times > 1 else ""
+    return row(path, status=status, message=f"GET {path} returned {status} [attack: {kind}]{extra}{count}")
+
+
+@pytest.mark.parametrize("kind,name", [("xss", "XSS"), ("sql_injection", "SQL injection"), ("path_traversal", "path traversal"), ("command_injection", "command injection")])
+def test_a_tagged_injection_answered_200_is_critical_and_named(kind, name):
+    finding = evaluate_security([tagged(kind, extra=" q=<script>alert(1)</script>")], NOW).firing[PROBE_TYPE]
+    assert finding.severity == "critical" and name in finding.title and finding.evidence["kinds"] == {kind: 1}
+    assert finding.evidence["examples"][0].startswith("/search ")
+
+
+def test_repeated_lines_count_for_every_request_they_stand_for():
+    finding = evaluate_security([tagged("xss", times=750), tagged("sql_injection", times=20)], NOW).firing[PROBE_TYPE]
+    assert finding.evidence["kinds"] == {"xss": 750, "sql_injection": 20} and finding.evidence["attack_requests"] == 770
+    assert "cross-site scripting (XSS) (750), SQL injection (20)" in finding.title
+    # Failed logins in a few collapsed lines reach the limit too.
+    logins = [row("/login", status=401, message=f"POST /login returned 401 (x{LOGIN_FAILURES // 2})") for _ in range(2)]
+    assert evaluate_security(logins, NOW).firing[PROBE_TYPE].evidence["failed_logins"] == LOGIN_FAILURES
+
+
+def test_password_guessing_is_critical_and_a_scanner_is_a_warning():
+    brute = row("/login", status=None, message="POST /login: 40 sign-in attempts in one check, 40 refused [attack: brute_force]")
+    finding = evaluate_security([brute], NOW).firing[PROBE_TYPE]
+    assert finding.severity == "critical" and "password guessing" in finding.title
+    scan = row(None, status=None, message="60 different missing pages asked for in one check, for example /a, /b [attack: scanner]")
+    finding = evaluate_security([scan, tagged("scanner", path="/", extra=" (tool: sqlmap)")], NOW).firing[PROBE_TYPE]
+    assert finding.severity == "warning" and "vulnerability scanner" in finding.title and finding.evidence["kinds"] == {"scanner": 2}

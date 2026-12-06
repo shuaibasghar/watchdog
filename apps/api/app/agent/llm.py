@@ -14,7 +14,20 @@ from app.agent.prompts import CLASSIFY, CRITIC
 from app.agent.schemas import Diagnosis, Intent, Usage, Verdict
 
 # Prices in US dollars per million tokens, to show an approximate cost. Check them before quoting a number.
-PRICE_PER_MILLION = {"gpt-4o-mini": (0.15, 0.60)}  # a model that is not in the table shows no cost (0), never a guess
+# The same table is in apps/web/src/lib/ai-usage.ts (MODEL_PRICES); change both together.
+PRICE_PER_MILLION = {  # a model that is not in the table shows no cost (0), never a guess
+    # OpenAI (standard tier list prices)
+    "gpt-4o-mini": (0.15, 0.60),
+    "gpt-4o": (2.50, 10.00),
+    "gpt-4.1-nano": (0.10, 0.40),
+    "gpt-4.1-mini": (0.40, 1.60),
+    "gpt-4.1": (2.00, 8.00),
+    # Claude (Anthropic API list prices; Haiku 5.5 is this price for prompts up to 100K tokens)
+    "claude-haiku-5-5": (0.10, 0.50),
+    "claude-sonnet-5-5": (2.00, 10.00),
+    "claude-opus-5-5": (4.00, 20.00),
+    "claude-fable-5-2": (8.00, 40.00),
+}
 
 
 class LLMError(Exception):

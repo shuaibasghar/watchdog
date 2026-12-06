@@ -24,7 +24,7 @@ import re
 from collections import Counter, deque
 from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta, timezone
-from urllib.parse import urlsplit
+from urllib.parse import unquote_plus, urlsplit
 
 from collector.actions import ActionFailed, ContainerRuntime
 from collector.redact import clean_line
@@ -60,6 +60,8 @@ class LogLine:
         """Higher is kept first when a cycle has too many lines."""
         if self.http_status and self.http_status >= 500:
             return 3
+        if "[attack: " in self.message:
+            return 2  # an attack is kept before ordinary 4xx, whatever the site answered
         if self.level in ("critical", "error"):
             return 2
         return 1 if self.http_status else 0
@@ -68,6 +70,117 @@ class LogLine:
 def _path_only(uri: str) -> str:
     """The path of a request target, with no query string and no fragment."""
     return clean_line(urlsplit(uri).path or uri.split("?", 1)[0], MAX_PATH)
+
+
+# ---- requests that are attacks, whatever the site answered
+#
+# An attack that the site answers with 200 (a search page that shows `<script>` back, a login form that says "wrong password" with a 200)
+# never shows up among the failures, and the attack itself sits in the query string, which is not sent. So every request line of the
+# access log is also checked here: the target decoded (twice, for double encoding) against the patterns below, and the user agent against
+# the names of known scanners. A request that matches is sent as ONE line tagged "[attack: <kind>]" with the path and only the part of
+# the query that matched (cleaned like every line), never the rest of the query, the client address or the user agent itself.
+
+ATTACK_TAG = "[attack: {}]"
+ATTACK_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("sql_injection", re.compile(
+        r"union(?:\s+all)?\s+select|'\s*(?:or|and)\s+'?\w*'?\s*(?:=|like)\s*'?\w*|\b(?:or|and)\s+\d+\s*=\s*\d+|\bsleep\s*\(\s*\d|benchmark\s*\(|"
+        r"waitfor\s+delay|;\s*(?:drop|delete|insert|update|truncate)\s|information_schema|pg_sleep|'\s*(?:--|#)|admin'\s*--", re.IGNORECASE)),
+    ("xss", re.compile(
+        r"<\s*/?\s*script|<\s*(?:svg|img|iframe|body|details|video|audio|input)\b[^>]*\bon\w+\s*=|\bon(?:error|load|mouseover|focus|click|toggle)\s*=|"
+        r"javascript\s*:|document\.(?:cookie|domain|location)|<\s*iframe|\balert\s*\(|\bprompt\s*\(|\beval\s*\(", re.IGNORECASE)),
+    ("command_injection", re.compile(
+        r"(?:[;|`]|\$\(|&&)\s*(?:cat|wget|curl|sh|bash|nc|ncat|id|whoami|uname|ping|nslookup|powershell|python|perl)\b|\$\{jndi:", re.IGNORECASE)),
+    ("path_traversal", re.compile(r"(?:\.\.[/\\]){1,}|/etc/(?:passwd|shadow|hosts)|\bwin\.ini\b|\bboot\.ini\b|/proc/self/|c:\\windows", re.IGNORECASE)),
+    ("sensitive_file", re.compile(
+        r"(?:^|/)(?:\.env|\.git|\.svn|\.aws|\.ssh|\.htpasswd|\.ds_store|wp-config\.php|wp-login\.php|xmlrpc\.php|phpmyadmin|adminer(?:\.php)?|"
+        r"vendor/phpunit|server-status|cgi-bin|boaform|HNAP1|owa/auth|actuator/(?:env|heapdump))\b|\.(?:bak|sql|old|swp)$", re.IGNORECASE)),
+)
+# Tools that say who they are in the user agent.
+SCANNER_AGENT = re.compile(
+    r"(?i)\b(sqlmap|nikto|nuclei|nmap|masscan|zgrab|gobuster|dirbuster|dirb|ffuf|wfuzz|feroxbuster|wpscan|acunetix|nessus|openvas|"
+    r"burp|owasp[ _-]?zap|hydra|medusa|whatweb|jaeles|arachni|commix|xsstrike|dalfox|netsparker|qualys|skipfish|w3af|joomscan)\b"
+)
+MAX_SNIPPET = 120
+# Pages where people sign in: many POSTs to one of these in a cycle is someone guessing passwords.
+LOGIN_PATH = re.compile(r"(?i)(?:^|/)(?:login|log-in|signin|sign-in|sign_in|auth(?:enticate)?|session|wp-login\.php|user/login|account/login|token)(?:/|$|\.)")
+BRUTE_FORCE_PER_CYCLE = 15  # sign-in attempts on one page in one cycle (30 s): a person types far fewer
+SCAN_MISSING_PATHS = 25  # different missing pages (4xx) asked for in one cycle: a tool walking a word list
+
+_NGINX_FULL = re.compile(
+    r'^\S+ \S+ \S+ \[(?P<time>[^\]]+)\] "(?P<method>[A-Z]{3,10}) (?P<target>\S+)[^"]*" (?P<status>\d{3}) \S+(?: "(?:[^"\\]|\\.)*" "(?P<agent>(?:[^"\\]|\\.)*)")?'
+)
+_HEX_ESCAPE = re.compile(r"\\x([0-9a-fA-F]{2})")
+
+
+def _decoded(text: str) -> str:
+    """The text as the application sees it: nginx's \\xNN escapes and URL encoding undone (twice, for double encoding)."""
+    text = _HEX_ESCAPE.sub(lambda m: chr(int(m[1], 16)), text)
+    for _ in range(2):
+        text = unquote_plus(text)
+    return text
+
+
+def find_attack(target: str, agent: str = "") -> tuple[str, str] | None:
+    """(kind, what matched) for a request that is an attack, else None. `target` is the path with its query, as logged."""
+    split = urlsplit(target)
+    path = _decoded(split.path or target.split("?", 1)[0])
+    pairs = [(_decoded(k), _decoded(v)) for k, _, v in (p.partition("=") for p in split.query.split("&") if p)] if split.query else []
+    for kind, pattern in ATTACK_PATTERNS:
+        if pattern.search(path):
+            return kind, ""
+        for name, value in pairs:
+            if pattern.search(value) or pattern.search(name):
+                return kind, f"{name}={value}" if value else name
+    if agent and (m := SCANNER_AGENT.search(_decoded(agent))):
+        return "scanner", m[1].lower()
+    return None
+
+
+def attack_line(raw: str, source: str) -> LogLine | None:
+    """A request line of the access log (any status) that is an attack, as a tagged line; None for anything else."""
+    if source == "caddy":
+        try:
+            data = json.loads(raw)
+        except (json.JSONDecodeError, ValueError):
+            return None
+        request = data.get("request") if isinstance(data, dict) else None
+        if not isinstance(request, dict) or not isinstance(request.get("uri"), str):
+            return None
+        headers = request.get("headers") if isinstance(request.get("headers"), dict) else {}
+        agents = headers.get("User-Agent") or headers.get("user-agent") or []
+        agent = agents[0] if isinstance(agents, list) and agents and isinstance(agents[0], str) else ""
+        method, target = str(request.get("method") or "GET")[:10].upper(), request["uri"]
+        status = data.get("status") if isinstance(data.get("status"), int) else None
+        ts = data.get("ts")
+        when = datetime.fromtimestamp(ts, timezone.utc) if isinstance(ts, (int, float)) else datetime.now(timezone.utc)
+    elif source == "nginx":
+        m = _NGINX_FULL.match(raw)
+        if not m:
+            return None
+        method, target, status, agent = m["method"], m["target"], int(m["status"]), m["agent"] or ""
+        try:
+            when = datetime.strptime(m["time"], "%d/%b/%Y:%H:%M:%S %z").astimezone(timezone.utc)
+        except ValueError:
+            when = datetime.now(timezone.utc)
+    else:
+        return None
+    found = find_attack(target, agent)
+    if found is None:
+        return None
+    kind, matched = found
+    path = _path_only(target)
+    what = ""
+    if matched:
+        what = f" (tool: {matched})" if kind == "scanner" else f" {clean_line(matched, MAX_SNIPPET)}"
+    status_text = f" returned {status}" if status else ""
+    return LogLine(
+        occurred_at=when.isoformat(), source=source, message=clean_line(f"{method} {path}{status_text} {ATTACK_TAG.format(kind)}{what}", MAX_MESSAGE),
+        level="warning", http_status=status if status and 100 <= status <= 599 else None, method=method, path=path,
+    )
+
+
+def is_attack(line: "LogLine") -> bool:
+    return "[attack: " in line.message
 
 
 def _level_for_status(status: int) -> str:
@@ -320,7 +433,7 @@ def select(lines: list[LogLine], limit: int = MAX_LINES_PER_CYCLE) -> list[LogLi
     lines = _collapse(lines)
     kept, client_errors = [], 0
     for line in sorted(lines, key=lambda l: (-l.priority(), l.occurred_at)):
-        if line.http_status and 400 <= line.http_status < 500 and line.level != "error":
+        if line.http_status and 400 <= line.http_status < 500 and line.level != "error" and not is_attack(line):
             client_errors += 1
             if client_errors > MAX_4XX_PER_CYCLE:
                 continue
@@ -381,13 +494,42 @@ class LogReader:
                             self._note_endpoint(info)
                         else:
                             paths[""] += 1  # counted in the total, never the top
-                    if (line := parse(raw)) is not None:
+                    if (line := (attack_line(raw, source) if source else None) or parse(raw)) is not None:
                         found.append(line)
             except OSError as exc:
                 self._warn_once(tail.path, f"cannot read the log file {tail.path}: {type(exc).__name__}")
             if count_here:
                 counted = paths
         return found, counted
+
+    def _patterns(self, now: datetime) -> list[LogLine]:
+        """Attacks that no single request shows, from this cycle's counts: many sign-in attempts on one page (guessing passwords), and
+        many different missing pages (a scanner walking a word list). One summary line each, tagged like the other attacks."""
+        out: list[LogLine] = []
+        tries: Counter[str] = Counter()
+        refused: Counter[str] = Counter()
+        missing: set[str] = set()
+        for (method, path, klass), n in self._endpoints.items():
+            if method == "POST" and LOGIN_PATH.search(path):
+                tries[path] += n
+                if klass == 4:
+                    refused[path] += n
+            if klass == 4:
+                missing.add(path)
+        at = now.isoformat()
+        for path, n in tries.most_common(3):
+            if n >= BRUTE_FORCE_PER_CYCLE:
+                out.append(LogLine(
+                    occurred_at=at, source="watchdog", level="warning", method="POST", path=path,
+                    message=clean_line(f"POST {path}: {n} sign-in attempts in one check, {refused[path]} refused {ATTACK_TAG.format('brute_force')}", MAX_MESSAGE),
+                ))
+        if len(missing) >= SCAN_MISSING_PATHS:
+            examples = ", ".join(sorted(missing)[:3])
+            out.append(LogLine(
+                occurred_at=at, source="watchdog", level="warning",
+                message=clean_line(f"{len(missing)} different missing pages asked for in one check, for example {examples} {ATTACK_TAG.format('scanner')}", MAX_MESSAGE),
+            ))
+        return out
 
     def _note_endpoint(self, info: tuple[str, str, int | None]) -> None:
         method, path, status = info
@@ -475,7 +617,7 @@ class LogReader:
                             self._note_endpoint(info)
                         else:
                             paths[""] += 1
-                    line = (parse_caddy(bare) if web == "caddy" else parse_nginx_access(bare)) or parse_nginx_error(bare)
+                    line = attack_line(bare, web) or (parse_caddy(bare) if web == "caddy" else parse_nginx_access(bare)) or parse_nginx_error(bare)
                     if line is not None:
                         line = LogLine(**{**asdict(line), "container_name": name})
                 if line is None:
@@ -495,9 +637,12 @@ class LogReader:
         now = self._clock()
         self._endpoints = Counter()
         file_lines, counted = self._files()
-        container_lines, container_counted = self._from_containers(now, count_traffic=counted is None)
-        self.traffic = self._traffic(counted if counted is not None else container_counted, now)
-        lines = file_lines + container_lines
+        # An access log FILE that saw no request at all (set up, but the web server that answers runs in a container and logs there)
+        # does not stop the container's own access log from being counted.
+        file_empty = counted is None or sum(counted.values()) == 0
+        container_lines, container_counted = self._from_containers(now, count_traffic=file_empty)
+        self.traffic = self._traffic(container_counted if file_empty and container_counted else counted, now)
+        lines = file_lines + container_lines + self._patterns(now)
         # One second of overlap, because Docker's `since` counts whole seconds; `_recent` drops the repeats.
         self._since = now - timedelta(seconds=1)
         return [asdict(l) for l in select(lines)]

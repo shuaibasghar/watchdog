@@ -35,7 +35,7 @@ import { describeDetected } from "../src/lib/detected.ts";
 import { signupOutcome, validateSignup } from "../src/features/auth/signup-rules.ts";
 import { buildInstallCommand } from "../src/lib/install-command.ts";
 import { MAX_PENDING_CHARS, SseParser } from "../src/lib/sse.ts";
-import { compactNumber, formatUsd, providerOf, summarizeUsage } from "../src/lib/ai-usage.ts";
+import { compactNumber, formatUsd, priceOf, providerOf, summarizeUsage } from "../src/lib/ai-usage.ts";
 import { nextStepAfter, roleOf } from "../src/lib/agent-roles.ts";
 
 let failures = 0;
@@ -275,6 +275,15 @@ check("evidence: very long text is cut", () => assert.ok(describeEvidence({ valu
 check("incident: in-progress statuses are all 'open'", () => {
   for (const s of ["open", "diagnosing", "awaiting_approval"]) assert.equal(mapIncident(incident("site_down", { status: s }), "Shop").status, "open");
   assert.equal(mapIncident(incident("site_down", { status: "resolved", resolved_at: ago(5) }), "Shop").status, "resolved");
+});
+
+check("incident: an attack gets advice for each kind seen, other incidents get none", () => {
+  const attack = mapIncident(incident("security_probe", { evidence: { kinds: { xss: 40, brute_force: 2, unknown_kind: 1 } } }), "Shop");
+  assert.equal(attack.advice?.length, 2);
+  assert.match(attack.advice![0], /XSS/);
+  assert.match(attack.advice![1], /Password guessing/);
+  assert.equal("advice" in mapIncident(incident("high_cpu", { evidence: { kinds: { xss: 1 } } }), "Shop"), false);
+  assert.equal("advice" in mapIncident(incident("security_probe", { evidence: {} }), "Shop"), false);
 });
 check("incident: severity defaults to warning; one rule step with the evidence", () => {
   const mapped = mapIncident(incident("high_cpu", { severity: null, evidence: { limit_percent: 90 } }), "Shop");
@@ -610,12 +619,40 @@ check("usage: totals, groups and one bar per day (quiet days included), only ins
     7,
     now,
   );
-  assert.deepEqual(s.totals, { runs: 3, failed: 1, promptTokens: 4500, completionTokens: 450, tokens: 4950, costUsd: 0.0002 });
+  // gpt-4o-mini 1000 in, 100 out: 0.00015 + 0.00006; claude-haiku-5-5 3000 in, 300 out: 0.0003 + 0.00015; the unrecorded model has no price.
+  assert.equal(s.totals.runs, 3);
+  assert.equal(s.totals.tokens, 4950);
+  assert.ok(Math.abs(s.totals.inputCostUsd - 0.00045) < 1e-12 && Math.abs(s.totals.outputCostUsd - 0.00021) < 1e-12);
+  assert.ok(Math.abs(s.totals.costUsd - 0.00066) < 1e-12);
+  assert.equal(s.totals.unpricedRuns, 1);
   assert.deepEqual(s.byProvider.map((g) => [g.key, g.tokens]), [["anthropic", 3300], ["openai", 1100], ["unknown", 550]]);
   assert.deepEqual(s.byModel.map((g) => [g.label, g.provider]), [["claude-haiku-5-5", "anthropic"], ["gpt-4o-mini", "openai"], ["Not recorded", "unknown"]]);
   assert.deepEqual(s.byChannel.map((g) => g.label), ["WhatsApp", "Dashboard chat", "Incident diagnosis"]);
   assert.equal(s.byDay.length, 7);
   assert.equal(s.byDay.reduce((n, d) => n + d.runs, 0), 3);
+});
+check("usage: cost per provider and model from the price table, the saved cost for a model without a price", () => {
+  const now = Date.parse("2026-12-06T12:00:00Z");
+  const row = (provider: "openai" | "anthropic", model: string, p: number, c: number, cost = 0) => ({
+    at: new Date(now - 3_600_000).toISOString(), provider, model, channel: "web" as const, failed: false, promptTokens: p, completionTokens: c, costUsd: cost,
+  });
+  const s = summarizeUsage([
+    row("anthropic", "claude-opus-5-5", 1_000_000, 100_000), row("anthropic", "claude-sonnet-5-5", 500_000, 50_000),
+    row("openai", "gpt-4o", 200_000, 10_000), row("openai", "some-new-model", 1000, 10, 0.5),
+  ], 1, now);
+  const byKey = Object.fromEntries(s.byModel.map((m) => [m.key, m]));
+  assert.equal(byKey["claude-opus-5-5"].inputCostUsd, 4);
+  assert.equal(byKey["claude-opus-5-5"].outputCostUsd, 2);
+  assert.equal(byKey["claude-sonnet-5-5"].costUsd, 1.5);
+  assert.equal(byKey["gpt-4o"].costUsd, 0.6);
+  assert.equal(byKey["some-new-model"].costUsd, 0.5); // the saved cost, not split
+  const claude = s.byProvider.find((g) => g.key === "anthropic")!;
+  const openai = s.byProvider.find((g) => g.key === "openai")!;
+  assert.equal(claude.costUsd, 7.5);
+  assert.ok(Math.abs(openai.costUsd - 1.1) < 1e-9);
+  assert.ok(Math.abs(s.totals.costUsd - 8.6) < 1e-9);
+  assert.deepEqual(priceOf("claude-haiku-5-5"), { input: 0.1, output: 0.5 });
+  assert.equal(priceOf("llama"), null);
 });
 check("usage: numbers are short and costs keep small amounts readable", () => {
   assert.equal(compactNumber(1234), "1.2K");

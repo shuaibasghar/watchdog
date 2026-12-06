@@ -35,6 +35,22 @@ SENSITIVE_PATH = re.compile(
 )
 # Strings that are only there to attack: SQL injection, script injection, Log4Shell, shell commands.
 ATTACK_STRING = re.compile(r"union(?:\s|%20|\+)+select|'(?:\s|%20)*or(?:\s|%20)*'?1'?='?1|<script|%3cscript|\$\{jndi:|;(?:\s|%20)*(?:cat|wget|curl|sh|bash)\b|\bexec(?:\s|%20)*\(", re.IGNORECASE)
+LEGACY_KIND = (
+    ("sql_injection", re.compile(r"union(?:\s|%20|\+)+select|'(?:\s|%20)*or|%27(?:\s|%20)*or", re.IGNORECASE)),
+    ("xss", re.compile(r"<script|%3cscript", re.IGNORECASE)),
+    ("command_injection", re.compile(r"\$\{jndi:|;(?:\s|%20)*(?:cat|wget|curl|sh|bash)\b|\bexec(?:\s|%20)*\(", re.IGNORECASE)),
+)
+# A newer collector checks every request (decoded, whatever the answer) and tags the line "[attack: <kind>]".
+_TAG = re.compile(r"\[attack: ([a-z_]+)\]")
+_TIMES = re.compile(r"\(x(\d+)\)\s*$")
+# What each kind is called on the dashboard and in the alert.
+KIND_NAMES = {
+    "sql_injection": "SQL injection", "xss": "cross-site scripting (XSS)", "path_traversal": "path traversal",
+    "command_injection": "command injection", "sensitive_file": "probing for secret files", "scanner": "a vulnerability scanner",
+    "brute_force": "password guessing (brute force)", "probe": "probing for weak pages", "failed_logins": "many failed logins",
+}
+# Kinds that are dangerous at once (critical); the others are a warning.
+SERIOUS_KINDS = {"sql_injection", "xss", "path_traversal", "command_injection", "brute_force"}
 
 # Serious messages a server or an app writes about itself, with a plain name for each.
 SERIOUS = (
@@ -56,6 +72,33 @@ def _example(text: str) -> str:
     return sanitize_log_line(text, MAX_EXAMPLE_LENGTH)
 
 
+def _times(row: dict[str, Any]) -> int:
+    """How many requests a line stands for: the collector sends a line repeated in one cycle once, ending in "(x37)"."""
+    m = _TIMES.search(str(row.get("message") or ""))
+    return int(m[1]) if m else 1
+
+
+def _kind(row: dict[str, Any]) -> str | None:
+    """The kind of attack a line is: the collector's tag, else the older patterns on the path and the message."""
+    message = str(row.get("message") or "")
+    if m := _TAG.search(message):
+        return m[1]
+    text = str(row.get("path") or "") + " " + message
+    for kind, pattern in LEGACY_KIND:
+        if pattern.search(text):
+            return kind
+    return "sql_injection" if ATTACK_STRING.search(text) else None
+
+
+def _shown(row: dict[str, Any]) -> str:
+    """An example for the incident: the path and what matched for a tagged line, else the path without its query."""
+    message = str(row.get("message") or "")
+    if m := _TAG.search(message):
+        after = _TIMES.sub("", message[m.end():]).strip()
+        return f"{_path(row) or message[: m.start()].strip()} {after}".strip()
+    return _path(row) or message
+
+
 def evaluate_security(rows: Sequence[dict[str, Any]], now: datetime | None = None) -> Evaluation:
     """Findings from the stored error lines of ONE site. `rows` are error_logs rows (any age; only the last window counts)."""
     now = now or datetime.now(timezone.utc)
@@ -70,27 +113,53 @@ def evaluate_security(rows: Sequence[dict[str, Any]], now: datetime | None = Non
 
     out = Evaluation()
 
-    # ---- someone probing, attacking or guessing logins
-    probes = [r for r in recent if SENSITIVE_PATH.search(_path(r))]
-    attacks = [r for r in recent if ATTACK_STRING.search(str(r.get("path") or "") + " " + str(r.get("message") or ""))]
-    logins = [r for r in recent if r.get("http_status") in (401, 403)]
-    if attacks or len(probes) >= PROBE_HITS or len(logins) >= LOGIN_FAILURES:
+    # ---- someone probing, attacking or guessing logins. Each line counts for the requests it stands for ("(x37)").
+    counts: Counter[str] = Counter()
+    examples: dict[str, list[str]] = {}
+    probes = attacks = logins = 0
+    for r in recent:
+        kind, n = _kind(r), _times(r)
+        if kind is None and SENSITIVE_PATH.search(_path(r)):
+            kind = "probe"
+        if kind is None and r.get("http_status") in (401, 403):
+            kind = "failed_logins"
+        if kind is None:
+            continue
+        counts[kind] += n
+        examples.setdefault(kind, []).append(_shown(r))
+        if kind in ("probe", "sensitive_file"):
+            probes += n
+        elif kind in ("failed_logins", "brute_force"):
+            logins += n
+        elif kind != "scanner":
+            attacks += n
+    firing = [
+        k for k in counts
+        # An injection is serious from the first request; brute force and scanners are tagged only past the collector's own limit.
+        if k in SERIOUS_KINDS or k == "scanner"
+        or (k in ("probe", "sensitive_file") and probes >= PROBE_HITS)
+        or (k == "failed_logins" and logins >= LOGIN_FAILURES)
+    ]
+    if firing:
+        ranked = sorted(firing, key=lambda k: (k not in SERIOUS_KINDS, -counts[k]))
+        named = ", ".join(f"{KIND_NAMES.get(k, k)} ({counts[k]})" for k in ranked)
         if attacks:
-            title = f"Attack strings were sent to the site ({len(attacks)} request{'s' if len(attacks) != 1 else ''}, for example SQL or script injection)"
-            shown = [_path(r) or str(r.get("message")) for r in attacks]
-        elif len(probes) >= PROBE_HITS:
-            title = f"Someone is probing the site for weak pages ({len(probes)} requests in 15 minutes)"
-            shown = [_path(r) for r in probes]
+            title = f"Attack strings were sent to the site: {named} in 15 minutes"
+        elif "brute_force" in ranked or ranked == ["failed_logins"]:
+            title = f"Many failed logins or password guessing: {named} in 15 minutes"
+        elif ranked == ["scanner"]:
+            title = f"A vulnerability scanner is testing the site ({counts['scanner']} requests in 15 minutes)"
         else:
-            title = f"Many failed logins or blocked requests ({len(logins)} in 15 minutes)"
-            shown = [_path(r) for r in logins]
+            title = f"Someone is probing the site for weak pages: {named} in 15 minutes"
+        shown = [e for k in ranked for e in dict.fromkeys(examples[k])]
         out.firing[PROBE_TYPE] = Finding(
             type=PROBE_TYPE,
-            severity="critical" if attacks else "warning",
+            severity="critical" if any(k in SERIOUS_KINDS for k in ranked) else "warning",
             title=title,
             evidence={
-                "probe_requests": len(probes), "attack_requests": len(attacks), "failed_logins": len(logins),
-                "examples": [_example(p) for p in dict.fromkeys(shown) if p][:MAX_EXAMPLES],
+                "probe_requests": probes, "attack_requests": attacks, "failed_logins": logins,
+                "kinds": {k: counts[k] for k in ranked},
+                "examples": [_example(e) for e in shown if e][:MAX_EXAMPLES],
                 "window_minutes": int(WINDOW.total_seconds() // 60),
             },
         )
