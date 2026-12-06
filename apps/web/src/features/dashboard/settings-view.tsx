@@ -190,13 +190,15 @@ function SiteSettings({ site }: { site: Site }) {
       {verified && (
         <div className="mt-4 flex items-center justify-between gap-4 border-t border-foreground/10 pt-4">
           <div className="text-sm">
-            <p className="font-medium">Pause the collector</p>
+            <p className="font-medium">
+              Collector {site.collectorPaused ? <span className="text-amber-800">paused</span> : <span className="text-emerald-800">running</span>}
+            </p>
             <p className="text-xs opacity-60">
-              Saves database space. While paused, nothing the collector sends is stored: no new samples, logs or alarms, and the site shows its last
-              known state. Turn it off to start again; the collector checks in every minute.
+              On: the collector sends data and it is stored. Off: paused to save database space, so nothing it sends is stored (no new samples, logs
+              or alarms) and the site shows its last known state. Turn it on again to resume; data comes back within a minute.
             </p>
           </div>
-          <Switch checked={site.collectorPaused} label={`Pause the collector of ${site.name}`} busy={setPaused.isPending} onChange={() => togglePaused()} />
+          <Switch checked={!site.collectorPaused} label={`Collector of ${site.name} running`} busy={setPaused.isPending} onChange={() => togglePaused()} />
         </div>
       )}
 

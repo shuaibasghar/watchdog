@@ -381,3 +381,15 @@ def test_a_failing_app_command_is_reported_with_its_output_and_nothing_is_verifi
     app = App(["shop-web-1"], exit_code=2)
     result = executor(app, tmp_path, app_entry(["shop-web-1"])).run(cmd(target="app-shop"))
     assert not result.ok and "failed (exit 2)" in result.error and app.polls == 0
+
+
+def test_a_site_that_answers_502_after_a_redeploy_says_so_and_points_at_the_web_server_in_front(tmp_path):
+    from collector.site_check import SiteCheck
+
+    bad_gateway = SiteCheck(is_up=False, http_status=502, response_time_ms=27)
+    result = executor(World(container(), [container()]), tmp_path, site=FakeSite([bad_gateway]), verify=15).run(cmd())
+    assert not result.ok and "last answer: HTTP 502" in result.error and "still points at the old containers" in result.error and "Restart the proxy's container" in result.error
+    assert "A rollback can be requested" in result.error
+    refused = SiteCheck(is_up=False, http_status=None, response_time_ms=None, error_kind="refused")
+    result = executor(World(container(), [container()]), tmp_path, site=FakeSite([refused]), verify=15).run(cmd())
+    assert "last try: refused" in result.error and "Nothing answers on the site's address" in result.error

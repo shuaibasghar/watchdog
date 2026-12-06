@@ -54,7 +54,7 @@ MONITOR_LABELS = ("watchdog.monitor=true", "watchdog.allow=true")
 DOCKER_TIMEOUT_SEC = 40.0  # a restart waits up to 10 s for the container to stop
 RESTART_GRACE_SEC = 10
 PM2_TIMEOUT_SEC = 60
-MAX_ERROR_TEXT = 200
+MAX_ERROR_TEXT = 400  # the API takes up to 10,000; this keeps a failure readable on WhatsApp
 
 
 @dataclass(frozen=True)
@@ -410,6 +410,24 @@ class Pm2:
 
 # ---- the executor
 
+def describe_check(check: SiteCheck) -> str:
+    """The last answer of the site, in words: "last answer: HTTP 502" or "last try: timeout"."""
+    if check.http_status is not None:
+        return f"last answer: HTTP {check.http_status}"
+    return f"last try: {check.error_kind or 'no answer'}"
+
+
+def site_hint(check: SiteCheck | None) -> str:
+    """What the last answer usually means, so the owner knows where to look."""
+    if check is None:
+        return ""
+    if check.http_status in (502, 503, 504):
+        return " The web server in front cannot reach the app: it is not listening yet, or the proxy (nginx, Caddy) still points at the old containers. Restart the proxy's container."
+    if check.error_kind in ("refused", "timeout"):
+        return " Nothing answers on the site's address: check that the web server's container is running and its port is published."
+    return ""
+
+
 class Executor:
     def __init__(
         self,
@@ -509,7 +527,10 @@ class Executor:
         try:
             self._verify(deadline, up, "The site did not answer")
         except ActionFailed as exc:
-            raise ActionFailed(f"{verb} and running, but the site is still not answering after {(seconds or self._verify_sec):.0f} s.") from exc
+            raise ActionFailed(
+                f"{verb} and running, but the site is still not answering after {(seconds or self._verify_sec):.0f} s"
+                f" ({describe_check(last[-1]) if last else 'it was not checked'}).{site_hint(last[-1] if last else None)}"
+            ) from exc
         return last[-1]
 
     # ---- the two actions

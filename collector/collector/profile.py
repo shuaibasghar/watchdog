@@ -4,7 +4,14 @@ and restart its parts. Saved on the server; the dashboard shows exactly what eac
 How it learns (read only, as root, when the install command is run with WD_RUNBOOKS=1):
 - the Docker Compose projects of the running containers (their labels: project, folder, compose files, service);
 - whether the project's folder is a git repository, its branch, its current commit and whether it has uncommitted changes;
-- who owns the folder (the runbooks run as that user, never as root and never as the collector's own user).
+- who owns the folder (the runbooks run as that user, never as root and never as the collector's own user);
+- the env file the project was started with (`--env-file`, from the Compose label), so the runbooks use the same settings;
+- which services are the web server in front (nginx, Caddy, Traefik, HAProxy...): after the app's containers are rebuilt it is restarted,
+  because a proxy that was not recreated keeps the OLD containers' addresses and answers 502 ("connection refused");
+- the owner's OWN deploy commands, if there are any: a command named after the folder (`deploy-production`, as a program in ~/bin or
+  /usr/local/bin, or an alias or function in ~/.bashrc), `deploy.sh` / `rollback.sh` (in the folder, `scripts/`, `bin/` or `deploy/`)
+  or a `deploy:` / `rollback:` target in the Makefile (see find_own_commands). When there is one, the whole-app runbook runs THAT instead of the template, because
+  it is how this app is really deployed. A file anyone may change, or one owned by somebody else, is not used.
 
 What it writes (only root can, and only into folders owned by root):
 - small shell scripts, generated from fixed templates in this file (`git pull --ff-only`, `docker compose up -d --build`, `git checkout`
@@ -23,6 +30,7 @@ import os
 import re
 import shlex
 import shutil
+import stat as stat_module
 import subprocess
 import sys
 from collections.abc import Callable
@@ -44,6 +52,13 @@ LABEL_PROJECT = "com.docker.compose.project"
 LABEL_FOLDER = "com.docker.compose.project.working_dir"
 LABEL_FILES = "com.docker.compose.project.config_files"
 LABEL_SERVICE = "com.docker.compose.service"
+LABEL_ENV_FILES = "com.docker.compose.project.environment_file"  # Docker Compose 2.24 and later
+# A service is the web server in front when its image or its name says so.
+PROXY_IMAGE = re.compile(r"(^|/)(nginx|openresty|caddy|traefik|haproxy|httpd|envoy)([:@]|$)", re.I)
+PROXY_SERVICE = re.compile(r"^(nginx|openresty|caddy|traefik|haproxy|httpd|apache|envoy|proxy|reverse-proxy|web-proxy|gateway)$", re.I)
+OWN_SCRIPT_DIRS = ("", "scripts/", "bin/", "deploy/")
+OWN_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$")  # a command name that is safe to put into a script as it is
+MAX_MAKEFILE_BYTES = 64 * 1024
 USER_OK = re.compile(r"^[a-z_][a-z0-9_-]{0,31}$")
 LAST_GOOD = ".git/watchdog-last-good"  # inside the repository, so the folder's owner can write it
 MAX_PROJECTS = 20
@@ -67,6 +82,15 @@ class Project:
     services: dict[str, str]  # compose service -> container name
     owner: str
     git: Git | None = None
+    env_files: list[str] = field(default_factory=list)
+    proxies: list[str] = field(default_factory=list)  # compose services that are the web server in front
+    own: dict[str, "OwnCommand"] = field(default_factory=dict)  # "redeploy" / "rollback" -> the owner's own command
+
+
+@dataclass(frozen=True)
+class OwnCommand:
+    line: str  # what the script runs, inside the project folder
+    shown: str  # the same in words
 
 
 @dataclass
@@ -120,12 +144,124 @@ def read_git(folder: str, run: Run = run_program) -> Git | None:
     return Git(branch="" if branch == "HEAD" else branch[:100], commit=commit.strip()[:40], dirty=bool(changes.strip()))
 
 
-def discover_projects(containers: Any, names: list[str], run: Run = run_program, exists: Callable[[str], bool] = os.path.isdir, owner: Callable[[str], str] = owner_of) -> list[Project]:
+def find_own_commands(folder: str, owner: str, *, lstat: Callable[[str], Any] = os.lstat, read: Callable[[str], str] | None = None,
+                      user_of: Callable[[int], str] | None = None, home_of: Callable[[str], str | None] | None = None,
+                      real: Callable[[str], str] = os.path.realpath) -> dict[str, OwnCommand]:
+    """The owner's own deploy and rollback commands, if there are any. Looked for in this order, the first one found wins:
+
+    1. a command named after the folder, such as `deploy-production` / `rollback-production` (also with `_`), as a program in the
+       owner's ~/bin or ~/.local/bin, /usr/local/bin or /usr/local/sbin;
+    2. the same name as an alias or a shell function in the owner's ~/.bash_aliases, ~/.bashrc, ~/.profile, ~/.bash_profile or ~/.zshrc
+       (it is then run through that shell, which reads the file, as when the owner types it);
+    3. `deploy.sh` / `rollback.sh` in the folder, `scripts/`, `bin/` or `deploy/`;
+    4. a `deploy:` / `rollback:` target in the folder's Makefile.
+
+    A file anybody may change, or one owned by somebody other than the owner or root, is never used.
+    """
+    def name_of(uid: int) -> str:
+        if user_of is not None:
+            return user_of(uid)
+        import pwd
+
+        return pwd.getpwuid(uid).pw_name
+
+    def home() -> str | None:
+        if home_of is not None:
+            return home_of(owner)
+        try:
+            import pwd
+
+            return pwd.getpwnam(owner).pw_dir
+        except (ImportError, KeyError):
+            return None
+
+    def usable(path: str) -> Any:
+        try:
+            info = lstat(path)
+        except OSError:
+            return None
+        if not stat_module.S_ISREG(info.st_mode) or info.st_mode & 0o002:
+            return None  # a link, a folder, or a file anybody may change
+        try:
+            who = name_of(info.st_uid)
+        except (KeyError, OSError):
+            return None
+        return info if who in (owner, "root") else None
+
+    def text_of(path: str) -> str:
+        try:
+            return (read or _read_text)(path)[:MAX_MAKEFILE_BYTES]
+        except OSError:
+            return ""
+
+    folder = folder.rstrip("/")  # a Linux path, also when the tests run elsewhere
+    leaf = os.path.basename(folder) if "/" not in folder else folder.rsplit("/", 1)[-1]
+    found: dict[str, OwnCommand] = {}
+    where_home = home()
+    bins = [f"{where_home}/bin", f"{where_home}/.local/bin"] if where_home else []
+    bins += ["/usr/local/bin", "/usr/local/sbin"]
+    shells = (
+        [(f"{where_home}/.bash_aliases", "bash -ic"), (f"{where_home}/.bashrc", "bash -ic"), (f"{where_home}/.profile", "bash -lic"),
+         (f"{where_home}/.bash_profile", "bash -lic"), (f"{where_home}/.zshrc", "zsh -ic")]
+        if where_home else []
+    )
+    for kind in ("redeploy", "rollback"):
+        verb = "deploy" if kind == "redeploy" else "rollback"
+        names = [n for n in (f"{verb}-{leaf}", f"{verb}_{leaf}") if OWN_NAME.fullmatch(n)]
+        # 1. a program with that name
+        for name in names:
+            for directory in bins:
+                path = f"{directory}/{name}"
+                target = real(path)
+                info = usable(target)
+                if info is not None and info.st_mode & 0o100:
+                    found[kind] = OwnCommand(line=shlex.quote(path), shown=f"your own command {name} ({directory}/)")
+                    break
+            if kind in found:
+                break
+        # 2. an alias or a shell function with that name
+        if kind not in found and where_home:
+            for name in names:
+                pattern = re.compile(rf"^\s*(alias\s+{re.escape(name)}=|(function\s+)?{re.escape(name)}\s*\(\)|function\s+{re.escape(name)}\b)", re.M)
+                for rc, shell in shells:
+                    if usable(rc) is not None and pattern.search(text_of(rc)):
+                        rc_name = rc.rsplit("/", 1)[-1]
+                        found[kind] = OwnCommand(line=f"HOME={shlex.quote(where_home)} {shell} {name}", shown=f"your own command {name} (from ~/{rc_name})")
+                        break
+                if kind in found:
+                    break
+        # 3. a script in the folder
+        if kind not in found:
+            for where in OWN_SCRIPT_DIRS:
+                relative = f"{where}{verb}.sh"
+                info = usable(f"{folder}/{relative}")
+                if info is not None:
+                    run_it = f"./{relative}" if info.st_mode & 0o100 else f"sh ./{relative}"
+                    found[kind] = OwnCommand(line=run_it, shown=f"your own {relative}")
+                    break
+    # 4. the Makefile
+    makefile = f"{folder}/Makefile"
+    if any(kind not in found for kind in ("redeploy", "rollback")) and usable(makefile) is not None:
+        text = text_of(makefile)
+        for kind, target in (("redeploy", "deploy"), ("rollback", "rollback")):
+            if kind not in found and re.search(rf"^{target}\s*:(?!=)", text, re.M):
+                found[kind] = OwnCommand(line=f"make {target}", shown=f"your own Makefile: make {target}")
+    return found
+
+
+def _read_text(path: str) -> str:
+    with open(path, encoding="utf-8", errors="replace") as handle:
+        return handle.read(MAX_MAKEFILE_BYTES)
+
+
+def discover_projects(containers: Any, names: list[str], run: Run = run_program, exists: Callable[[str], bool] = os.path.isdir, owner: Callable[[str], str] = owner_of,
+                      is_file: Callable[[str], bool] = os.path.isfile, own: Callable[[str, str], dict[str, OwnCommand]] = find_own_commands) -> list[Project]:
     """The Compose projects behind the running containers, read from their labels."""
     found: dict[str, Project] = {}
     for container in names[:200]:
         try:
-            labels = getattr(containers.inspect(container), "labels", None) or {}
+            info = containers.inspect(container)
+            labels = getattr(info, "labels", None) or {}
         except Exception:  # noqa: BLE001 - one container that cannot be looked at is skipped
             continue
         project, folder, service = labels.get(LABEL_PROJECT), labels.get(LABEL_FOLDER), labels.get(LABEL_SERVICE)
@@ -134,18 +270,29 @@ def discover_projects(containers: Any, names: list[str], run: Run = run_program,
         if not (NAME_PATTERN.fullmatch(service) and NAME_PATTERN.fullmatch(container)):
             continue  # a name that is not plain is never put into a script or the deploy file
         files = [f for f in str(labels.get(LABEL_FILES) or "").split(",") if f.startswith("/")]
-        entry = found.setdefault(project, Project(name=safe_name(project), folder=folder, files=files, services={}, owner=owner(folder)))
+        env_files = [f for f in str(labels.get(LABEL_ENV_FILES) or "").split(",") if f.startswith("/") and is_file(f)]
+        entry = found.setdefault(project, Project(name=safe_name(project), folder=folder, files=files, services={}, owner=owner(folder), env_files=env_files))
         entry.services[service] = container
+        image = str(getattr(info, "image", "") or "")
+        if (PROXY_IMAGE.search(image) or PROXY_SERVICE.fullmatch(service)) and service not in entry.proxies:
+            entry.proxies.append(service)
     projects = list(found.values())[:MAX_PROJECTS]
     for p in projects:
         p.git = read_git(p.folder, run)
+        p.proxies.sort()
+        try:
+            p.own = own(p.folder, p.owner)
+        except Exception:  # noqa: BLE001 - not finding the owner's own commands only means the templates are used
+            log.exception("could not look for the deploy commands of %s", p.name)
     return projects
 
 
 # ---- the runbooks (fixed templates)
 
-def compose_words(compose_prog: tuple[str, ...], files: list[str]) -> list[str]:
+def compose_words(compose_prog: tuple[str, ...], files: list[str], env_files: list[str] | None = None) -> list[str]:
     words = list(compose_prog)
+    for e in env_files or []:
+        words += ["--env-file", e]
     for f in files:
         words += ["-f", f]
     return words
@@ -157,44 +304,68 @@ def _script(lines: list[str], why: str) -> str:
 
 def plan_runbooks(project: Project, compose_prog: tuple[str, ...] = ("/usr/bin/docker", "compose")) -> list[Runbook]:
     """The runbooks of one project: the whole app (redeploy, rollback) and each service (redeploy)."""
-    compose = " ".join(shlex.quote(w) for w in compose_words(compose_prog, project.files))
-    name = " ".join(os.path.basename(w) for w in compose_prog)  # "docker compose" or "docker-compose", for reading
+    compose = " ".join(shlex.quote(w) for w in compose_words(compose_prog, project.files, project.env_files))
+    # "docker compose" or "docker-compose", for reading, with the env file the app was started with.
+    name = " ".join([os.path.basename(w) for w in compose_prog] + [f"--env-file {os.path.basename(e)}" for e in project.env_files])
     folder = shlex.quote(project.folder)
     git = project.git
     app = Runbook(target=f"app-{project.name}"[:63], kind="app", verify=sorted(project.services.values()), project=project.name, owner=project.owner)
 
-    redeploy, shown = [f"cd {folder}"], []
-    if git is not None:
-        if git.branch:
-            redeploy += [f"git checkout -q {shlex.quote(git.branch)}"]
-            shown.append(f"git checkout {git.branch}")
-        redeploy += [
-            'if [ -n "$(git status --porcelain --untracked-files=no)" ]; then echo "the folder has uncommitted changes, so nothing was pulled over them" >&2; exit 2; fi',
-            f"git rev-parse HEAD > {LAST_GOOD}",
-            "git pull --ff-only",
-        ]
-        shown += ["stop if the folder has uncommitted changes", f"remember the running commit in {LAST_GOOD}", "git pull --ff-only"]
-    redeploy.append(f"{compose} up -d --build")
-    shown.append(f"{name} up -d --build")
-    app.scripts["redeploy"] = _script(redeploy, f"Redeploys the whole app {project.name}.")
-    app.commands["redeploy"] = shown
+    # A proxy that was not recreated keeps the old containers' addresses: restart it after anything behind it was rebuilt.
+    proxies = " ".join(shlex.quote(p) for p in project.proxies)
+    refresh = [f"{compose} restart {proxies}"] if proxies else []
+    refresh_shown = [f"{name} restart {' '.join(project.proxies)} (so it finds the new containers)"] if proxies else []
+    remember = f"git rev-parse HEAD > {LAST_GOOD}"
 
-    if git is not None:
+    redeploy, shown = [f"cd {folder}"], []
+    own = project.own.get("redeploy")
+    if own is not None:
+        # The app has its own deploy command: that is how it is really deployed, so it is what runs.
+        if git is not None:
+            redeploy.append(f"{remember} || true")
+            shown.append(f"remember the running commit in {LAST_GOOD}")
+        redeploy.append(own.line)
+        shown.append(own.shown)
+    else:
+        if git is not None:
+            if git.branch:
+                redeploy += [f"git checkout -q {shlex.quote(git.branch)}"]
+                shown.append(f"git checkout {git.branch}")
+            redeploy += [
+                'if [ -n "$(git status --porcelain --untracked-files=no)" ]; then echo "the folder has uncommitted changes, so nothing was pulled over them" >&2; exit 2; fi',
+                remember,
+                "git pull --ff-only",
+            ]
+            shown += ["stop if the folder has uncommitted changes", f"remember the running commit in {LAST_GOOD}", "git pull --ff-only"]
+        redeploy.append(f"{compose} up -d --build")
+        shown.append(f"{name} up -d --build")
+    app.scripts["redeploy"] = _script(redeploy + refresh, f"Redeploys the whole app {project.name}.")
+    app.commands["redeploy"] = shown + refresh_shown
+
+    own_back = project.own.get("rollback")
+    if own_back is not None:
+        app.scripts["rollback"] = _script([f"cd {folder}", own_back.line, *refresh], f"Rolls the whole app {project.name} back with the owner's own command.")
+        app.commands["rollback"] = [own_back.shown, *refresh_shown]
+    elif git is not None:
         rollback = [
             f"cd {folder}",
             f'[ -f {LAST_GOOD} ] || {{ echo "no earlier version is known: redeploy once through WatchDog first" >&2; exit 2; }}',
             f'PREV="$(cat {LAST_GOOD})"',
             'git checkout --detach "$PREV"',
             f"{compose} up -d --build",
+            *refresh,
         ]
         app.scripts["rollback"] = _script(rollback, f"Rolls the whole app {project.name} back to the version that was running before the last redeploy.")
-        app.commands["rollback"] = [f"git checkout --detach <the commit remembered in {LAST_GOOD}>", f"{name} up -d --build"]
+        app.commands["rollback"] = [f"git checkout --detach <the commit remembered in {LAST_GOOD}>", f"{name} up -d --build", *refresh_shown]
 
     runbooks = [app]
     for service, container in sorted(project.services.items()):
         one = Runbook(target=container, kind="service", project=project.name, owner=project.owner, verify=[])
-        one.scripts["redeploy"] = _script([f"cd {folder}", f"{compose} up -d --build {shlex.quote(service)}"], f"Rebuilds and restarts the service {service} of {project.name}.")
-        one.commands["redeploy"] = [f"{name} up -d --build {service}"]
+        # Rebuilding a service behind the proxy changes its address too; rebuilding the proxy itself needs nothing more.
+        after = [] if service in project.proxies else refresh
+        after_shown = [] if service in project.proxies else refresh_shown
+        one.scripts["redeploy"] = _script([f"cd {folder}", f"{compose} up -d --build {shlex.quote(service)}", *after], f"Rebuilds and restarts the service {service} of {project.name}.")
+        one.commands["redeploy"] = [f"{name} up -d --build {service}", *after_shown]
         runbooks.append(one)
     return runbooks
 

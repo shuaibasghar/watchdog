@@ -213,3 +213,134 @@ def test_the_report_reads_the_saved_profile_and_is_sent_now_and_then(tmp_path):
     clock = [0.0]
     reporter = RunbooksReporter(lambda: {"runbooks": []}, lambda: clock[0])
     assert reporter.read() is not None and reporter.read() is None
+
+
+# ---- what is already set up on the server: the env file, the web server in front, the owner's own deploy commands
+
+class DockerWithImages(Docker):
+    def __init__(self, labels, images):
+        super().__init__(labels)
+        self.images = images
+
+    def inspect(self, name):
+        info = super().inspect(name)
+        return ContainerInfo(labels=info.labels, running=True, restarting=False, health=None, name=name, image=self.images.get(name, ""))
+
+
+def test_the_env_file_and_the_web_server_in_front_are_learned_from_the_labels_and_the_image():
+    env = {"com.docker.compose.project.environment_file": "/srv/shop/.env.production,relative.env,/srv/shop/missing.env"}
+    docker = DockerWithImages(
+        {"shop-web-1": {**labels(), **env}, "shop-nginx-1": {**labels(service="nginx"), **env}, "shop-edge-1": {**labels(service="edge"), **env}},
+        {"shop-edge-1": "traefik:v3.1", "shop-web-1": "shop-web"},
+    )
+    [found] = discover_projects(docker, ["shop-web-1", "shop-nginx-1", "shop-edge-1"], lambda a: (1, ""), lambda p: True, lambda p: "deploy",
+                                is_file=lambda f: f.endswith(".production"), own=lambda folder, owner: {})
+    assert found.env_files == ["/srv/shop/.env.production"] and found.proxies == ["edge", "nginx"]
+
+
+def test_after_a_rebuild_the_web_server_in_front_is_restarted_so_it_finds_the_new_containers():
+    p = project(services={"web": "shop-web-1", "nginx": "shop-nginx-1"}, proxies=["nginx"], env_files=["/srv/shop/.env.production"])
+    app, nginx, web = plan_runbooks(p, COMPOSE)
+    words = "/usr/bin/docker compose --env-file /srv/shop/.env.production -f /srv/shop/docker-compose.yml"
+    redeploy = app.scripts["redeploy"]
+    assert redeploy.index(f"{words} up -d --build") < redeploy.index(f"{words} restart nginx")
+    assert f"{words} restart nginx" in app.scripts["rollback"]
+    assert app.commands["redeploy"][-2:] == ["docker compose --env-file .env.production up -d --build", "docker compose --env-file .env.production restart nginx (so it finds the new containers)"]
+    # Rebuilding a service behind it changes its address too; rebuilding the web server itself needs nothing more.
+    assert "restart nginx" in web.scripts["redeploy"] and "compose.yml restart" not in nginx.scripts["redeploy"]
+
+
+def test_without_a_web_server_in_front_nothing_extra_is_restarted():
+    app = plan_runbooks(project(), COMPOSE)[0]
+    assert "compose.yml restart" not in app.scripts["redeploy"] and app.commands["redeploy"][-1] == "docker compose up -d --build"
+
+
+def test_the_owners_own_deploy_and_rollback_commands_are_used_instead_of_the_templates():
+    from collector.profile import OwnCommand
+
+    own = {"redeploy": OwnCommand("./scripts/deploy.sh", "your own scripts/deploy.sh"), "rollback": OwnCommand("make rollback", "your own Makefile: make rollback")}
+    app = plan_runbooks(project(own=own, proxies=["nginx"], services={"web": "shop-web-1", "nginx": "shop-nginx-1"}), COMPOSE)[0]
+    redeploy = app.scripts["redeploy"]
+    assert "./scripts/deploy.sh" in redeploy and "git pull" not in redeploy and "up -d --build" not in redeploy
+    assert f"git rev-parse HEAD > {LAST_GOOD} || true" in redeploy and redeploy.index("./scripts/deploy.sh") < redeploy.index("restart nginx")
+    assert app.commands["redeploy"][1] == "your own scripts/deploy.sh"
+    assert "make rollback" in app.scripts["rollback"] and "git checkout" not in app.scripts["rollback"]
+
+
+def _stat(mode, uid=1000):
+    return type("St", (), {"st_mode": mode, "st_uid": uid})()
+
+
+def test_the_owners_own_commands_are_found_and_unsafe_files_are_not_used():
+    from collector.profile import find_own_commands
+
+    REG = 0o100000
+    files = {
+        "/srv/shop/scripts/deploy.sh": _stat(REG | 0o755),
+        "/srv/shop/rollback.sh": _stat(REG | 0o666),  # anybody may change it: not used
+        "/srv/shop/Makefile": _stat(REG | 0o644),
+    }
+
+    def lstat(path):
+        if path in files:
+            return files[path]
+        raise FileNotFoundError(path)
+
+    found = find_own_commands("/srv/shop", "deploy", lstat=lstat, read=lambda p: "build:\n\tdocker build .\nrollback:\n\t./back.sh\nX := 1\n", user_of=lambda uid: "deploy")
+    assert found["redeploy"].line == "./scripts/deploy.sh" and found["rollback"].line == "make rollback"
+    # Not executable: run with sh. Owned by somebody else: not used.
+    files["/srv/shop/scripts/deploy.sh"] = _stat(REG | 0o644)
+    assert find_own_commands("/srv/shop", "deploy", lstat=lstat, read=lambda p: "", user_of=lambda uid: "deploy")["redeploy"].line == "sh ./scripts/deploy.sh"
+    assert find_own_commands("/srv/shop", "deploy", lstat=lstat, read=lambda p: "", user_of=lambda uid: "mallory") == {}
+    # A variable named deploy (deploy := x) is not a target.
+    assert "redeploy" not in find_own_commands("/srv/x", "deploy", lstat=lambda p: files["/srv/shop/Makefile"] if p.endswith("Makefile") else (_ for _ in ()).throw(FileNotFoundError()), read=lambda p: "deploy := yes\n", user_of=lambda uid: "deploy")
+
+
+def _fs(files, texts=None):
+    """A tiny file system for find_own_commands: path -> stat, and the text of the ones that are read."""
+    def lstat(path):
+        if path in files:
+            return files[path]
+        raise FileNotFoundError(path)
+
+    return dict(lstat=lstat, read=lambda p: (texts or {}).get(p, ""), user_of=lambda uid: "deploy", home_of=lambda owner: "/home/deploy", real=lambda p: p)
+
+
+def test_a_command_named_after_the_folder_is_the_owners_deploy_command():
+    from collector.profile import find_own_commands
+
+    REG = 0o100000
+    found = find_own_commands("/home/deploy/production", "deploy", **_fs({"/usr/local/bin/deploy-production": _stat(REG | 0o755, 0)}))
+    assert found["redeploy"].line == "/usr/local/bin/deploy-production" and "deploy-production" in found["redeploy"].shown
+    # In the owner's own ~/bin it is found too, and it wins over a deploy.sh in the folder.
+    found = find_own_commands("/home/deploy/production", "deploy", **_fs({
+        "/home/deploy/bin/deploy-production": _stat(REG | 0o755), "/home/deploy/production/deploy.sh": _stat(REG | 0o755),
+    }))
+    assert found["redeploy"].line == "/home/deploy/bin/deploy-production"
+    # Not executable, or anybody may change it: not used.
+    assert find_own_commands("/home/deploy/production", "deploy", **_fs({"/usr/local/bin/deploy-production": _stat(REG | 0o644, 0)})) == {}
+    assert find_own_commands("/home/deploy/production", "deploy", **_fs({"/usr/local/bin/deploy-production": _stat(REG | 0o777, 0)})) == {}
+
+
+def test_an_alias_or_a_function_in_the_shell_files_is_run_through_that_shell():
+    from collector.profile import find_own_commands
+
+    REG = 0o100000
+    rc = {"/home/deploy/.bashrc": _stat(REG | 0o644)}
+    alias = "alias deploy-production='cd ~/production && git fetch origin main && git reset --hard FETCH_HEAD && docker compose up -d --build'"
+    found = find_own_commands("/home/deploy/production", "deploy", **_fs(rc, {"/home/deploy/.bashrc": "# mine" + chr(10) + alias + chr(10)}))
+    assert found["redeploy"].line == "HOME=/home/deploy bash -ic deploy-production" and found["redeploy"].shown == "your own command deploy-production (from ~/.bashrc)"
+    function = "deploy-production() {" + chr(10) + "  docker compose up -d --build" + chr(10) + "}"
+    found = find_own_commands("/home/deploy/production", "deploy", **_fs({"/home/deploy/.profile": _stat(REG | 0o644)}, {"/home/deploy/.profile": function}))
+    assert found["redeploy"].line == "HOME=/home/deploy bash -lic deploy-production"
+    # Another name, or a file somebody else may change, is not used.
+    other = find_own_commands("/home/deploy/production", "deploy", **_fs(rc, {"/home/deploy/.bashrc": "alias deploy-staging='x'"}))
+    assert other == {}
+    assert find_own_commands("/home/deploy/production", "deploy", **_fs({"/home/deploy/.bashrc": _stat(REG | 0o666)}, {"/home/deploy/.bashrc": alias})) == {}
+
+
+def test_a_folder_with_an_odd_name_gives_no_command_name():
+    from collector.profile import find_own_commands
+
+    REG = 0o100000
+    assert find_own_commands("/srv/my app", "deploy", **_fs({"/usr/local/bin/deploy-my app": _stat(REG | 0o755, 0)})) == {}
