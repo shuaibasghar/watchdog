@@ -196,6 +196,20 @@ body::before {
   animation: pop-in 0.45s cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 
+@keyframes drawer-left {
+  from {
+    opacity: 0;
+    transform: translateX(-24px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.drawer-left {
+  animation: drawer-left 0.35s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
 @keyframes slide-in {
   from {
     opacity: 0;
@@ -417,6 +431,50 @@ body::before {
   transform-origin: 50% 50%;
   animation: wd-blink 3.2s ease-in-out infinite;
 }
+/* A light that slides across the dog's glasses now and then. */
+.wd-glint {
+  animation: wd-glint 3.6s ease-in-out infinite;
+}
+@keyframes wd-glint {
+  0%, 55% { transform: translateX(-10px); opacity: 0; }
+  62% { opacity: 1; }
+  85%, 100% { transform: translateX(34px); opacity: 0; }
+}
+
+/* ---- the 3D pieces of the Agent runs page ------------------------------------------------------------------------- */
+
+/* A block that stands out of the page: a top face, a darker side underneath (box-shadow) and a soft shadow on the floor. */
+.block3d {
+  position: relative;
+  transform: perspective(700px) rotateX(14deg);
+  transform-origin: 50% 100%;
+  box-shadow: 0 6px 0 var(--side, #c7d2fe), 0 14px 22px -8px rgba(15, 23, 42, 0.35);
+  transition: transform 0.35s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.35s ease;
+}
+.block3d:hover {
+  transform: perspective(700px) rotateX(6deg) translateY(-3px);
+}
+.block3d-on {
+  transform: perspective(700px) rotateX(4deg) translateY(-6px) scale(1.06);
+  box-shadow: 0 8px 0 var(--side, #3730a3), 0 22px 34px -10px rgba(79, 70, 229, 0.65);
+}
+/* The data flowing along a link of the pipeline. */
+@keyframes flow {
+  to { stroke-dashoffset: -16; }
+}
+.flow {
+  animation: flow 0.8s linear infinite;
+}
+/* A trace bar that is still growing (the part working now). */
+@keyframes grow-stripes {
+  to { background-position: 28px 0; }
+}
+.bar-live {
+  background-image: repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.35) 0 7px, transparent 7px 14px);
+  background-size: 28px 28px;
+  animation: grow-stripes 0.7s linear infinite;
+}
+
 .wd-tongue {
   transform-box: fill-box;
   transform-origin: 50% 0%;
@@ -487,6 +545,144 @@ body::before {
   }
 }
 
+/* ---- the action spotlight (components/ui/toast.tsx) ------------------------------------------------------------------ */
+
+@keyframes spot-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.spot-fade { animation: spot-fade 0.3s ease-out both; }
+
+@keyframes spot-in {
+  0% { opacity: 0; transform: translateY(40px) scale(0.82) rotateX(14deg); }
+  60% { opacity: 1; transform: translateY(-6px) scale(1.02) rotateX(0); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+.spot-in { animation: spot-in 0.6s cubic-bezier(0.2, 0.9, 0.25, 1) both; transform-origin: 50% 70%; }
+
+@keyframes spot-burst {
+  0% { opacity: 0; transform: scale(0.15); }
+  40% { opacity: 1; }
+  100% { opacity: 0.75; transform: scale(1); }
+}
+.spot-burst { animation: spot-burst 0.9s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+
+@keyframes spot-ripple {
+  0% { opacity: 0.45; transform: scale(0.8); }
+  100% { opacity: 0; transform: scale(1.9); }
+}
+.spot-ripple { animation: spot-ripple 1.8s cubic-bezier(0.2, 0.7, 0.3, 1) infinite; }
+
+@keyframes spot-medal {
+  0% { transform: scale(0) rotate(-120deg); }
+  70% { transform: scale(1.12) rotate(8deg); }
+  100% { transform: scale(1) rotate(0); }
+}
+.spot-medal { animation: spot-medal 0.7s 0.15s cubic-bezier(0.34, 1.56, 0.64, 1) both; }
+
+@keyframes spot-icon {
+  0% { opacity: 0; transform: scale(0.3); }
+  100% { opacity: 1; transform: scale(1); }
+}
+.spot-icon { animation: spot-icon 0.45s 0.45s cubic-bezier(0.34, 1.56, 0.64, 1) both; }
+
+@keyframes bell-swing {
+  0%, 60%, 100% { transform: rotate(0); }
+  10% { transform: rotate(18deg); }
+  20% { transform: rotate(-16deg); }
+  30% { transform: rotate(12deg); }
+  40% { transform: rotate(-8deg); }
+  50% { transform: rotate(4deg); }
+}
+.bell-swing { animation: bell-swing 1.6s 0.5s ease-in-out infinite; transform-origin: 50% 10%; }
+
+@keyframes spot-confetti {
+  0% { opacity: 0; transform: translate(0, 40px) rotate(0); }
+  15% { opacity: 1; }
+  100% { opacity: 0; transform: translate(var(--dx), calc(var(--dy) + 40px)) rotate(var(--rot)); }
+}
+.spot-confetti { animation: spot-confetti 1.2s 0.35s cubic-bezier(0.15, 0.7, 0.3, 1) both; }
+
+@keyframes spot-drift {
+  0%, 100% { transform: translate(0, 0); }
+  50% { transform: translate(14px, -10px); }
+}
+.spot-drift { animation: spot-drift 6s ease-in-out infinite; }
+
+@keyframes spot-wave {
+  0%, 100% { transform: translateX(0); }
+  50% { transform: translateX(-24px); }
+}
+.spot-wave { animation: spot-wave 5s ease-in-out infinite; }
+
+@keyframes spot-countdown {
+  from { transform: scaleX(1); }
+  to { transform: scaleX(0); }
+}
+.spot-countdown { animation-name: spot-countdown; animation-timing-function: linear; animation-fill-mode: both; }
+
+/* A checkbox that was just ticked sends out one ring. */
+@keyframes ping-once {
+  0% { opacity: 0.8; transform: scale(1); }
+  100% { opacity: 0; transform: scale(1.9); }
+}
+.ping-once { animation: ping-once 0.5s ease-out both; }
+
+/* ---- scrollbars ------------------------------------------------------------------------------------------------------ */
+
+/* Slim, rounded, in the brand colour; the track is invisible so a scrollbar never looks like a frame (Firefox and the rest). */
+html {
+  scrollbar-gutter: stable;
+}
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(79, 70, 229, 0.35) transparent;
+}
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background: linear-gradient(180deg, rgba(99, 102, 241, 0.45), rgba(13, 148, 136, 0.45)) padding-box;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: linear-gradient(180deg, rgba(79, 70, 229, 0.75), rgba(13, 148, 136, 0.75)) padding-box;
+}
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+/* Inside panels the bar shows only while the pointer is over them, so lists stay clean. */
+.scroll-soft {
+  scrollbar-color: transparent transparent;
+}
+.scroll-soft:hover,
+.scroll-soft:focus-within {
+  scrollbar-color: rgba(79, 70, 229, 0.35) transparent;
+}
+.scroll-soft::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.scroll-soft::-webkit-scrollbar-thumb {
+  border-width: 1px;
+  background: transparent;
+}
+.scroll-soft:hover::-webkit-scrollbar-thumb {
+  background: rgba(99, 102, 241, 0.4) padding-box;
+}
+/* No bar at all (the menu strip on phones scrolls sideways with a swipe). */
+.no-scrollbar {
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
 /* People who ask their system for less motion get none of it (HCI: user control). */
 @media (prefers-reduced-motion: reduce) {
   *,
@@ -501,7 +697,3 @@ body::before {
   }
 }
 
-* {
-  scrollbar-width: thin;
-  scrollbar-color: rgba(79, 70, 229, 0.25) transparent;
-}

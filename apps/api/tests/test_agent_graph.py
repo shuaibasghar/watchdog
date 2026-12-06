@@ -409,6 +409,7 @@ def test_a_run_and_every_step_are_saved_with_tokens_and_cost(db, ctx):
     assert run["id"] == result.run_id and run["outcome"] == "answered" and run["status"] == "completed"
     assert run["input"] == "Why is it down?" and run["channel"] == "web" and run["finished_at"]
     assert run["prompt_tokens"] == 500 and run["completion_tokens"] == 100 and run["cost_usd"] > 0
+    assert run["model"] == "gpt-4o-mini" and "provider" not in run  # the scripted model names no provider
     steps = db.rows("agent_steps")
     assert [s["step_index"] for s in steps] == list(range(1, len(steps) + 1))
     assert [s["step_type"] for s in steps] == ["intent", "tool", "rank", "gate", "policy", "critic", "reply"]

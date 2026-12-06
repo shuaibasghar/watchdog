@@ -107,7 +107,8 @@ LIVE_TOOLS: tuple[LiveTool, ...] = (
     LiveTool("docker_inspect", "Everything about ONE container: state, exit code, OOM killed, health checks with their output, restart count and policy, "
              "command, working folder, environment variable NAMES (never values), ports, volumes and bind mounts, networks, memory and CPU limits, "
              "Compose project and folder. Use it for why a container stopped or restarts, or how it is set up.",
-             ContainerArgs, lambda d: f"{d.get('name')}: {(d.get('state') or {}).get('status')}, {d.get('restart_count')} restarts"),
+             ContainerArgs, lambda d: f"{d.get('name')}: {(d.get('state') or {}).get('status')}, started {(d.get('state') or {}).get('started_minutes_ago')} min ago, "
+             f"{d.get('restart_count')} automatic restarts (a restart by hand is not counted)"),
     LiveTool("docker_stats", "Live resource use per container: CPU, memory and its limit, network in and out, disk read and write, process count. "
              "Use it to find which container uses the CPU or memory.", MaybeContainerArgs, _count("containers", "container(s) measured")),
     LiveTool("docker_logs", "The recent log output of ONE container (all lines, not only errors), newest last, filtered by time, text or errors only. "

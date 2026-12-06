@@ -6,6 +6,7 @@
  */
 import type {
   AgentOutcome,
+  RunAction,
   AuditEntry,
   ChatAnswer,
   Command,
@@ -935,5 +936,22 @@ export function mapScan(row: ScanRow): ScanResult {
       ? (row.status as ScanResult["status"])
       : "unknown",
     responseMs: typeof row.response_ms === "number" ? row.response_ms : null,
+  };
+}
+
+/** A command row as the Agent runs page reads it (with its run, times and output). */
+export type RunCommandRow = {
+  id: string; run_id: string | null; action: string; target: string; params: Record<string, unknown> | null; status: string; reason: string | null;
+  requested_at: string; decided_at: string | null; decided_via: string | null; started_at: string | null; finished_at: string | null;
+  error: string | null; result: { output?: unknown } | null;
+};
+export const RUN_COMMAND_COLUMNS = "id,run_id,action,target,params,status,reason,requested_at,decided_at,decided_via,started_at,finished_at,error,result";
+
+export function mapRunAction(c: RunCommandRow): RunAction {
+  return {
+    id: c.id, code: c.id.replace(/-/g, "").slice(0, 6), action: c.action, target: c.target, detail: commandDetail(c.action, c.params), status: commandStatus(c.status),
+    reason: c.reason, requestedAt: c.requested_at, decidedAt: c.decided_at, decidedVia: c.decided_via === "whatsapp" || c.decided_via === "dashboard" ? c.decided_via : null,
+    startedAt: c.started_at, finishedAt: c.finished_at, error: c.error,
+    output: c.result && typeof c.result.output === "string" && c.result.output ? c.result.output : null,
   };
 }

@@ -13,6 +13,7 @@ import { describeDetected } from "@/lib/detected";
 import { usePeople, useRemoveSite, useRotateToken, useSetActions, useSetCodeAccess, useSetDeploys, useSites } from "./hooks";
 import { InstallCommand } from "./install-command";
 import { AiModelCard, AlertSettingsCard, AllowlistEditor, ChangeNumber, PeopleCard } from "./settings-extra";
+import { Switch } from "@/components/ui/checkbox";
 
 export function SettingsView() {
   const { session } = useSession();
@@ -169,24 +170,7 @@ function SiteSettings({ site }: { site: Site }) {
           <p className="font-medium">Allow actions</p>
           <p className="text-xs opacity-60">{verified ? "Let WatchDog ask you to approve a restart. Redeploy and rollback have their own switch below." : "Verify the domain first."}</p>
         </div>
-        <button
-          type="button"
-          role="switch"
-          aria-checked={site.actionsEnabled}
-          aria-label={`Allow actions on ${site.name}`}
-          disabled={!verified || setActions.isPending}
-          onClick={toggleActions}
-          className={`relative h-6 w-11 shrink-0 rounded-full transition-colors disabled:opacity-40 ${
-            site.actionsEnabled ? "bg-green-600" : "bg-foreground/30"
-          }`}
-        >
-          <span
-            aria-hidden
-            className={`absolute top-0.5 left-0.5 size-5 rounded-full bg-white transition-transform ${
-              site.actionsEnabled ? "translate-x-5" : ""
-            }`}
-          />
-        </button>
+        <Switch checked={site.actionsEnabled} label={`Allow actions on ${site.name}`} disabled={!verified} busy={setActions.isPending} onChange={() => toggleActions()} />
       </div>
 
       {verified && site.actionsEnabled && (
@@ -197,24 +181,7 @@ function SiteSettings({ site }: { site: Site }) {
               Runs the commands you wrote in the collector&apos;s deploy file on your server. Off until you turn it on, and each one still needs your approval.
             </p>
           </div>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={site.deploysEnabled}
-            aria-label={`Allow redeploy and rollback on ${site.name}`}
-            disabled={setDeploys.isPending}
-            onClick={toggleDeploys}
-            className={`relative h-6 w-11 shrink-0 rounded-full transition-colors disabled:opacity-40 ${
-              site.deploysEnabled ? "bg-green-600" : "bg-foreground/30"
-            }`}
-          >
-            <span
-              aria-hidden
-              className={`absolute top-0.5 left-0.5 size-5 rounded-full bg-white transition-transform ${
-                site.deploysEnabled ? "translate-x-5" : ""
-              }`}
-            />
-          </button>
+          <Switch checked={site.deploysEnabled} label={`Allow redeploy and rollback on ${site.name}`} busy={setDeploys.isPending} onChange={() => toggleDeploys()} />
         </div>
       )}
 
@@ -227,17 +194,7 @@ function SiteSettings({ site }: { site: Site }) {
               The collector also has to allow it (install command: &quot;Let the assistant read my code&quot;).
             </p>
           </div>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={site.codeAccess}
-            aria-label={`Let the assistant read the code of ${site.name}`}
-            disabled={setCode.isPending}
-            onClick={toggleCode}
-            className={`relative h-6 w-11 shrink-0 rounded-full transition-colors disabled:opacity-40 ${site.codeAccess ? "bg-green-600" : "bg-foreground/30"}`}
-          >
-            <span aria-hidden className={`absolute top-0.5 left-0.5 size-5 rounded-full bg-white transition-transform ${site.codeAccess ? "translate-x-5" : ""}`} />
-          </button>
+          <Switch checked={site.codeAccess} label={`Let the assistant read the code of ${site.name}`} busy={setCode.isPending} onChange={() => toggleCode()} />
         </div>
       )}
 

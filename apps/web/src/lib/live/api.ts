@@ -10,7 +10,9 @@ import { ApiError, apiFetch, apiStream } from "@/lib/api-client";
 import { RANGE_SETTINGS } from "@/lib/ranges";
 import { getSupabase } from "@/lib/supabase/client";
 import { roleOf } from "@/lib/agent-roles";
+import { providerOf } from "@/lib/ai-usage";
 import type {
+  AiUsage,
   AiProviderId,
   AiSettings,
   AlertSettings,
@@ -46,6 +48,9 @@ import type {
   AgentRunRecord,
 } from "@/types/dashboard";
 import {
+  RUN_COMMAND_COLUMNS,
+  mapRunAction,
+  type RunCommandRow,
   mapAgentAnswer,
   mapAgentStep,
   alertSettingsBody,
@@ -636,10 +641,11 @@ export async function getLiveActivity(): Promise<LiveActivity> {
 type RunRow = {
   id: string; site_id: string; channel: string; input: string; reply?: string | null; status: string; outcome: string | null; error: string | null;
   prompt_tokens: number | null; completion_tokens: number | null; cost_usd: number | string | null; started_at: string; finished_at: string | null;
+  provider?: string | null; model?: string | null;
 };
 type StepRow = { run_id: string; step_index: number; step_type: string; tool_name: string | null; tool_args: unknown; result_summary: string | null; duration_ms: number | null; created_at: string };
 
-function mapRun(row: RunRow, names: Map<string, string>, steps: StepRow[]): AgentRunRecord {
+function mapRun(row: RunRow, names: Map<string, string>, steps: StepRow[], commands: RunCommandRow[] = []): AgentRunRecord {
   return {
     id: row.id, site: names.get(row.site_id) ?? null,
     channel: row.channel === "whatsapp" || row.channel === "incident" ? row.channel : "web",
@@ -647,18 +653,20 @@ function mapRun(row: RunRow, names: Map<string, string>, steps: StepRow[]): Agen
     status: row.status === "running" ? "running" : row.status === "failed" ? "failed" : "completed",
     outcome: row.outcome, error: row.error,
     promptTokens: row.prompt_tokens ?? 0, completionTokens: row.completion_tokens ?? 0, costUsd: Number(row.cost_usd ?? 0) || 0,
+    provider: providerOf(row.provider, row.model), model: row.model ?? null,
     startedAt: row.started_at, finishedAt: row.finished_at,
     steps: steps
       .filter((s) => s.run_id === row.id)
       .sort((a, b) => a.step_index - b.step_index)
       .map((s) => {
-        const role = roleOf(s.step_type);
+        const role = roleOf(s.step_type, s.tool_name);
         return {
           index: s.step_index, type: s.step_type, agent: role.agent, by: role.by, tool: s.tool_name,
           args: s.tool_args && typeof s.tool_args === "object" && !Array.isArray(s.tool_args) ? (s.tool_args as Record<string, unknown>) : null,
           summary: s.result_summary ?? "", durationMs: s.duration_ms, at: s.created_at,
         };
       }),
+    actions: commands.filter((c) => c.run_id === row.id).map(mapRunAction).sort((a, b) => Date.parse(a.requestedAt) - Date.parse(b.requestedAt)),
   };
 }
 
@@ -668,10 +676,56 @@ const STEP_COLUMNS = "run_id,step_index,step_type,tool_name,tool_args,result_sum
 /** The latest messages and what the agent did for each (newest first), with all their steps. */
 export async function listAgentRuns(limit = 40): Promise<AgentRunRecord[]> {
   const db = getSupabase();
-  const [runsAnswer, names] = await Promise.all([db.from("agent_runs").select(RUN_COLUMNS).order("started_at", { ascending: false }).limit(limit), siteNames()]);
-  const runs = rows<RunRow>(runsAnswer as Answer<RunRow[]>);
+  const [runs, names] = await Promise.all([
+    withModelColumns<RunRow>((model) => db.from("agent_runs").select(RUN_COLUMNS + model).order("started_at", { ascending: false }).limit(limit)),
+    siteNames(),
+  ]);
   if (runs.length === 0) return [];
-  const stepsAnswer = await db.from("agent_steps").select(STEP_COLUMNS).in("run_id", runs.map((r) => r.id)).order("step_index").limit(2000);
+  const ids = runs.map((r) => r.id);
+  const [stepsAnswer, commands] = await Promise.all([
+    db.from("agent_steps").select(STEP_COLUMNS).in("run_id", ids).order("step_index").limit(2000),
+    optional<RunCommandRow>(db.from("commands").select(RUN_COMMAND_COLUMNS).in("run_id", ids).limit(500)),
+  ]);
   const steps = rows<StepRow>(stepsAnswer as Answer<StepRow[]>);
-  return runs.map((r) => mapRun(r, names, steps));
+  return runs.map((r) => mapRun(r, names, steps, commands));
+}
+
+/**
+ * Asks with the provider and model columns (migration 0049) and, when the database does not have them yet, asks again without them,
+ * so the page still works before the migration is pushed.
+ */
+async function withModelColumns<T>(ask: (modelColumns: string) => PromiseLike<unknown>): Promise<T[]> {
+  const first = (await ask(",provider,model")) as Answer<T[]>;
+  if (!first.error) return first.data ?? [];
+  return rows<T>((await ask("")) as Answer<T[]>);
+}
+
+// ---- the language model's use: tokens and cost per provider and model
+
+/** How many runs the usage page reads at most (the newest first). */
+const USAGE_LIMIT = 5000;
+
+export async function getAiUsage(days = 30): Promise<AiUsage> {
+  const db = getSupabase();
+  const since = new Date(Date.now() - days * 86_400_000).toISOString();
+  const [list, current] = await Promise.all([
+    withModelColumns<RunRow>((model) =>
+      db.from("agent_runs").select("channel,status,prompt_tokens,completion_tokens,cost_usd,started_at" + model).gte("started_at", since).order("started_at", { ascending: false }).limit(USAGE_LIMIT),
+    ),
+    getAiSettings().then((s) => ({ provider: s.provider, model: s.model })).catch(() => null),
+  ]);
+  return {
+    days,
+    current,
+    rows: list.map((r) => ({
+      at: r.started_at,
+      provider: providerOf(r.provider, r.model),
+      model: r.model ?? null,
+      channel: r.channel === "whatsapp" || r.channel === "incident" ? r.channel : "web",
+      failed: r.status === "failed",
+      promptTokens: r.prompt_tokens ?? 0,
+      completionTokens: r.completion_tokens ?? 0,
+      costUsd: Number(r.cost_usd ?? 0) || 0,
+    })),
+  };
 }

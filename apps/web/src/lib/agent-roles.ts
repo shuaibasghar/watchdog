@@ -16,6 +16,33 @@ export const STEP_ROLES: Record<string, { agent: string; by: AgentRunStep["by"];
 /** The pipeline in order, as drawn on the runs page. */
 export const PIPELINE = ["intent", "tool", "rank", "gate", "policy", "critic", "reply"] as const;
 
-export function roleOf(type: string) {
+/** The part that did a step. A typed owner command (approve CODE, status, pending...) is handled in code, without a model. */
+export function roleOf(type: string, tool?: string | null) {
+  if (tool?.startsWith("owner_command:")) {
+    return type === "approval"
+      ? { agent: "Owner approval", by: "owner" as const, what: "the owner approved or rejected a request by typing its code" }
+      : { agent: "Command handler", by: "code" as const, what: "a typed command, answered in code without an AI model" };
+  }
   return STEP_ROLES[type] ?? { agent: type, by: "code" as const, what: "" };
+}
+
+/** What a run that is still working is most likely doing now, from the last step it finished (steps are saved when they end). */
+export function nextStepAfter(type: string | undefined): string {
+  switch (type) {
+    case undefined:
+      return "intent";
+    case "intent":
+    case "tool":
+      return "tool";
+    case "rank":
+      return "gate";
+    case "gate":
+      return "policy";
+    case "policy":
+      return "critic";
+    case "critic":
+      return "reply";
+    default:
+      return "reply";
+  }
 }

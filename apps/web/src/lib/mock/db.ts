@@ -7,6 +7,8 @@
  */
 import type {
   AiProviderId,
+  AiUsage,
+  RunAction,
   AiSettings,
   AlertSettings,
   AuditEntry,
@@ -1166,6 +1168,17 @@ function demoStep(index: number, type: string, at: number, summary: string, tool
   return { index, type, agent: role.agent, by: role.by, tool, args, summary, durationMs, at: iso(at) };
 }
 
+function demoAction(
+  id: string, action: string, target: string, detail: string | null, status: RunAction["status"], requestedAt: number, decidedAt: number | null,
+  decidedVia: RunAction["decidedVia"] = null, startedAt: number | null = null, finishedAt: number | null = null, output: string | null = null,
+): RunAction {
+  return {
+    id, code: id.replace(/-/g, "").slice(0, 6), action, target, detail, status, reason: "the owner asked", requestedAt: iso(requestedAt),
+    decidedAt: decidedAt === null ? null : iso(decidedAt), decidedVia, startedAt: startedAt === null ? null : iso(startedAt),
+    finishedAt: finishedAt === null ? null : iso(finishedAt), output, error: null,
+  };
+}
+
 export async function listAgentRuns(): Promise<AgentRunRecord[]> {
   await sleep(150);
   const now = Date.now();
@@ -1185,12 +1198,15 @@ export async function listAgentRuns(): Promise<AgentRunRecord[]> {
     id: `run-live-${Math.floor(now / 32000)}`, site: "Acme Shop", channel: "whatsapp", input: "shop itni slow kyun hai?",
     reply: phase >= 7 ? "Maine logs aur code check kiye: orders ka query database par ruk raha hai (src/api/orders.ts line 88) [E3, E4]. Index lagane se ye theek ho sakta hai." : null,
     status: phase >= 7 ? "completed" : "running", outcome: phase >= 7 ? "answered" : null, error: null,
-    promptTokens: 1800 + phase * 2100, completionTokens: 120 + phase * 90, costUsd: 0.0009 * (phase + 1),
+    promptTokens: 1800 + phase * 2100, completionTokens: 120 + phase * 90, costUsd: 0.0009 * (phase + 1), provider: "openai", model: "gpt-4o-mini",
     startedAt: iso(started), finishedAt: phase >= 7 ? iso(started + 25000) : null,
     steps: liveSteps.slice(0, Math.max(1, phase + 1)),
+    actions: [],
   };
-  const done = (id: string, minutesAgo: number, channel: AgentRunRecord["channel"], input: string, reply: string, outcome: string, steps: AgentRunStep[]): AgentRunRecord => ({
+  const done = (id: string, minutesAgo: number, channel: AgentRunRecord["channel"], input: string, reply: string, outcome: string, steps: AgentRunStep[], actions: RunAction[] = []): AgentRunRecord => ({
+    actions,
     id, site: "Acme Shop", channel, input, reply, status: "completed", outcome, error: null, promptTokens: 9400, completionTokens: 610, costUsd: 0.0041,
+    provider: channel === "whatsapp" ? "anthropic" : "openai", model: channel === "whatsapp" ? "claude-haiku-5-5" : "gpt-4o-mini",
     startedAt: iso(now - minutesAgo * MINUTE), finishedAt: iso(now - minutesAgo * MINUTE + 14000), steps,
   });
   const t = (m: number, s: number) => now - m * MINUTE + s * 1000;
@@ -1201,13 +1217,18 @@ export async function listAgentRuns(): Promise<AgentRunRecord[]> {
       demoStep(2, "tool", t(6, 2), "acme-worker is restarting, 4 restarts so far", "get_container_status", {}, 120),
       demoStep(3, "policy", t(6, 3), "allowed: asked the owner to approve restart_container on acme-worker", null, null, 15),
       demoStep(4, "reply", t(6, 6), "I asked for your approval: restart acme-worker...", null, null, 2400),
-    ]),
+    ], [demoAction("c1a2b3c4-0000-4000-8000-000000000001", "restart_container", "acme-worker", null, "pending_approval", t(6, 4), null)]),
     done("run-d2", 22, "whatsapp", "nginx reload kro", "Request 3fa9c1 bheji hai: `systemctl reload nginx`. Approve karein to chalegi.", "answered", [
       demoStep(1, "intent", t(22, 1), "action: not a named action, the agent prepares it", null, null, 640),
       demoStep(2, "tool", t(22, 3), "nginx -t: syntax is ok", "webserver_config", { server: "nginx" }, 900),
       demoStep(3, "tool", t(22, 5), "asked the owner to approve request 3fa9c1", "request_command", { command: "systemctl reload nginx", reason: "the owner asked" }, 60),
       demoStep(4, "critic", t(22, 7), "ok: the draft matches the facts", null, null, 1100),
       demoStep(5, "reply", t(22, 9), "Request 3fa9c1 bheji hai...", null, null, 1900),
+    ], [
+      demoAction("3fa9c1d2-0000-4000-8000-000000000002", "run_command", "cmd-7d1e0c9a2b", "$ systemctl reload nginx", "succeeded", t(22, 5), t(20, 0), "whatsapp", t(20, 3), t(20, 4), "exit code 0"),
+    ]),
+    done("run-d4", 20, "whatsapp", "approve 3fa9c1", "Approved: Run a command on the server on Acme Shop. The collector runs it next.", "answered", [
+      { index: 1, type: "approval", agent: "Owner approval", by: "owner", tool: "owner_command:approve", args: { code: "3fa9c1", action: "run_command" }, summary: "The owner approved request 3fa9c1: Run a command on the server on Acme Shop. The collector runs it next.", durationMs: 4, at: iso(t(20, 0)) },
     ]),
     done("run-d3", 75, "web", "how is my site?", "Acme Shop is up: CPU 34%, memory 58%, reply 210 ms [E1].", "answered", [
       demoStep(1, "intent", t(75, 1), "status: asks how the site is", null, null, 500),
@@ -1215,4 +1236,29 @@ export async function listAgentRuns(): Promise<AgentRunRecord[]> {
       demoStep(3, "reply", t(75, 4), "Acme Shop is up...", null, null, 1500),
     ]),
   ];
+}
+
+/** A month of made-up runs: mostly OpenAI, with some Claude runs from a week when the owner tried it. Fixed numbers (no Math.random). */
+export async function getAiUsage(days = 30): Promise<AiUsage> {
+  await sleep(200);
+  const now = Date.now();
+  const rows: AiUsage["rows"] = [];
+  const channels: AiUsage["rows"][number]["channel"][] = ["web", "whatsapp", "whatsapp", "incident"];
+  for (let i = 0; i < 160; i++) {
+    const hoursAgo = (i * 37) % (30 * 24) + (i % 5) * 0.3;
+    const claude = hoursAgo > 7 * 24 && hoursAgo < 14 * 24;
+    const prompt = 3200 + ((i * 977) % 9000);
+    const completion = 180 + ((i * 131) % 700);
+    rows.push({
+      at: iso(now - hoursAgo * 3_600_000),
+      provider: claude ? "anthropic" : "openai",
+      model: claude ? (i % 3 === 0 ? "claude-sonnet-5-5" : "claude-haiku-5-5") : i % 7 === 0 ? "gpt-4o" : "gpt-4o-mini",
+      channel: channels[i % channels.length],
+      failed: i % 23 === 0,
+      promptTokens: prompt,
+      completionTokens: completion,
+      costUsd: claude ? 0 : Math.round(((prompt * 0.15 + completion * 0.6) / 1_000_000) * 1e6) / 1e6,
+    });
+  }
+  return { days, rows: rows.filter((r) => Date.parse(r.at) >= now - days * 86_400_000), current: { ...demoAi } };
 }

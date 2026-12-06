@@ -223,10 +223,29 @@ def test_a_command_in_the_chat_is_answered_without_the_model(chat):
     client, db, llm = chat
     cid = pending(db, now=datetime.now(timezone.utc))
     r = client.post("/agent/ask", json={"question": "pending"}).json()
-    assert r["outcome"] == "command" and r["run_id"] is None and r["requests"][0]["id"] == cid and r["usage"]["prompt_tokens"] == 0
-    assert llm.calls == [] and db.rows("agent_runs") == []
+    assert r["outcome"] == "command" and r["requests"][0]["id"] == cid and r["usage"]["prompt_tokens"] == 0
+    assert llm.calls == []
     done = client.post("/agent/ask", json={"question": f"approve {oc.code_of(cid)}"}).json()
     assert done["outcome"] == "command" and db.rows("commands")[0]["status"] == "approved" and llm.calls == []
+
+
+def test_every_command_message_is_saved_as_a_run_with_one_step_by_code(chat):
+    client, db, _ = chat
+    cid = pending(db, now=datetime.now(timezone.utc))
+    first = client.post("/agent/ask", json={"question": "pending"}).json()
+    client.post("/agent/ask", json={"question": f"approve {oc.code_of(cid)}"})
+    runs, steps = db.rows("agent_runs"), db.rows("agent_steps")
+    assert [r["input"] for r in runs] == ["pending", f"approve {oc.code_of(cid)}"] and first["run_id"] == runs[0]["id"]
+    assert all(r["status"] == "completed" and r["outcome"] == "answered" and r["prompt_tokens"] == 0 and r["channel"] == "web" and r["site_id"] == str(SITE) for r in runs)
+    assert [(s["step_type"], s["tool_name"]) for s in steps] == [("reply", "owner_command:pending"), ("approval", "owner_command:approve")]
+    assert "approved request" in steps[1]["result_summary"] and oc.code_of(cid) in steps[1]["result_summary"]
+    assert "provider" not in runs[0] and "model" not in runs[0]
+
+
+def test_an_account_without_a_site_saves_no_run_and_the_reply_still_comes():
+    db = FakeDB()
+    reply = oc.handle(db, USER_OBJ, "help", NOW)
+    assert oc.record(db, USER_OBJ, "help", reply, channel="whatsapp") is None and db.rows("agent_runs") == []
 
 
 def test_a_command_needs_no_openai_key_at_all(chat, monkeypatch):

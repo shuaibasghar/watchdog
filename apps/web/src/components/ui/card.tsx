@@ -1,3 +1,4 @@
+import { CircleArrowDown, CircleCheck, CircleHelp, Gauge, Siren, type LucideIcon } from "lucide-react";
 import { CountUp, Tilt } from "@/components/ui/tilt";
 
 export function Card({ className = "", children }: { className?: string; children: React.ReactNode }) {
@@ -8,37 +9,12 @@ export function Card({ className = "", children }: { className?: string; childre
 export type StatTone = "up" | "down" | "degraded" | "unknown" | "incidents";
 
 /** Each tone has a colour AND an icon, so the meaning never rests on colour alone (WCAG 1.4.1). */
-const STAT_TONES: Record<StatTone, { value: string; chip: string; card: string; icon: React.ReactNode }> = {
-  up: {
-    value: "text-cyan",
-    chip: "from-indigo-500 to-teal-500",
-    card: "",
-    icon: <path className="draw" d="M5 12.5l4.5 4.5L19 7.5" />,
-  },
-  down: {
-    value: "text-neon-red",
-    chip: "from-red-500 to-rose-600",
-    card: "glow-critical",
-    icon: <path className="draw" d="M12 5v14M5.5 12.5L12 19l6.5-6.5" />,
-  },
-  degraded: {
-    value: "text-neon-amber",
-    chip: "from-amber-400 to-orange-500",
-    card: "",
-    icon: <path className="draw" d="M3 17l6-6 4 4 8-8M15 7h6v6" />,
-  },
-  unknown: {
-    value: "text-dim",
-    chip: "from-slate-400 to-slate-500",
-    card: "",
-    icon: <path className="draw" d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14M12 17.5h.01" />,
-  },
-  incidents: {
-    value: "text-neon-red",
-    chip: "from-pink-500 to-red-500",
-    card: "glow-critical",
-    icon: <path className="draw" d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 0 1-3.4 0" />,
-  },
+const STAT_TONES: Record<StatTone, { value: string; chip: string; card: string; Icon: LucideIcon }> = {
+  up: { value: "text-emerald-700", chip: "from-emerald-500 to-teal-500", card: "", Icon: CircleCheck },
+  down: { value: "text-neon-red", chip: "from-red-500 to-rose-600", card: "glow-critical", Icon: CircleArrowDown },
+  degraded: { value: "text-neon-amber", chip: "from-amber-400 to-orange-500", card: "", Icon: Gauge },
+  unknown: { value: "text-slate-700", chip: "from-slate-500 to-slate-600", card: "", Icon: CircleHelp },
+  incidents: { value: "text-neon-red", chip: "from-pink-500 to-red-500", card: "glow-critical", Icon: Siren },
 };
 
 /**
@@ -51,38 +27,49 @@ export function StatCard({
   hint,
   tone,
   active = true,
+  icon,
 }: {
   label: string;
   value: React.ReactNode;
   hint?: string;
   tone?: StatTone;
   active?: boolean;
+  /** For a tile without a tone: an icon shown in the chip. */
+  icon?: LucideIcon;
 }) {
   if (!tone) {
+    const Icon = icon;
     return (
-      <Card>
-        <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-dim">{label}</p>
-        <p className="mt-2 font-mono text-2xl font-semibold">{value}</p>
-        {hint && <p className="mt-1.5 text-xs text-dim">{hint}</p>}
+      <Card className="p-4">
+        <div className="flex items-center gap-2.5">
+          {Icon && (
+            <span aria-hidden className="grid size-9 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-indigo-500 to-teal-500 text-white shadow-md">
+              <Icon className="size-[18px]" strokeWidth={2.2} />
+            </span>
+          )}
+          <p className="min-w-0 truncate text-xs font-semibold tracking-[0.06em] text-slate-600 uppercase">{label}</p>
+        </div>
+        <p className="mt-3 text-[28px] leading-none font-extrabold tracking-tight tabular-nums">{value}</p>
+        {hint && <p className="mt-2 text-[13px] text-dim">{hint}</p>}
       </Card>
     );
   }
   const style = STAT_TONES[tone];
   const on = active;
   return (
-    <Tilt as="section" className={`panel rise relative overflow-hidden p-4 ${on ? style.card : ""}`}>
-      <div className="flex items-start justify-between gap-2">
-        <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-dim">{label}</p>
-        <span aria-hidden className={`pop grid size-9 place-items-center rounded-xl bg-gradient-to-br text-white shadow-lg ${on ? style.chip : "from-slate-300 to-slate-400"}`}>
-          <svg viewBox="0 0 24 24" className="size-[18px]" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
-            {style.icon}
-          </svg>
+    <Tilt as="section" className={`panel rise relative min-w-0 overflow-hidden p-4 ${on ? style.card : ""}`}>
+      <div className="flex items-center gap-2.5">
+        <span aria-hidden className={`pop grid size-9 shrink-0 place-items-center rounded-xl bg-gradient-to-br text-white shadow-md ${on ? style.chip : "from-slate-300 to-slate-400"}`}>
+          <style.Icon className="size-[18px]" strokeWidth={2.3} />
         </span>
+        <p className="min-w-0 truncate text-xs font-semibold tracking-[0.06em] text-slate-600 uppercase" title={label}>
+          {label}
+        </p>
       </div>
-      <p className={`pop mt-1 font-mono text-[32px] leading-none font-bold ${on ? style.value : "text-foreground/45"}`}>
+      <p className={`pop mt-3 text-[32px] leading-none font-extrabold tracking-tight tabular-nums ${on ? style.value : "text-slate-400"}`}>
         {typeof value === "number" ? <CountUp value={value} /> : value}
       </p>
-      {hint && <p className="mt-2 text-xs text-dim">{hint}</p>}
+      {hint && <p className="mt-2 truncate text-[13px] text-dim">{hint}</p>}
     </Tilt>
   );
 }
@@ -91,8 +78,8 @@ export function PageHeader({ title, subtitle, action }: { title: string; subtitl
   return (
     <div className="rise mb-6 flex flex-wrap items-end justify-between gap-3">
       <div>
-        <h1 className="bg-gradient-to-r from-slate-900 via-indigo-800 to-teal-700 bg-clip-text text-[28px] font-extrabold tracking-tight text-transparent">{title}</h1>
-        {subtitle && <p className="mt-1 text-sm text-dim">{subtitle}</p>}
+        <h1 className="bg-gradient-to-r from-slate-900 via-indigo-800 to-teal-700 bg-clip-text text-2xl font-extrabold tracking-tight text-transparent sm:text-[28px]">{title}</h1>
+        {subtitle && <p className="mt-1 max-w-3xl text-[15px] text-dim">{subtitle}</p>}
       </div>
       {action}
     </div>

@@ -740,7 +740,10 @@ def run_agent(
     if failure:
         outcome = "error"
     if recorder:
-        recorder.finish(outcome, deps.usage, estimate_cost_usd(model, deps.usage), error, reply)
+        recorder.finish(
+            outcome, deps.usage, estimate_cost_usd(model, deps.usage), error, reply,
+            provider=getattr(llm, "provider", None) or None, model=model or getattr(llm, "model", None) or None,
+        )
     return AgentResult(
         outcome=outcome, reply=reply, decision=final.get("decision"), steps=deps.steps,
         evidence=final.get("evidence") or {}, usage=deps.usage, tool_calls=final.get("calls_used") or 0, run_id=run_id,

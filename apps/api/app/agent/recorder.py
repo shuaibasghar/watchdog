@@ -16,6 +16,7 @@ log = logging.getLogger("watchdog.agent")
 MAX_INPUT_LENGTH = 2000
 MAX_REPLY_LENGTH = 4000
 MAX_SUMMARY_LENGTH = 500
+PROVIDERS = ("openai", "anthropic")
 
 
 class RunRecorder:
@@ -66,23 +67,33 @@ class RunRecorder:
         except Exception:
             log.exception("could not record an agent step")
 
-    def finish(self, outcome: Outcome, usage: Usage, cost_usd: float, error: str | None = None, reply: str | None = None) -> None:
+    def finish(
+        self, outcome: Outcome, usage: Usage, cost_usd: float, error: str | None = None, reply: str | None = None,
+        *, provider: str | None = None, model: str | None = None,
+    ) -> None:
         if self.run_id is None:
             return
         # The database allows 'answered', 'unsure', 'refused', 'action_proposed', 'step_limit' and 'error' at
         # first; migration 0022 adds the rest. The status says whether the run itself worked.
+        row: dict[str, Any] = {
+            "status": "failed" if outcome == "error" else "completed",
+            "outcome": outcome,
+            "error": error[:500] if error else None,
+            "reply": reply[:MAX_REPLY_LENGTH] if reply else None,
+            "prompt_tokens": usage.prompt_tokens,
+            "completion_tokens": usage.completion_tokens,
+            "cost_usd": cost_usd,
+            "finished_at": datetime.now(timezone.utc).isoformat(),
+        }
+        # Which model answered (migration 0049). Only sent when known, so a database without those columns still gets the rest.
+        named = {k: v for k, v in (("provider", provider if provider in PROVIDERS else None), ("model", (model or "")[:80] or None)) if v}
         try:
-            self.db.table("agent_runs").update(
-                {
-                    "status": "failed" if outcome == "error" else "completed",
-                    "outcome": outcome,
-                    "error": error[:500] if error else None,
-                    "reply": reply[:MAX_REPLY_LENGTH] if reply else None,
-                    "prompt_tokens": usage.prompt_tokens,
-                    "completion_tokens": usage.completion_tokens,
-                    "cost_usd": cost_usd,
-                    "finished_at": datetime.now(timezone.utc).isoformat(),
-                }
-            ).eq("id", self.run_id).execute()
+            self.db.table("agent_runs").update({**row, **named}).eq("id", self.run_id).execute()
         except Exception:
-            log.exception("could not record the end of an agent run")
+            if not named:
+                log.exception("could not record the end of an agent run")
+                return
+            try:  # an older database without the provider and model columns
+                self.db.table("agent_runs").update(row).eq("id", self.run_id).execute()
+            except Exception:
+                log.exception("could not record the end of an agent run")

@@ -146,7 +146,8 @@ def ask(body: AskIn, user: CurrentUser = Depends(get_current_user), provider: Ca
     """
     handled = owner_commands.handle(get_supabase(), user, body.question)
     if handled is not None:
-        return _command_answer(handled)
+        run_id = owner_commands.record(get_supabase(), user, body.question, handled, channel="web", site_id=body.site_id)
+        return {**_command_answer(handled), "run_id": run_id}
     llm = make_llm(provider, user.tenant_id)
     db, site = _prepare(body, user)
     return _answer(_run(body, user, llm, db, site), site, db, user, model=getattr(llm, "model", None))
@@ -162,9 +163,11 @@ async def ask_stream(body: AskIn, user: CurrentUser = Depends(get_current_user),
     """
     handled = owner_commands.handle(get_supabase(), user, body.question)
     if handled is not None:
+        run_id = owner_commands.record(get_supabase(), user, body.question, handled, channel="web", site_id=body.site_id)
+
         # A command needs no model and no steps: the one `done` event is the whole answer.
         async def only_answer():
-            yield {"event": "done", "data": json.dumps(_command_answer(handled))}
+            yield {"event": "done", "data": json.dumps({**_command_answer(handled), "run_id": run_id})}
 
         return EventSourceResponse(only_answer(), headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
     llm = make_llm(provider, user.tenant_id)

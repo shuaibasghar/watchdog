@@ -155,7 +155,7 @@ export function ChatWidget() {
   }
 
   return (
-    <div className="fixed right-4 bottom-4 z-40 flex flex-col items-end gap-3 xl:right-[364px]">
+    <div className="fixed right-4 bottom-4 z-40 flex flex-col items-end gap-3 2xl:right-[364px]">
       <section
         id="chat-panel"
         aria-label="Chat"

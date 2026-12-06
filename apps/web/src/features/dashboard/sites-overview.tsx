@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { Plus } from "lucide-react";
 import { Card, StatCard, buttonClass } from "@/components/ui/card";
 import { Tilt } from "@/components/ui/tilt";
 import { Empty, LoadError, Loading } from "@/components/ui/query-state";
@@ -42,14 +43,14 @@ export function SitesOverview() {
             />
             {list.some((s) => s.ownership === "active") && <ScanButton />}
             <Link href="/sites/new" className={buttonClass}>
-              <svg aria-hidden viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round"><path d="M12 5v14M5 12h14" /></svg>
+              <Plus aria-hidden className="size-4" strokeWidth={2.6} />
               Add site
             </Link>
           </div>
         }
       />
 
-      <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-5">
+      <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5 [&>*:last-child]:col-span-2 sm:[&>*:last-child]:col-span-1">
         <StatCard tone="up" label="Up" value={show(count("up"))} hint={sites.isSuccess ? `of ${list.length} sites` : undefined} />
         <StatCard tone="down" active={count("down") > 0} label="Down" value={show(count("down"))} hint="critical" />
         <StatCard tone="degraded" active={count("degraded") > 0} label="Degraded" value={show(count("degraded"))} hint="slow" />
@@ -62,7 +63,7 @@ export function SitesOverview() {
 
       <FleetCharts />
 
-      <h2 className="mb-4 flex items-center gap-2.5 text-base font-semibold">
+      <h2 className="mb-4 flex items-center gap-2.5 text-lg font-bold">
         Sites
         {sites.isSuccess && needsAttention > 0 && (
           <span className="rounded-full bg-neon-red/15 px-2.5 py-0.5 text-xs font-semibold text-neon-red">{needsAttention} need attention</span>
@@ -72,7 +73,7 @@ export function SitesOverview() {
       {sites.isSuccess && list.length === 0 && (
         <Empty>You have no sites yet. Add your first website and prove you own it with a DNS record.</Empty>
       )}
-      <ul className="grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(290px,1fr))]">
+      <ul className="grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(min(100%,320px),1fr))]">
         {list.map((site, index) => (
           <li key={site.id} className="rise" style={{ animationDelay: `${index * 70}ms` }}>
             <SiteCard site={site} now={now} />
@@ -104,20 +105,20 @@ function Hero({ list, ready, needsAttention, action }: { list: Site[]; ready: bo
   const dot = (s: Site) => ({ up: "#10b981", degraded: "#f59e0b", down: "#ef4444" } as Record<string, string>)[s.status] ?? "#94a3b8";
 
   return (
-    <section className="panel rise relative mb-6 overflow-hidden rounded-3xl p-6 md:p-8">
+    <section className="panel rise relative mb-6 overflow-hidden rounded-3xl p-5 sm:p-6 lg:px-8 lg:py-7">
       <div aria-hidden className="absolute inset-0 bg-gradient-to-br from-indigo-50 via-white to-teal-50" />
       <div aria-hidden className="blob absolute -right-10 -bottom-24 size-72 bg-indigo-200/50" />
-      <div className="relative flex flex-wrap items-center justify-between gap-6">
-        <div className="max-w-xl">
+      <div className="relative grid items-center gap-4 md:grid-cols-[minmax(0,1fr)_auto]">
+        <div className="min-w-0">
           <p suppressHydrationWarning className="text-xs font-bold tracking-[0.2em] text-indigo-600 uppercase">{greeting} · mission control</p>
-          <h1 className="mt-2 bg-gradient-to-r from-slate-900 via-indigo-800 to-teal-700 bg-clip-text text-3xl font-extrabold tracking-tight text-transparent md:text-4xl">
+          <h1 className="mt-2 bg-gradient-to-r from-slate-900 via-indigo-800 to-teal-700 bg-clip-text text-[28px] leading-tight font-extrabold tracking-tight text-transparent sm:text-3xl lg:text-4xl">
             Your sites, watched live
           </h1>
-          <p className="mt-2 text-[15px] text-slate-600" aria-live="polite">{sentence}</p>
+          <p className="mt-2 text-base text-slate-600" aria-live="polite">{sentence}</p>
           <div className="mt-5">{action}</div>
         </div>
 
-        <svg viewBox="0 0 200 200" className="size-44 shrink-0 md:size-52" role="img" aria-label={`${list.length} sites shown circling a globe`}>
+        <svg viewBox="0 0 200 200" className="mx-auto hidden size-40 shrink-0 sm:block lg:size-48" role="img" aria-label={`${list.length} sites shown circling a globe`}>
           <defs>
             <radialGradient id="globe" cx="0.35" cy="0.3" r="0.8">
               <stop offset="0" stopColor="#ffffff" />
@@ -264,8 +265,8 @@ function Ring({ label, value }: { label: string; value: number | null | undefine
           style={{ transition: "stroke-dashoffset 0.9s cubic-bezier(0.2,0.8,0.2,1)" }}
         />
       </svg>
-      <dd className="-mt-[34px] mb-[14px] font-mono text-[11px] font-bold">{formatPercent(value ?? null)}</dd>
-      <dt className="text-[10px] font-semibold uppercase tracking-wide text-dim">{label}</dt>
+      <dd className="-mt-[34px] mb-[14px] text-[11px] font-bold tabular-nums">{formatPercent(value ?? null)}</dd>
+      <dt className="text-[11px] font-semibold uppercase tracking-wide text-slate-600">{label}</dt>
     </div>
   );
 }
@@ -280,8 +281,8 @@ function cardEdge(site: Site): string {
 function Metric({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex flex-col items-center justify-end">
-      <dd className="mb-[9px] font-mono text-[12px] font-bold">{value}</dd>
-      <dt className="text-[10px] font-semibold uppercase tracking-wide text-dim">{label}</dt>
+      <dd className="mb-[9px] text-[12px] font-bold tabular-nums">{value}</dd>
+      <dt className="text-[11px] font-semibold uppercase tracking-wide text-slate-600">{label}</dt>
     </div>
   );
 }

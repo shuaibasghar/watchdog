@@ -430,7 +430,46 @@ export type AgentRunRecord = {
   promptTokens: number;
   completionTokens: number;
   costUsd: number;
+  /** Which model answered (null for runs from before it was recorded, or when no model was used). */
+  provider: AiProviderId | null;
+  model: string | null;
   startedAt: string;
   finishedAt: string | null;
   steps: AgentRunStep[];
+  /** The actions this message asked for (a restart, a command, a file change), with where each one is now. */
+  actions: RunAction[];
 };
+
+/** One action asked for by a message, followed from the request to the result. */
+export type RunAction = {
+  id: string;
+  code: string;
+  action: string;
+  target: string;
+  /** Exactly what runs or changes (a command, a file change), when it is a free-form request. */
+  detail: string | null;
+  status: CommandStatus;
+  reason: string | null;
+  requestedAt: string;
+  decidedAt: string | null;
+  decidedVia: "dashboard" | "whatsapp" | null;
+  startedAt: string | null;
+  finishedAt: string | null;
+  output: string | null;
+  error: string | null;
+};
+
+/** One run's use of the language model, for the AI usage page. */
+export type AiUsageRow = {
+  at: string;
+  provider: AiProviderId | null;
+  model: string | null;
+  channel: "web" | "whatsapp" | "incident";
+  failed: boolean;
+  promptTokens: number;
+  completionTokens: number;
+  costUsd: number;
+};
+
+/** The runs of the last `days` days, and the model the account uses now. */
+export type AiUsage = { days: number; rows: AiUsageRow[]; current: { provider: AiProviderId; model: string } | null };

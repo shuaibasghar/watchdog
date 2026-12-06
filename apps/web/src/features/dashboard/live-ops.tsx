@@ -223,7 +223,7 @@ export function LiveOps({ compact = false }: { compact?: boolean }) {
                   <div className="min-w-0 flex-1">
                     <p className="flex items-center justify-between gap-2 text-[13px] font-semibold">
                       <span className="truncate">{run.title}</span>
-                      <span className="shrink-0 text-[10px] font-medium text-dim">{ago(run.at, now)}</span>
+                      <span className="shrink-0 text-[11px] font-medium text-dim">{ago(run.at, now)}</span>
                     </p>
                     <p className="truncate text-xs text-dim" title={run.detail}>
                       {run.site ? `${run.site} · ` : ""}
@@ -243,7 +243,7 @@ export function LiveOps({ compact = false }: { compact?: boolean }) {
                         <StateIcon state={step.state} size={15} />
                         <span className="min-w-0 flex-1">
                           <code className="rounded-md bg-indigo-50 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-indigo-700">{step.title}</code>
-                          {step.durationMs ? <span className="ml-1.5 text-[10px] text-dim">{step.durationMs} ms</span> : null}
+                          {step.durationMs ? <span className="ml-1.5 text-[11px] text-dim">{step.durationMs} ms</span> : null}
                           {step.detail && <span className="mt-0.5 block truncate text-dim" title={step.detail}>{step.detail}</span>}
                         </span>
                       </li>
@@ -276,7 +276,7 @@ export function LiveOps({ compact = false }: { compact?: boolean }) {
                 <div className="min-w-0 flex-1">
                   <p className="flex items-center justify-between gap-2 text-xs font-semibold">
                     <span className="truncate">
-                      <span className="mr-1 text-[10px] font-bold uppercase text-dim">{job.kind === "probe" ? "collector" : "action"}</span>
+                      <span className="mr-1 text-[11px] font-bold uppercase text-dim">{job.kind === "probe" ? "collector" : "action"}</span>
                       {job.title}
                     </span>
                     <StateIcon state={job.state} size={15} />

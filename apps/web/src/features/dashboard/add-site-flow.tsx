@@ -10,6 +10,7 @@ import { useToast } from "@/components/ui/toast";
 import type { Proxy, Runtime } from "@/types/dashboard";
 import { useAddSite, useSite, useVerifySite } from "./hooks";
 import { InstallCommand } from "./install-command";
+import { Checkbox } from "@/components/ui/checkbox";
 
 const RUNTIMES: { value: Runtime; label: string; hint: string }[] = [
   { value: "docker", label: "Docker", hint: "Your site runs in containers." },
@@ -289,9 +290,9 @@ function TokenStep({ siteId, token }: { siteId: string; token: string }) {
         </p>
       </details>
 
-      <label className="flex items-center gap-2 text-sm">
-        <input type="checkbox" checked={saved} onChange={(e) => setSaved(e.target.checked)} className="size-4" />I have saved the token
-      </label>
+      <Checkbox checked={saved} onChange={setSaved}>
+        I have saved the token
+      </Checkbox>
 
       <button type="button" disabled={!saved} onClick={() => router.replace(`/sites/${siteId}`)} className={buttonClass}>
         Go to the site

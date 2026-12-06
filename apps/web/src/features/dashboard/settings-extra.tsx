@@ -18,6 +18,7 @@ import {
   useSite,
   useUpdatePerson,
 } from "./hooks";
+import { Checkbox } from "@/components/ui/checkbox";
 
 const inputClass =
   "w-full rounded-lg border border-slate-400 bg-white shadow-sm transition px-3 py-2 text-sm outline-none focus:border-indigo-500 focus:ring-4 focus:ring-indigo-100";
@@ -306,15 +307,9 @@ function AlertForm({ initial }: { initial: AlertSettings }) {
 
       <fieldset className="space-y-2 border-t border-foreground/10 pt-4">
         <legend className="text-sm font-medium">Quiet hours</legend>
-        <label className="flex items-center gap-2 text-sm">
-          <input
-            type="checkbox"
-            checked={draft.quietHours.enabled}
-            onChange={(e) => setDraft({ ...draft, quietHours: { ...draft.quietHours, enabled: e.target.checked } })}
-            className="size-4"
-          />
+        <Checkbox checked={draft.quietHours.enabled} onChange={(on) => setDraft({ ...draft, quietHours: { ...draft.quietHours, enabled: on } })}>
           Do not send WhatsApp warnings at night
-        </label>
+        </Checkbox>
         <div className="flex flex-wrap items-center gap-2 text-sm">
           <label htmlFor="quiet-from">From</label>
           <input
@@ -374,15 +369,9 @@ function AllowlistChecks({ site, onSave, saving }: { site: SiteDetail; onSave: (
       <ul className="space-y-1">
         {site.services.map((s) => (
           <li key={s.name}>
-            <label className="flex items-center gap-2 text-sm">
-              <input
-                type="checkbox"
-                checked={selected.includes(s.name)}
-                onChange={(e) => setSelected(e.target.checked ? [...selected, s.name] : selected.filter((n) => n !== s.name))}
-                className="size-4"
-              />
+            <Checkbox checked={selected.includes(s.name)} onChange={(on) => setSelected(on ? [...selected, s.name] : selected.filter((n) => n !== s.name))}>
               {s.name} <Badge tone="gray">{s.kind === "container" ? "container" : "pm2"}</Badge>
-            </label>
+            </Checkbox>
           </li>
         ))}
       </ul>

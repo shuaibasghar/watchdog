@@ -217,6 +217,7 @@ def handle_inbound(db: Any, client: WhatsAppClient, provider: Callable[[], Agent
         handled = owner_commands.handle(db, user, text, now, via="whatsapp")
         if handled is not None:
             say.text(handled.text)  # the list of waiting requests, with their codes, is already in this text
+            owner_commands.record(db, user, text, handled, channel="whatsapp", now=now)
             return
         _ask_agent(db, provider, user, text, prior, say, now)
     except Exception:  # noqa: BLE001 - a webhook must not fail: Meta would deliver it again and again

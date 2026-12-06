@@ -248,3 +248,7 @@ export function useUpdatePerson() {
 /** Every message and what the agent did for it: asked again every 3 seconds, so a run that is working shows each step as it comes. */
 export const useAgentRuns = () =>
   useQuery({ queryKey: [...dash, "runs"], queryFn: () => backend.listAgentRuns(), refetchInterval: 3000, placeholderData: keepPreviousData });
+
+/** The language model's use over the last `days` days (tokens, cost, provider and model), asked again every 15 seconds. */
+export const useAiUsage = (days: number) =>
+  useQuery({ queryKey: [...dash, "ai-usage", days], queryFn: () => backend.getAiUsage(days), refetchInterval: 15_000, placeholderData: keepPreviousData });

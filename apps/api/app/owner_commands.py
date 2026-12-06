@@ -59,6 +59,9 @@ class OwnerReply:
     text: str
     # The requests that are waiting, so the chat can show an Approve and a Reject button for each (like WhatsApp buttons).
     requests: list[dict[str, Any]] = field(default_factory=list)
+    # Which command it was ("status", "approve"...), and for approve or reject the request that was decided (for the run record).
+    command: str = ""
+    decided: dict[str, Any] | None = None
 
 
 def parse(text: Any) -> tuple[str, str | None] | None:
@@ -190,10 +193,10 @@ def _decide(db: Any, user: CurrentUser, command: str, code: str | None, now: dat
         return OwnerReply(f"I could not do that: {exc.message}", waiting(db, user.tenant_id, now))
     what = f"{describe(chosen['action'], chosen['target'])} on {chosen['site_name']}"
     if command == "reject":
-        return OwnerReply(f"Rejected: {what}. Nothing was run.", waiting(db, user.tenant_id, now))
+        return OwnerReply(f"Rejected: {what}. Nothing was run.", waiting(db, user.tenant_id, now), command, chosen)
     return OwnerReply(
         f"Approved: {what}. The collector runs it next and checks that the site answers. You can follow it on the Approvals page.",
-        waiting(db, user.tenant_id, now),
+        waiting(db, user.tenant_id, now), command, chosen,
     )
 
 
@@ -202,7 +205,12 @@ def handle(db: Any, user: CurrentUser, text: Any, now: datetime | None = None, v
     parsed = parse(text)
     if parsed is None:
         return None
-    now = now or datetime.now(timezone.utc)
+    reply = _handle(db, user, parsed, now or datetime.now(timezone.utc), via)
+    reply.command = reply.command or parsed[0]
+    return reply
+
+
+def _handle(db: Any, user: CurrentUser, parsed: tuple[str, str | None], now: datetime, via: str) -> OwnerReply:
     command, code = parsed
     if command == "help":
         return OwnerReply(HELP)
@@ -214,3 +222,52 @@ def handle(db: Any, user: CurrentUser, text: Any, now: datetime | None = None, v
     if command == "logs":
         return OwnerReply(_logs_text(db, user.tenant_id, code))
     return _decide(db, user, command, code, now, via)
+
+
+# ---- the record: a command is a message too, so it is saved like an answer of the assistant (Agent runs page)
+
+STEP_TEXT = {
+    "help": "listed what can be typed",
+    "status": "read the status of every site",
+    "pending": "listed the requests waiting for approval",
+    "logs": "read the latest error and warning lines",
+}
+
+
+def record(db: Any, user: CurrentUser, text: str, reply: OwnerReply, *, channel: str, site_id: UUID | str | None = None, now: datetime | None = None) -> str | None:
+    """Saves the message and what was done for it as a run with one step (handled by code, no model). Never raises.
+
+    The site of the run is the site of the decided request, else the site the chat was about, else the account's first site
+    (a run needs one). An account without a site has nothing to save it under, and nothing is saved.
+    """
+    from app.agent.recorder import RunRecorder
+    from app.agent.schemas import TraceStep, Usage
+
+    try:
+        site = (reply.decided or {}).get("site_id") or (str(site_id) if site_id else None)
+        if not site:
+            rows = db.table("sites").select("id").eq("tenant_id", str(user.tenant_id)).limit(1).execute().data
+            site = rows[0]["id"] if rows else None
+        if not site:
+            return None
+        recorder = RunRecorder(db, user.tenant_id, UUID(str(site)), channel=channel)
+        run_id = recorder.start(str(text))
+        command = reply.command or "command"
+        if reply.decided:
+            d = reply.decided
+            verb = "approved" if command == "approve" else "rejected"
+            step = TraceStep(
+                index=1, type="approval", tool=f"owner_command:{command}", args={"code": d.get("code"), "action": d.get("action"), "target": d.get("target")},
+                summary=f"The owner {verb} request {d.get('code')}: {describe(d.get('action', ''), d.get('target', ''), d.get('params'))} on {d.get('site_name')}"
+                + (". The collector runs it next." if verb == "approved" else ". Nothing runs."),
+            )
+        else:
+            step = TraceStep(index=1, type="reply", tool=f"owner_command:{command}", summary=f"Handled in code, no AI model: {STEP_TEXT.get(command, reply.text[:120])}.")
+        recorder.step(step)
+        recorder.finish("answered", Usage(), 0.0, None, reply.text)
+        return run_id
+    except Exception:  # noqa: BLE001 - the record must never stop the reply
+        import logging
+
+        logging.getLogger("watchdog.owner_commands").exception("could not record an owner command")
+        return None

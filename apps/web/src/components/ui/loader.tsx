@@ -1,5 +1,5 @@
 /**
- * The watchdog: a small dog that wags its ears, blinks and pants inside a turning ring. It is the loader everywhere in the
+ * The watchdog: a small dog in glasses that wags its ears, blinks and pants inside a turning ring (a light glints across the lenses). It is the loader everywhere in the
  * dashboard AND the logo (`calm`: the ring turns slowly). Pure SVG and CSS (see globals.css), so it costs nothing to load, and
  * it stands still for people who ask for less motion.
  */
@@ -21,6 +21,14 @@ export function WatchDogLoader({ size = 72, calm = false, className = "" }: { si
           <stop offset="0" stopColor="#ffffff" />
           <stop offset="1" stopColor="#e0e7ff" />
         </radialGradient>
+        <linearGradient id="wd-lens-grad" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor="rgba(165,243,252,0.55)" />
+          <stop offset="1" stopColor="rgba(99,102,241,0.35)" />
+        </linearGradient>
+        <clipPath id="wd-lens-clip">
+          <rect x="25.6" y="31.6" width="13.4" height="10.6" rx="4.2" />
+          <rect x="41" y="31.6" width="13.4" height="10.6" rx="4.2" />
+        </clipPath>
       </defs>
 
       {/* The ring that goes round */}
@@ -47,6 +55,17 @@ export function WatchDogLoader({ size = 72, calm = false, className = "" }: { si
         <ellipse cx="47.5" cy="37" rx="2.6" ry="3" fill="#1e1b4b" />
         <circle cx="33.4" cy="36" r="0.9" fill="#ffffff" />
         <circle cx="48.4" cy="36" r="0.9" fill="#ffffff" />
+      </g>
+
+      {/* Glasses: tinted glass lenses (the eyes still show through), a bridge, arms to the ears, and a light that glints across them */}
+      <g className="wd-glasses">
+        <path d="M26.2 35.6 L21 33.6 M53.8 35.6 L59 33.6" stroke="#1e1b4b" strokeWidth="1.6" strokeLinecap="round" />
+        <rect x="25.6" y="31.6" width="13.4" height="10.6" rx="4.2" fill="url(#wd-lens-grad)" stroke="#1e1b4b" strokeWidth="1.8" />
+        <rect x="41" y="31.6" width="13.4" height="10.6" rx="4.2" fill="url(#wd-lens-grad)" stroke="#1e1b4b" strokeWidth="1.8" />
+        <path d="M39 35.4 Q40 33.8 41 35.4" fill="none" stroke="#1e1b4b" strokeWidth="1.6" strokeLinecap="round" />
+        <g clipPath="url(#wd-lens-clip)">
+          <path className="wd-glint" d="M24 44 L33 30 M28 44 L37 30" stroke="rgba(255,255,255,0.85)" strokeWidth="1.6" strokeLinecap="round" />
+        </g>
       </g>
 
       {/* Nose, mouth and a little tongue */}

@@ -23,6 +23,7 @@ import {
   mapSeries,
   mapSite,
   commandDetail,
+  mapRunAction,
   mapSiteDetail,
   pickIncident,
   sslExpiresAt,
@@ -33,6 +34,8 @@ import { describeDetected } from "../src/lib/detected.ts";
 import { signupOutcome, validateSignup } from "../src/features/auth/signup-rules.ts";
 import { buildInstallCommand } from "../src/lib/install-command.ts";
 import { MAX_PENDING_CHARS, SseParser } from "../src/lib/sse.ts";
+import { compactNumber, formatUsd, providerOf, summarizeUsage } from "../src/lib/ai-usage.ts";
+import { nextStepAfter, roleOf } from "../src/lib/agent-roles.ts";
 
 let failures = 0;
 function check(name: string, fn: () => void) {
@@ -565,6 +568,67 @@ check("signup: the words after sign-up do not say whether the address was alread
   assert.equal(signupOutcome(true).kind, "in");
   assert.equal(signupOutcome(false).kind, "check_email");
   assert.doesNotMatch(signupOutcome(false).message, /already|exists|taken/i);
+});
+
+// ---- the AI usage page
+check("usage: the provider comes from the column, or else from the model's name", () => {
+  assert.equal(providerOf("anthropic", "gpt-4o"), "anthropic");
+  assert.equal(providerOf(null, "claude-haiku-5-5"), "anthropic");
+  assert.equal(providerOf(undefined, "gpt-4o-mini"), "openai");
+  assert.equal(providerOf(null, "o3-mini"), "openai");
+  assert.equal(providerOf("someone", "llama"), null);
+  assert.equal(providerOf(null, null), null);
+});
+check("usage: totals, groups and one bar per day (quiet days included), only inside the period", () => {
+  const now = Date.parse("2026-12-06T12:00:00Z");
+  const row = (hoursAgo: number, provider: "openai" | "anthropic" | null, model: string | null, channel: "web" | "whatsapp" | "incident", p: number, c: number, cost = 0, failed = false) => ({
+    at: new Date(now - hoursAgo * 3_600_000).toISOString(), provider, model, channel, failed, promptTokens: p, completionTokens: c, costUsd: cost,
+  });
+  const s = summarizeUsage(
+    [row(1, "openai", "gpt-4o-mini", "web", 1000, 100, 0.0002), row(30, "anthropic", "claude-haiku-5-5", "whatsapp", 3000, 300, 0, true), row(50, null, null, "incident", 500, 50), row(24 * 9, "openai", "gpt-4o", "web", 9999, 9)],
+    7,
+    now,
+  );
+  assert.deepEqual(s.totals, { runs: 3, failed: 1, promptTokens: 4500, completionTokens: 450, tokens: 4950, costUsd: 0.0002 });
+  assert.deepEqual(s.byProvider.map((g) => [g.key, g.tokens]), [["anthropic", 3300], ["openai", 1100], ["unknown", 550]]);
+  assert.deepEqual(s.byModel.map((g) => [g.label, g.provider]), [["claude-haiku-5-5", "anthropic"], ["gpt-4o-mini", "openai"], ["Not recorded", "unknown"]]);
+  assert.deepEqual(s.byChannel.map((g) => g.label), ["WhatsApp", "Dashboard chat", "Incident diagnosis"]);
+  assert.equal(s.byDay.length, 7);
+  assert.equal(s.byDay.reduce((n, d) => n + d.runs, 0), 3);
+});
+check("usage: numbers are short and costs keep small amounts readable", () => {
+  assert.equal(compactNumber(1234), "1.2K");
+  assert.equal(compactNumber(2_500_000), "2.5M");
+  assert.equal(formatUsd(0), "$0");
+  assert.equal(formatUsd(0.0041), "$0.0041");
+  assert.equal(formatUsd(1.5), "$1.50");
+});
+
+// ---- the Agent runs page
+check("runs: an action is followed from the request to the result, with a short code and the output", () => {
+  const a = mapRunAction({
+    id: "3fa9c1d2-aaaa-4bbb-8ccc-000000000001", run_id: "r1", action: "run_command", target: "cmd-1", params: { command: "systemctl reload nginx" }, status: "done", reason: "asked",
+    requested_at: "2026-12-06T10:00:00Z", decided_at: "2026-12-06T10:01:00Z", decided_via: "whatsapp", started_at: "2026-12-06T10:01:05Z", finished_at: "2026-12-06T10:01:07Z",
+    error: null, result: { output: "exit code 0" },
+  });
+  assert.equal(a.code, "3fa9c1");
+  assert.equal(a.status, "succeeded");
+  assert.equal(a.detail, "$ systemctl reload nginx");
+  assert.equal(a.decidedVia, "whatsapp");
+  assert.equal(a.output, "exit code 0");
+  const odd = mapRunAction({ ...({} as never), id: "x", run_id: null, action: "restart_container", target: "web", params: null, status: "pending", reason: null, requested_at: "t", decided_at: null, decided_via: "sms", started_at: null, finished_at: null, error: null, result: null });
+  assert.equal(odd.status, "pending_approval");
+  assert.equal(odd.decidedVia, null);
+  assert.equal(odd.output, null);
+});
+check("runs: a typed command is handled by code or by the owner, and the part working now follows the last step", () => {
+  assert.deepEqual([roleOf("reply", "owner_command:status").agent, roleOf("reply", "owner_command:status").by], ["Command handler", "code"]);
+  assert.deepEqual([roleOf("approval", "owner_command:approve").agent, roleOf("approval", "owner_command:approve").by], ["Owner approval", "owner"]);
+  assert.equal(roleOf("reply", null).agent, "Reply writer");
+  assert.equal(nextStepAfter(undefined), "intent");
+  assert.equal(nextStepAfter("intent"), "tool");
+  assert.equal(nextStepAfter("rank"), "gate");
+  assert.equal(nextStepAfter("critic"), "reply");
 });
 
 console.log(failures === 0 ? "\nall passed" : `\n${failures} FAILED`);

@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { CopyButton } from "@/components/ui/copy-button";
 import { buildInstallCommand } from "@/lib/install-command";
+import { Checkbox } from "@/components/ui/checkbox";
 
 /**
  * The install command for a server, with two choices that are OFF until the owner turns them on: letting the collector run approved
@@ -27,26 +28,17 @@ export function InstallCommand({ token, siteUrl, heading = "Install on your serv
 
       <fieldset className="space-y-2 text-xs">
         <legend className="mb-1 font-medium opacity-70">Optional, off until you choose</legend>
-        <label className="flex items-start gap-2">
-          <input type="checkbox" checked={learnDeployment} onChange={(e) => setLearnDeployment(e.target.checked)} className="mt-0.5 size-4" />
-          <span>
-            <strong>Learn how my app is deployed</strong> (Docker Compose). It reads your project folder once and writes runbooks to redeploy the whole app and roll it back to the earlier
-            version. They run only after you approve, as the owner of the project folder, never as root.
-          </span>
-        </label>
-        <label className="flex items-start gap-2">
-          <input type="checkbox" checked={allowActions} onChange={(e) => setAllowActions(e.target.checked)} className="mt-0.5 size-4" />
-          <span>
-            <strong>Let the collector run actions I approve</strong> (restart, redeploy, rollback). Nothing runs without your approval, and the switches in Settings still apply.
-          </span>
-        </label>
-        <label className="flex items-start gap-2">
-          <input type="checkbox" checked={allowCodeRead} onChange={(e) => setAllowCodeRead(e.target.checked)} className="mt-0.5 size-4" />
-          <span>
-            <strong>Let the assistant read my code</strong> (read only). It can list, read and search files inside your project folders to explain an error. It never shows .env files, keys or certificates, and
-            hides passwords and tokens. You also switch it on for the site in Settings.
-          </span>
-        </label>
+        <Checkbox align="start" checked={learnDeployment} onChange={setLearnDeployment}>
+          <span className="text-xs"><strong>Learn how my app is deployed</strong> (Docker Compose). It reads your project folder once and writes runbooks to redeploy the whole app and roll it back to the earlier
+            version. They run only after you approve, as the owner of the project folder, never as root.</span>
+        </Checkbox>
+        <Checkbox align="start" checked={allowActions} onChange={setAllowActions}>
+          <span className="text-xs"><strong>Let the collector run actions I approve</strong> (restart, redeploy, rollback). Nothing runs without your approval, and the switches in Settings still apply.</span>
+        </Checkbox>
+        <Checkbox align="start" checked={allowCodeRead} onChange={setAllowCodeRead}>
+          <span className="text-xs"><strong>Let the assistant read my code</strong> (read only). It can list, read and search files inside your project folders to explain an error. It never shows .env files, keys or certificates, and
+            hides passwords and tokens. You also switch it on for the site in Settings.</span>
+        </Checkbox>
       </fieldset>
     </div>
   );

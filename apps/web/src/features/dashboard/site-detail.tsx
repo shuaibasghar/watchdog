@@ -387,7 +387,12 @@ function VerifiedSite({ site }: { site: SiteDetail }) {
                       <p className="truncate font-medium">{s.name}</p>
                       {s.image && <p className="truncate font-mono text-[11px] text-dim">{s.image}</p>}
                       <p className="text-xs opacity-60">
-                        {s.state === "running" ? `Up ${formatUptime(s.uptimeSeconds)}` : "Not running"} · {s.restarts} restart{s.restarts === 1 ? "" : "s"}
+                        {s.state === "running" ? `Up ${formatUptime(s.uptimeSeconds)}` : "Not running"} ·{" "}
+                        {/* Docker counts only the restarts its restart policy made after a crash; a restart by hand or by WatchDog
+                            does not add to it (it shows as a fresh "Up" time instead). PM2 counts every restart. */}
+                        <span title={s.kind === "container" ? "Restarts Docker made by itself after a crash. A restart by hand or by WatchDog is not counted: it shows as a new 'Up' time." : "Every restart PM2 made, by itself or by hand."}>
+                          {s.restarts} {s.kind === "container" ? "crash " : ""}restart{s.restarts === 1 ? "" : "s"}
+                        </span>
                         {s.health ? ` · health ${s.health}` : ""}
                         {errorCount.get(s.name) ? ` · ${errorCount.get(s.name)} log line${errorCount.get(s.name) === 1 ? "" : "s"}` : ""}
                       </p>

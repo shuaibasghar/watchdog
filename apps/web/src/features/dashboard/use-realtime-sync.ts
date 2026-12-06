@@ -35,6 +35,11 @@ export function useRealtimeSync() {
       .on("postgres_changes", { event: "*", schema: "public", table: "incidents" }, refresh)
       .on("postgres_changes", { event: "*", schema: "public", table: "commands" }, refresh)
       .on("postgres_changes", { event: "*", schema: "public", table: "site_services" }, refresh)
+      // A new step of the agent: only the run record and Live Ops are asked again, at once, so each step shows as it happens.
+      .on("postgres_changes", { event: "INSERT", schema: "public", table: "agent_steps" }, () => {
+        void queryClient.invalidateQueries({ queryKey: ["dash", "runs"] });
+        void queryClient.invalidateQueries({ queryKey: ["dash", "live"] });
+      })
       .subscribe();
 
     return () => {

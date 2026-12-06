@@ -274,6 +274,8 @@ def docker_inspect(host: Host, args: dict[str, Any]) -> dict[str, Any]:
         "health": {"status": health.get("Status"), "failing_streak": health.get("FailingStreak"),
                    "last_checks": [{"exit_code": h.get("ExitCode"), "output": _text(h.get("Output"), 200)} for h in (health.get("Log") or [])[-3:]]} if health else None,
         "restart_count": data.get("RestartCount"),
+        "restart_count_note": "Docker counts only the restarts its restart policy made by itself (after a crash). A restart by hand "
+                              "(docker restart) or by WatchDog is NOT counted: it shows in state.started_minutes_ago instead.",
         "restart_policy": (hc.get("RestartPolicy") or {}).get("Name") or "no",
         "command": _text(" ".join(str(p) for p in [data.get("Path") or "", *(data.get("Args") or [])]), 300),
         "working_dir": _text(config.get("WorkingDir"), 150) or None,

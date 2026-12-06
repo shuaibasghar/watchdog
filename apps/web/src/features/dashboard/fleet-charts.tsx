@@ -7,7 +7,7 @@ import { LoadError, Loading } from "@/components/ui/query-state";
 import { useIncidents, useSites } from "./hooks";
 
 const COLORS = ["#4f46e5", "#0d9488", "#d97706", "#047857", "#7c3aed"];
-const axisTick = { fontSize: 11, fill: "#526077" };
+const axisTick = { fontSize: 12, fill: "#526077" };
 const tooltipStyle = {
   background: "rgba(255,255,255,0.97)",
   border: "1px solid rgba(79,70,229,0.25)",
@@ -24,8 +24,8 @@ type ChartState = { loading: boolean; error: boolean; empty: boolean; onRetry: (
 function ChartCard({ title, note, state, children }: { title: string; note?: string; state: ChartState; children: React.ReactNode }) {
   return (
     <section className="panel p-5">
-      <h3 className="text-[13px] font-semibold text-dim">{title}</h3>
-      {note && <p className="mb-2 text-xs text-dim">{note}</p>}
+      <h3 className="text-base font-bold">{title}</h3>
+      {note && <p className="mb-2 text-[13px] text-dim">{note}</p>}
       <div className="mt-2 h-56">
         {state.loading ? (
           <Loading label="Loading chart..." />
@@ -95,7 +95,7 @@ export function FleetCharts() {
   });
 
   return (
-    <div className="mb-8 grid gap-4 xl:grid-cols-3">
+    <div className="mb-8 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
       <ChartCard
         title="Response time"
         note="Last 6 hours. A gap means the site did not answer."
@@ -155,7 +155,7 @@ export function FleetCharts() {
           <BarChart data={load} margin={{ top: 4, right: 8, bottom: 0, left: -16 }}>
             <CartesianGrid stroke="rgba(79,70,229,0.08)" vertical={false} />
             <XAxis dataKey="name" tick={axisTick} stroke="rgba(79,70,229,0.18)" />
-            <YAxis domain={[0, 100]} tick={axisTick} stroke="rgba(79,70,229,0.18)" unit="%" width={48} />
+            <YAxis domain={[0, 100]} tick={axisTick} stroke="rgba(79,70,229,0.18)" unit="%" width={56} />
             <Tooltip formatter={(value) => `${Math.round(Number(value))}%`} contentStyle={tooltipStyle} cursor={{ fill: "rgba(79,70,229,0.06)" }} />
             <Legend wrapperStyle={{ fontSize: 11, color: "#526077" }} />
             <Bar dataKey="CPU" fill="#2563eb" radius={[6, 6, 2, 2]} isAnimationActive={false} />
