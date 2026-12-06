@@ -179,7 +179,8 @@ def run() -> int:
 
         # Fixed rate, not "sleep after work", so the interval does not drift. If a cycle ran
         # past its slot (a slow site), skip the missed slots instead of sending a burst.
-        next_run += interval
+        # Paused by the owner (to save database space): only ask now and then whether it may start again.
+        next_run += settings.paused_check_sec if sender.paused else interval
         now = time.monotonic()
         while next_run <= now:
             next_run += interval

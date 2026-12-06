@@ -14,6 +14,7 @@ from app.deps import CurrentUser, get_current_user
 from app.dns_verify import DnsResult, check_txt, txt_record_name, txt_record_value
 from app.hostnames import normalize_hostname
 from app.policy.check import TARGET_PATTERN
+from app.rules.store import resolve_collector_offline
 from app.security import generate_token, generate_verification_token, hash_token
 
 log = logging.getLogger("watchdog.sites")
@@ -44,6 +45,8 @@ class SiteSettingsIn(BaseModel):
     deploys_enabled: StrictBool | None = None
     # Let the assistant READ the website's code and configuration (read only; the collector hides secrets and refuses .env files and keys). Off by default.
     code_access: StrictBool | None = None
+    # Pause the collector to save database space: its samples are not stored and no "collector offline" alarm opens.
+    collector_paused: StrictBool | None = None
     allowed_targets: list[str] | None = Field(None, max_length=MAX_ALLOWED_TARGETS)
 
     @field_validator("allowed_targets")
@@ -268,7 +271,7 @@ def change_settings(site_id: UUID, body: SiteSettingsIn, user: CurrentUser = Dep
 
     Actions are off until the owner turns them on here. Every change goes to the audit log.
     """
-    if body.actions_enabled is None and body.deploys_enabled is None and body.code_access is None and body.allowed_targets is None:
+    if body.actions_enabled is None and body.deploys_enabled is None and body.code_access is None and body.collector_paused is None and body.allowed_targets is None:
         raise HTTPException(status_code=422, detail="nothing to change")
 
     db = get_supabase()
@@ -298,13 +301,19 @@ def change_settings(site_id: UUID, body: SiteSettingsIn, user: CurrentUser = Dep
         settings["code_access"] = body.code_access
     if body.allowed_targets is not None:
         settings[key] = body.allowed_targets
+    was_paused = settings.get("collector_paused") is True
+    if body.collector_paused is not None:
+        settings["collector_paused"] = body.collector_paused
 
     db.table("sites").update({"settings": settings}).eq("id", site["id"]).eq("tenant_id", site["tenant_id"]).execute()
+    if body.collector_paused is not None and body.collector_paused != was_paused:
+        _after_pause_change(db, site, body.collector_paused)
     audit.write(
         db, user.tenant_id, site["id"], "settings_changed", audit.owner(user.id),
         details={
             "site": site.get("name"), "actions_enabled": settings.get("actions_enabled") is not False,
             "deploys_enabled": settings.get("deploys_enabled") is not False, "code_access": settings.get("code_access") is not False, "allowed_targets": settings.get(key, []),
+            "collector_paused": settings.get("collector_paused") is True,
         },
     )
     # Each switch is ON unless the owner turned it off.
@@ -312,8 +321,21 @@ def change_settings(site_id: UUID, body: SiteSettingsIn, user: CurrentUser = Dep
         "actions_enabled": settings.get("actions_enabled") is not False,
         "deploys_enabled": settings.get("deploys_enabled") is not False,
         "code_access": settings.get("code_access") is not False,
+        "collector_paused": settings.get("collector_paused") is True,
         "allowed_targets": settings.get(key, []),
     }
+
+
+def _after_pause_change(db, site: dict, paused: bool) -> None:
+    """Pausing closes a "collector offline" alarm (the silence is wanted now). Resuming restarts the silence clock, so the
+    alarm does not open in the minute before the first new sample arrives. A failure here must not undo the switch."""
+    try:
+        if paused:
+            resolve_collector_offline(db, UUID(site["id"]))
+        else:
+            db.table("site_status").update({"updated_at": _now().isoformat()}).eq("site_id", site["id"]).eq("tenant_id", site["tenant_id"]).execute()
+    except Exception:
+        log.exception("could not tidy up after the collector of site %s was %s", site["id"], "paused" if paused else "resumed")
 
 
 @router.post("/{site_id}/rotate-token")

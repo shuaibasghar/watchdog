@@ -35,7 +35,7 @@ class FakeQuery:
     def select(self, *_a, count=None, **_k): self.op = "select"; self.want_count = count is not None; return self
     def insert(self, row): self.op, self.payload = "insert", ([dict(r) for r in row] if isinstance(row, list) else dict(row)); return self
     def update(self, row): self.op, self.payload = "update", dict(row); return self
-    def delete(self): self.op = "delete"; return self
+    def delete(self, **_options): self.op = "delete"; return self
 
     def upsert(self, row, on_conflict="", ignore_duplicates=False):
         self.op, self.payload = "upsert", dict(row)
@@ -71,7 +71,7 @@ class FakeQuery:
         if self.op == "delete":
             for row in matched:
                 rows.remove(row)
-            return SimpleNamespace(data=[])
+            return SimpleNamespace(data=[], count=len(matched))
 
         if self.order_by:
             column, desc = self.order_by

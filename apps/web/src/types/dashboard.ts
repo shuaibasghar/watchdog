@@ -92,6 +92,8 @@ export type Site = {
   deploysEnabled: boolean;
   /** The owner let the assistant READ the website's code and configuration (read only; secrets are never shown). */
   codeAccess: boolean;
+  /** The owner paused the collector (to save database space): nothing it sends is stored until it is resumed. */
+  collectorPaused: boolean;
   latest: LatestMetrics | null;
   openIncidents: number;
   /** The collector on the server. Offline means the site status is "unknown". */
@@ -473,3 +475,7 @@ export type AiUsageRow = {
 
 /** The runs of the last `days` days, and the model the account uses now. */
 export type AiUsage = { days: number; rows: AiUsageRow[]; current: { provider: AiProviderId; model: string } | null };
+
+/** How much "clean the database" deletes. The login always stays. */
+export type ClearLevel = "data" | "everything";
+export type ClearResult = { level: ClearLevel; deleted: Record<string, number>; total: number; failed: string[] };

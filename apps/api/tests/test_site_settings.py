@@ -41,7 +41,7 @@ def stored(db, site=SITE):
 
 def test_actions_start_on_and_the_owner_can_turn_them_off_and_on(client, db):
     assert "actions_enabled" not in stored(db)
-    assert change(client, actions_enabled=True).json() == {"actions_enabled": True, "deploys_enabled": True, "code_access": True, "allowed_targets": ["web"]}
+    assert change(client, actions_enabled=True).json() == {"actions_enabled": True, "deploys_enabled": True, "code_access": True, "collector_paused": False, "allowed_targets": ["web"]}
     assert stored(db)["actions_enabled"] is True
     assert change(client, actions_enabled=False).json()["actions_enabled"] is False
     assert stored(db)["actions_enabled"] is False
@@ -49,7 +49,7 @@ def test_actions_start_on_and_the_owner_can_turn_them_off_and_on(client, db):
 
 def test_the_allowed_list_is_replaced_and_duplicates_are_dropped(client, db):
     response = change(client, allowed_targets=["web", "worker", "web"])
-    assert response.json() == {"actions_enabled": True, "deploys_enabled": True, "code_access": True, "allowed_targets": ["web", "worker"]}
+    assert response.json() == {"actions_enabled": True, "deploys_enabled": True, "code_access": True, "collector_paused": False, "allowed_targets": ["web", "worker"]}
     assert stored(db)["containers"] == ["web", "worker"]
     assert change(client, allowed_targets=[]).json()["allowed_targets"] == []
 
@@ -116,3 +116,23 @@ def test_what_is_saved_here_is_exactly_what_the_policy_check_reads(client, db):
     assert check_action(request, load_site_context(db, TENANT, SITE), [], now).allowed  # the list no longer limits anything
     change(client, actions_enabled=False)
     assert check_action(ActionRequest("restart_container", "worker"), load_site_context(db, TENANT, SITE), [], now).code == "actions_off"
+
+
+# ---- pausing the collector (to save database space)
+
+def test_the_owner_can_pause_and_resume_the_collector_and_it_is_audited(client, db):
+    db.rows("incidents").append({"id": str(uuid.uuid4()), "tenant_id": str(TENANT), "site_id": str(SITE), "type": "collector_offline", "status": "open"})
+    db.rows("site_status").append({"site_id": str(SITE), "tenant_id": str(TENANT), "updated_at": "2026-01-01T00:00:00+00:00"})
+    assert change(client, collector_paused=True).json()["collector_paused"] is True
+    assert stored(db)["collector_paused"] is True and stored(db)["containers"] == ["web"]
+    # The silence is wanted now, so the alarm about it is closed.
+    assert all(i["status"] == "resolved" for i in db.rows("incidents") if i["type"] == "collector_offline")
+    assert change(client, collector_paused=False).json()["collector_paused"] is False
+    # Resuming restarts the silence clock so the alarm does not open before the first new sample.
+    assert db.rows("site_status")[0]["updated_at"] > "2026-01-01T00:00:00+00:00"
+    assert [a["details"]["collector_paused"] for a in db.rows("audit_log") if a.get("event") == "settings_changed"][-2:] == [True, False]
+
+
+def test_a_paused_value_must_be_a_real_true_or_false(client, db):
+    assert change(client, collector_paused="yes").status_code == 422
+    assert "collector_paused" not in stored(db)

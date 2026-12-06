@@ -30,6 +30,11 @@ def ingest(
     The collector never talks to Supabase; it only holds a per-site token. This endpoint
     checks the token (see get_current_site) and writes with the service role key.
     """
+    if site.paused:
+        # The owner paused this collector to save database space: nothing is written. The answer tells the collector
+        # to wait longer between samples; it keeps asking, so it starts again by itself when the owner resumes it.
+        return {"status": "paused"}
+
     db = get_supabase()
     # The containers and the log lines go to their own tables, not into the metrics row.
     sample = payload.model_dump(mode="json", exclude={"services", "logs", "traffic", "environment", "updates", "libraries", "runbooks"})

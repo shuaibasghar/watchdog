@@ -33,6 +33,9 @@ class Settings(BaseSettings):
     allow_actions: bool = True
     # Seconds between asking the API for an approved action.
     command_poll_sec: float = Field(5, ge=1, le=300)
+    # While the owner has paused this collector in the dashboard (to save database space), it only asks this often
+    # whether it may start again. Under 120 s, so the "collector offline" alarm never opens after a resume.
+    paused_check_sec: int = Field(60, ge=10, le=110)
     # How long to wait, after a restart, for the container or process and then the site to be back.
     action_verify_sec: float = Field(60, ge=5, le=600)
     # Redeploy and rollback run the owner's own commands, listed in a JSON file on THIS machine (see collector/deploy.py).

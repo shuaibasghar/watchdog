@@ -10,7 +10,8 @@ import { useSession } from "@/features/auth/use-session";
 import { useOnboarding } from "@/features/onboarding/use-onboarding";
 import type { Site } from "@/types/dashboard";
 import { describeDetected } from "@/lib/detected";
-import { usePeople, useRemoveSite, useRotateToken, useSetActions, useSetCodeAccess, useSetDeploys, useSites } from "./hooks";
+import { usePeople, useRemoveSite, useRotateToken, useSetActions, useSetCodeAccess, useSetCollectorPaused, useSetDeploys, useSites } from "./hooks";
+import { CleanDatabaseCard } from "./clean-database";
 import { InstallCommand } from "./install-command";
 import { AiModelCard, AlertSettingsCard, AllowlistEditor, ChangeNumber, PeopleCard } from "./settings-extra";
 import { Switch } from "@/components/ui/checkbox";
@@ -68,6 +69,8 @@ export function SettingsView() {
           </ul>
         )}
       </section>
+
+      <CleanDatabaseCard />
     </div>
   );
 }
@@ -94,6 +97,7 @@ function SiteSettings({ site }: { site: Site }) {
   const setActions = useSetActions();
   const setDeploys = useSetDeploys();
   const setCode = useSetCodeAccess();
+  const setPaused = useSetCollectorPaused();
   const rotate = useRotateToken();
   const remove = useRemoveSite();
   const [token, setToken] = useState<string | null>(null);
@@ -115,6 +119,21 @@ function SiteSettings({ site }: { site: Site }) {
       { siteId: site.id, enabled: !site.codeAccess },
       {
         onSuccess: (updated) => toast.success(updated.codeAccess ? "The assistant may read your code now." : "The assistant can no longer read your code."),
+        onError: (error) => toast.error(error.message),
+      },
+    );
+  }
+
+  function togglePaused() {
+    setPaused.mutate(
+      { siteId: site.id, paused: !site.collectorPaused },
+      {
+        onSuccess: (updated) =>
+          toast.success(
+            updated.collectorPaused
+              ? "Collector paused. Nothing it sends is stored now, and no offline alarm opens."
+              : "Collector resumed. New data arrives within a minute.",
+          ),
         onError: (error) => toast.error(error.message),
       },
     );
@@ -160,10 +179,26 @@ function SiteSettings({ site }: { site: Site }) {
           <p className="font-semibold">{site.name}</p>
           <p className="text-xs opacity-60">{site.hostname}</p>
         </div>
-        {!verified && <Badge tone="gray">Not verified</Badge>}
+        <div className="flex flex-wrap gap-1.5">
+          {!verified && <Badge tone="gray">Not verified</Badge>}
+          {site.collectorPaused && <Badge tone="amber">⏸ Collector paused</Badge>}
+        </div>
       </div>
 
       {verified && <DetectedNote site={site} />}
+
+      {verified && (
+        <div className="mt-4 flex items-center justify-between gap-4 border-t border-foreground/10 pt-4">
+          <div className="text-sm">
+            <p className="font-medium">Pause the collector</p>
+            <p className="text-xs opacity-60">
+              Saves database space. While paused, nothing the collector sends is stored: no new samples, logs or alarms, and the site shows its last
+              known state. Turn it off to start again; the collector checks in every minute.
+            </p>
+          </div>
+          <Switch checked={site.collectorPaused} label={`Pause the collector of ${site.name}`} busy={setPaused.isPending} onChange={() => togglePaused()} />
+        </div>
+      )}
 
       <div className="mt-4 flex items-center justify-between gap-4 border-t border-foreground/10 pt-4">
         <div className="text-sm">

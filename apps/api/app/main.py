@@ -16,6 +16,7 @@ from app.domain_job import domain_loop
 from app.external_job import external_loop
 from app.libraries_store import library_loop
 from app.code_reads_api import router as code_reads_router
+from app.data_cleanup import router as data_cleanup_router
 from app.live_reads_api import router as live_reads_router
 from app.signup_api import router as signup_router
 from app.ingest import router as ingest_router
@@ -68,6 +69,7 @@ app.include_router(collector_install_router)
 app.include_router(signup_router)
 app.include_router(code_reads_router)
 app.include_router(live_reads_router)
+app.include_router(data_cleanup_router)
 
 
 @app.get("/health")

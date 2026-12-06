@@ -187,3 +187,14 @@ def test_a_late_sample_still_stores_its_error_lines_because_they_carry_their_own
     send(api, collected_at=when(1))
     send(api, collected_at=when(5), logs=[line])
     assert [r["message"] for r in db.rows("error_logs")] == ["GET /x returned 502"]
+
+
+# ---- paused by the owner
+
+def test_a_paused_site_is_answered_but_nothing_is_stored(api, db):
+    db.rows("sites")[0]["settings"] = {"collector_paused": True}
+    r = send(api)
+    assert r.status_code == 200 and r.json() == {"status": "paused"}
+    assert db.rows("metrics") == [] and db.rows("site_status") == []
+    db.rows("sites")[0]["settings"] = {"collector_paused": False}
+    assert send(api).json() == {"status": "ok"} and len(db.rows("metrics")) == 1

@@ -182,3 +182,9 @@ def test_migration_0027_allows_the_new_type_and_keeps_the_old_ones():
     old_types = set(re.findall(r"'(\w+)'", old.split("add column severity")[0]))
     new_types = set(re.findall(r"'(\w+)'", sql))
     assert new_types == old_types | {"redundant_polling"}
+
+
+def test_a_paused_collector_is_not_expected_to_report():
+    db = silent_setup(minutes_ago=60)
+    db.rows("sites")[0]["settings"] = {"collector_paused": True}
+    assert check_silent_collectors(db, NOW) == 0

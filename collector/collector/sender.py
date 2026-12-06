@@ -59,6 +59,8 @@ class Sender:
     def __init__(self, api_url: str, token: str, client: httpx.Client | None = None) -> None:
         self._url = f"{api_url}/ingest"
         self._buffer: deque[dict] = deque(maxlen=MAX_BUFFERED_SAMPLES)
+        # True while the owner has paused this collector in the dashboard: the API answers but stores nothing.
+        self.paused = False
         # The token only ever goes in this header. It is never logged.
         self._client = client or httpx.Client(
             timeout=REQUEST_TIMEOUT_SEC,
@@ -87,6 +89,17 @@ class Sender:
                 return  # keep order: do not skip ahead of the failed sample
             self._buffer.popleft()
 
+    def _note_pause(self, response: httpx.Response) -> None:
+        try:
+            paused = response.json().get("status") == "paused"
+        except Exception:  # noqa: BLE001 - an odd body is not a pause
+            paused = False
+        if paused and not self.paused:
+            log.warning("paused by the owner in the dashboard: nothing is stored until it is resumed")
+        elif self.paused and not paused:
+            log.info("resumed by the owner: sending samples again")
+        self.paused = paused
+
     def _post(self, payload: dict) -> Outcome:
         try:
             response = self._client.post(self._url, json=payload)
@@ -97,6 +110,7 @@ class Sender:
 
         code = response.status_code
         if response.is_success:
+            self._note_pause(response)
             return Outcome.SENT
         if code == 429 or code >= 500:
             return Outcome.RETRY

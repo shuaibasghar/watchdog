@@ -9,7 +9,7 @@
  */
 import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { backend } from "@/lib/backend";
-import type { AiProviderId, AlertSettings, ChatTurn, CommandAction, MetricRange, Proxy, Runtime, TraceStep } from "@/types/dashboard";
+import type { AiProviderId, AlertSettings, ClearLevel, ChatTurn, CommandAction, MetricRange, Proxy, Runtime, TraceStep } from "@/types/dashboard";
 
 const dash = ["dash"] as const;
 /** How often the live screens ask again. The real API will use Supabase Realtime instead. */
@@ -147,6 +147,23 @@ export function useSetCodeAccess() {
   const refresh = useRefreshAll();
   return useMutation({
     mutationFn: (input: { siteId: string; enabled: boolean }) => backend.setCodeAccess(input.siteId, input.enabled),
+    onSettled: refresh,
+  });
+}
+
+export function useSetCollectorPaused() {
+  const refresh = useRefreshAll();
+  return useMutation({
+    mutationFn: (input: { siteId: string; paused: boolean }) => backend.setCollectorPaused(input.siteId, input.paused),
+    onSettled: refresh,
+  });
+}
+
+/** Frees database space. Everything shown in the dashboard is loaded again afterwards. */
+export function useClearData() {
+  const refresh = useRefreshAll();
+  return useMutation({
+    mutationFn: (input: { level: ClearLevel; confirm: string }) => backend.clearData(input.level, input.confirm),
     onSettled: refresh,
   });
 }

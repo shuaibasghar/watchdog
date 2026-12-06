@@ -40,6 +40,8 @@ import type {
   LiveEvent,
   AgentRunRecord,
   AgentRunStep,
+  ClearLevel,
+  ClearResult,
 } from "@/types/dashboard";
 import { ALLOWED_ACTIONS } from "../allowed-actions";
 import { roleOf } from "../agent-roles";
@@ -87,6 +89,7 @@ function seedState(): State {
       actionsEnabled: true,
       deploysEnabled: false,
       codeAccess: false,
+      collectorPaused: false,
       latest: { cpu: 34, cpuSteal: 0.4, cpuIowait: 1.2, ram: 61, disk: 58, responseMs: 182, httpStatus: 200 },
       openIncidents: 0,
       collector: { online: true, lastReportAt: iso(now - 12_000) },
@@ -124,6 +127,7 @@ function seedState(): State {
       actionsEnabled: true,
       deploysEnabled: false,
       codeAccess: false,
+      collectorPaused: false,
       latest: { cpu: 7, cpuSteal: 0.1, cpuIowait: 0.3, ram: 48, disk: 71, responseMs: null, httpStatus: null },
       openIncidents: 1,
       collector: { online: true, lastReportAt: iso(now - 15_000) },
@@ -155,6 +159,7 @@ function seedState(): State {
       actionsEnabled: false,
       deploysEnabled: false,
       codeAccess: false,
+      collectorPaused: false,
       latest: { cpu: 52, cpuSteal: 6.5, cpuIowait: 9.8, ram: 74, disk: 49, responseMs: 2410, httpStatus: 200 },
       openIncidents: 1,
       collector: { online: true, lastReportAt: iso(now - 8_000) },
@@ -186,6 +191,7 @@ function seedState(): State {
       actionsEnabled: false,
       deploysEnabled: false,
       codeAccess: false,
+      collectorPaused: false,
       latest: { cpu: 18, cpuSteal: 0.2, cpuIowait: 0.5, ram: 39, disk: 33, responseMs: 210, httpStatus: 200 },
       openIncidents: 0,
       collector: { online: false, lastReportAt: iso(now - 9 * MINUTE) },
@@ -214,6 +220,7 @@ function seedState(): State {
       actionsEnabled: false,
       deploysEnabled: false,
       codeAccess: false,
+      collectorPaused: false,
       latest: null,
       openIncidents: 0,
       collector: { online: false, lastReportAt: null },
@@ -459,6 +466,7 @@ function toDetail(record: SiteRecord): SiteDetail {
     actionsEnabled: record.actionsEnabled,
     deploysEnabled: record.deploysEnabled,
     codeAccess: record.codeAccess,
+    collectorPaused: record.collectorPaused,
     latest: record.latest,
     openIncidents: openIncidentCount(record.id),
     collector: record.collector,
@@ -489,6 +497,7 @@ function toSite(record: SiteRecord): Site {
     actionsEnabled: detail.actionsEnabled,
     deploysEnabled: detail.deploysEnabled,
     codeAccess: detail.codeAccess,
+    collectorPaused: detail.collectorPaused,
     latest: detail.latest,
     openIncidents: detail.openIncidents,
     collector: detail.collector,
@@ -740,6 +749,32 @@ export async function setCodeAccess(siteId: string, enabled: boolean): Promise<S
   return toSite(site);
 }
 
+export async function setCollectorPaused(siteId: string, paused: boolean): Promise<Site> {
+  await sleep(300);
+  const site = find(siteId);
+  if (site.ownership !== "active") throw new Error("Verify the domain first.");
+  site.collectorPaused = paused;
+  log("Owner", paused ? "Collector paused" : "Collector resumed", `${site.name}: ${paused ? "nothing the collector sends is stored" : "samples are stored again"}.`);
+  return toSite(site);
+}
+
+/** Frees database space. The login always stays; "data" keeps the sites and settings, "everything" deletes the sites too. */
+export async function clearData(level: ClearLevel, confirm: string): Promise<ClearResult> {
+  await sleep(700);
+  const word = level === "everything" ? "DELETE EVERYTHING" : "CLEAR";
+  if (confirm.trim().toUpperCase() !== word) throw new Error(`Type ${word} to confirm.`);
+  const s = db();
+  const deleted: Record<string, number> = { incidents: s.incidents.length, commands: s.commands.length, audit_log: s.audit.length };
+  s.incidents = [];
+  s.commands = [];
+  s.audit = [];
+  if (level === "everything") {
+    deleted.sites = s.sites.length;
+    s.sites = [];
+  }
+  return { level, deleted, total: Object.values(deleted).reduce((a, b) => a + b, 0), failed: [] };
+}
+
 export async function setAllowedTargets(siteId: string, targets: string[]): Promise<Site> {
   await sleep(250);
   const site = find(siteId);
@@ -773,6 +808,7 @@ export async function addSite(rawHostname: string, runtime: Runtime = "docker", 
     actionsEnabled: false,
     deploysEnabled: false,
     codeAccess: false,
+    collectorPaused: false,
     latest: null,
     openIncidents: 0,
     collector: { online: false, lastReportAt: null },

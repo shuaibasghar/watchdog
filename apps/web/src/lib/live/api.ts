@@ -46,6 +46,8 @@ import type {
   LiveEvent,
   LiveEventState,
   AgentRunRecord,
+  ClearLevel,
+  ClearResult,
 } from "@/types/dashboard";
 import {
   RUN_COMMAND_COLUMNS,
@@ -279,6 +281,17 @@ export async function setDeploysEnabled(siteId: string, enabled: boolean): Promi
 export async function setCodeAccess(siteId: string, enabled: boolean): Promise<Site> {
   await apiFetch(`/sites/${siteId}/settings`, { method: "POST", body: { code_access: enabled } });
   return getSite(siteId);
+}
+
+/** Pause the collector to save database space: the API answers it but stores nothing until it is resumed. */
+export async function setCollectorPaused(siteId: string, paused: boolean): Promise<Site> {
+  await apiFetch(`/sites/${siteId}/settings`, { method: "POST", body: { collector_paused: paused } });
+  return getSite(siteId);
+}
+
+/** Frees database space. The login always stays; "data" keeps the sites and settings, "everything" deletes the sites too. */
+export async function clearData(level: ClearLevel, confirm: string): Promise<ClearResult> {
+  return apiFetch<ClearResult>("/account/clear-data", { method: "POST", body: { level, confirm } });
 }
 
 export async function setAllowedTargets(siteId: string, targets: string[]): Promise<Site> {

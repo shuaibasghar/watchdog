@@ -13,6 +13,7 @@ from typing import Any
 from postgrest.exceptions import APIError
 
 from app.db.client import get_supabase
+from app.deps import is_paused
 from app.rules.store import UNIQUE_VIOLATION
 from app.rules.thresholds import DEFAULT_THRESHOLDS
 
@@ -39,8 +40,13 @@ def check_silent_collectors(
         return 0
     site_ids = [row["site_id"] for row in quiet]
 
-    # A site that was suspended or is not verified is not expected to report.
-    active = {r["id"] for r in db.table("sites").select("id").in_("id", site_ids).eq("status", "active").execute().data}
+    # A site that was suspended or is not verified is not expected to report, and neither is one whose collector the
+    # owner paused (to save database space).
+    active = {
+        r["id"]
+        for r in db.table("sites").select("id,settings").in_("id", site_ids).eq("status", "active").execute().data
+        if not is_paused(r.get("settings"))
+    }
     already = {
         r["site_id"]
         for r in db.table("incidents")

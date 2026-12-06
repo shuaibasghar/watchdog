@@ -151,6 +151,7 @@ export function readSettings(row: SiteRow): {
   actionsEnabled: boolean;
   deploysEnabled: boolean;
   codeAccess: boolean;
+  collectorPaused: boolean;
   allowedTargets: string[];
 } {
   const settings = isRecord(row.settings) ? row.settings : {};
@@ -164,6 +165,8 @@ export function readSettings(row: SiteRow): {
     actionsEnabled: settings.actions_enabled !== false,
     deploysEnabled: settings.deploys_enabled !== false,
     codeAccess: settings.code_access !== false,
+    // Paused only when the owner said so (a real true).
+    collectorPaused: settings.collector_paused === true,
     allowedTargets: [
       ...strings(settings.containers),
       ...strings(settings.processes),
@@ -309,6 +312,7 @@ export function mapSite(
     actionsEnabled: settings.actionsEnabled,
     deploysEnabled: settings.deploysEnabled,
     codeAccess: settings.codeAccess,
+    collectorPaused: settings.collectorPaused,
     latest: status
       ? {
           cpu: status.cpu_percent ?? 0,

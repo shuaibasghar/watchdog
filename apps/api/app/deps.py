@@ -17,6 +17,8 @@ class CurrentSite:
 
     id: UUID
     tenant_id: UUID
+    # The owner paused the collector (to save database space): its samples are answered but not stored.
+    paused: bool = False
 
 
 def get_current_site(
@@ -39,7 +41,7 @@ def get_current_site(
     result = (
         get_supabase()
         .table("sites")
-        .select("id, tenant_id")
+        .select("id, tenant_id, settings")
         .eq("collector_token_hash", hash_token(credentials.credentials))
         # A site that is pending or suspended (domain not verified) is not accepted.
         .eq("status", "active")
@@ -50,7 +52,12 @@ def get_current_site(
         raise unauthorized
 
     row = result.data[0]
-    return CurrentSite(id=UUID(row["id"]), tenant_id=UUID(row["tenant_id"]))
+    return CurrentSite(id=UUID(row["id"]), tenant_id=UUID(row["tenant_id"]), paused=is_paused(row.get("settings")))
+
+
+def is_paused(settings: object) -> bool:
+    """Paused only when the owner said so: a missing or odd value means the collector reports as usual."""
+    return isinstance(settings, dict) and settings.get("collector_paused") is True
 
 
 @dataclass(frozen=True)
