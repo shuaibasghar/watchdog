@@ -70,13 +70,14 @@ EXECUTED_STATUSES = IN_PROGRESS | FINISHED
 class Limits:
     # The same action on the same target is not asked for again this soon after it ran.
     cooldown: timedelta = timedelta(minutes=10)
-    # The same for a redeploy or a rollback. A redeploy followed by a rollback is the normal way back, so this only
-    # applies to the SAME action on the same target.
-    deploy_cooldown: timedelta = timedelta(minutes=30)
-    # Per site, over 24 hours: a loop of restarts is a sign something else is wrong.
-    max_per_day: int = 5
-    # Redeploys and rollbacks that ran or were released in 24 hours, on top of the number above.
-    max_deploys_per_day: int = 3
+    # A redeploy or a rollback has no waiting time (the owner asked for it off on 2026-12-06): while one is approved or running,
+    # the same request gets "already running" and anything else on the target gets "wait until it has finished" (below).
+    deploy_cooldown: timedelta = timedelta(0)
+    # Per site, over 24 hours. 0 = no limit (the owner asked for it off: every action still needs their approval, and the
+    # cooldown above still stops the same action on the same target being repeated in a loop).
+    max_per_day: int = 0
+    # Redeploys and rollbacks that ran or were released in 24 hours. 0 = no limit (off since 2026-12-06).
+    max_deploys_per_day: int = 0
 
 
 @dataclass(frozen=True)
@@ -205,9 +206,9 @@ def check_action(
         return _no("cooldown", f"The same action ran in the last {minutes} minutes. Wait before asking again.")
 
     today = [c for c in past if c.status in EXECUTED_STATUSES and now - c.at < timedelta(hours=24)]
-    if len(today) >= limits.max_per_day:
+    if limits.max_per_day and len(today) >= limits.max_per_day:
         return _no("daily_limit", f"{limits.max_per_day} actions already ran on this site in the last 24 hours.")
-    if is_deploy and sum(1 for c in today if c.action in DEPLOY_ACTIONS) >= limits.max_deploys_per_day:
+    if is_deploy and limits.max_deploys_per_day and sum(1 for c in today if c.action in DEPLOY_ACTIONS) >= limits.max_deploys_per_day:
         return _no("daily_deploy_limit", f"{limits.max_deploys_per_day} redeploys or rollbacks already ran on this site in the last 24 hours.")
 
     return PolicyDecision(True, "ok", "Allowed. It still needs the owner's approval.")

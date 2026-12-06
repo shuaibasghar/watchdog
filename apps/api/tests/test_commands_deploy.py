@@ -77,17 +77,19 @@ def test_a_successful_deploy_ends_done_and_is_audited_with_the_owner_as_decider(
     assert [e["event"] for e in db.rows("audit_log")] == ["requested", "approved", "started", "succeeded"]
 
 
-def test_a_failed_redeploy_can_be_followed_by_a_rollback_at_once_but_not_a_second_redeploy():
+def test_while_a_redeploy_runs_it_must_finish_first_then_a_rollback_or_another_redeploy_may_follow_at_once():
     db = new_db()
     approve(db, ask(db), NOW + timedelta(minutes=1))
     cid = core.claim_next(db, SITE_CTX, NOW + timedelta(minutes=2))["id"]
+    with pytest.raises(Denied) as e:
+        ask(db, REDEPLOY, NOW + timedelta(minutes=2))
+    assert e.value.decision.code == "already_in_progress"  # "wait until it has finished"
     core.record_result(db, SITE_CTX, uuid.UUID(cid), ok=False, error="The redeploy command failed (exit 1).", now=NOW + timedelta(minutes=3))
     assert rows(db)[0]["status"] == "failed"
-    with pytest.raises(Denied) as e:
-        ask(db, REDEPLOY, NOW + timedelta(minutes=4))
-    assert e.value.decision.code == "cooldown"
     rollback = ask(db, ROLLBACK, NOW + timedelta(minutes=4))
     assert rollback["status"] == "pending" and rollback["action"] == "rollback"
+    again = ask(db, REDEPLOY, NOW + timedelta(minutes=4))  # no waiting time any more
+    assert again["status"] == "pending" and again["action"] == "redeploy"
 
 
 def test_the_agent_never_gets_around_the_switch_by_asking_itself():

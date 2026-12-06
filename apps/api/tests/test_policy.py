@@ -160,17 +160,22 @@ def test_cooldown_is_per_action_and_target():
     assert ask(action="redeploy", ctx=site(deploys_enabled=True), past=[past(minutes_ago=1)]).allowed
 
 
-def test_a_loop_of_restarts_hits_the_daily_limit():
+def test_there_is_no_daily_limit_by_default():
+    runs = [past(target=f"t{i}", minutes_ago=30 * i) for i in range(1, 40)]
+    assert ask(target="web", past=runs).allowed
+
+
+def test_a_daily_limit_can_still_be_set_and_counts_only_the_last_24_hours():
+    limits = Limits(max_per_day=5)
     runs = [past(target=t, minutes_ago=60 * i) for i, t in enumerate(["a", "b", "c", "d", "e"], start=1)]
-    assert ask(target="web", past=runs).code == "daily_limit"
-    # Ones older than 24 hours do not count.
+    assert check_action(ActionRequest("restart_container", "web"), site(), runs, NOW, limits).code == "daily_limit"
     old = [past(target="x", minutes_ago=60 * 25 + i) for i in range(10)]
-    assert ask(past=old).allowed
+    assert check_action(ActionRequest("restart_container", "web"), site(), old, NOW, limits).allowed
 
 
 def test_the_daily_limit_counts_only_actions_that_ran():
     waiting = [past(status=s, minutes_ago=60) for s in ("pending", "rejected", "expired")] * 3
-    assert ask(target="worker", past=waiting).allowed
+    assert check_action(ActionRequest("restart_container", "worker"), site(), waiting, NOW, Limits(max_per_day=5)).allowed
 
 
 def test_limits_can_be_changed():

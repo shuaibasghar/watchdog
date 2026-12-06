@@ -50,9 +50,11 @@ def test_the_switch_is_on_by_default_and_only_a_real_false_turns_it_off():
     assert site_context_from_row({"status": "active", "settings": "garbage"}).deploys_enabled is True
 
 
-def test_the_same_deploy_waits_thirty_minutes_but_a_restart_only_ten():
-    assert ask(past=[past(minutes_ago=29)]).code == "cooldown"
-    assert ask(past=[past(minutes_ago=31)]).allowed
+def test_a_deploy_that_finished_may_be_asked_again_at_once_but_a_restart_waits_ten_minutes():
+    assert ask(past=[past(minutes_ago=1)]).allowed
+    assert ask(past=[past(minutes_ago=1, status="failed")]).allowed
+    # A waiting time can still be set.
+    assert check_action(ActionRequest("redeploy", "web"), site(), [past(minutes_ago=29)], NOW, Limits(deploy_cooldown=timedelta(minutes=30))).code == "cooldown"
     assert ask("restart_container", past=[past("restart_container", minutes_ago=11)]).allowed
     assert ask("restart_container", past=[past("restart_container", minutes_ago=9)]).code == "cooldown"
 
@@ -70,19 +72,22 @@ def test_nothing_else_touches_a_target_while_a_deploy_runs_on_it_and_the_other_w
     assert ask("redeploy", target="worker", past=[past("redeploy", status="running")]).allowed  # another target is free
 
 
-def test_at_most_three_deploys_a_day_on_top_of_the_general_limit():
-    three = [past("redeploy", target="worker", minutes_ago=60 * (i + 1)) for i in range(3)]
-    assert ask("redeploy", past=three).code == "daily_deploy_limit"
-    assert ask("rollback", past=three).code == "daily_deploy_limit"
-    assert ask("restart_container", past=three).allowed  # a restart is not a deploy
-    assert ask("redeploy", past=three[:2]).allowed
-    assert ask("redeploy", past=[past("redeploy", target="worker", minutes_ago=60 * 25) for _ in range(3)]).allowed  # older than a day
-    assert check_action(ActionRequest("redeploy", "web"), site(), three, NOW, Limits(max_deploys_per_day=4)).allowed
+def test_no_daily_number_of_deploys_by_default_but_one_can_be_set():
+    many = [past("redeploy", target="worker", minutes_ago=30 * (i + 1)) for i in range(10)]
+    assert ask("redeploy", past=many).allowed
+    assert ask("rollback", past=many).allowed
+    three = many[:3]
+    limited = Limits(max_deploys_per_day=3)
+    assert check_action(ActionRequest("redeploy", "web"), site(), three, NOW, limited).code == "daily_deploy_limit"
+    assert check_action(ActionRequest("restart_container", "web"), site(), three, NOW, limited).allowed  # a restart is not a deploy
+    old = [past("redeploy", target="worker", minutes_ago=60 * 25) for _ in range(3)]
+    assert check_action(ActionRequest("redeploy", "web"), site(), old, NOW, limited).allowed  # older than a day
 
 
-def test_the_general_daily_limit_still_applies_to_deploys():
+def test_a_general_daily_limit_when_set_still_applies_to_deploys():
     five = [past("restart_container", target="worker", minutes_ago=60 * (i + 1)) for i in range(5)]
-    assert ask("redeploy", past=five).code == "daily_limit"
+    assert ask("redeploy", past=five).allowed  # no general limit by default
+    assert check_action(ActionRequest("redeploy", "web"), site(), five, NOW, Limits(max_per_day=5)).code == "daily_limit"
 
 
 def test_deploys_still_need_a_verified_site_a_plain_target_and_no_parameters():

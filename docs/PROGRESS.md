@@ -464,3 +464,13 @@ Asked for by the owner ("collector ko full control do", "labels wala scene khata
 - **Collector (`logs.py`):** the host's access log FILE had 1-2 requests a cycle (a health check), so the "file is empty" check never let the nginx container be counted: `requests` was 1-2 while the faults sent thousands, and the brute-force summary (which needs the counts) never fired; the demo's password guessing (POST /login 401 from "sqlmap", "nikto"...) was only seen as a scanner. Now the file and the web container are counted apart and the busier one is used (never added, so a visit logged in both is not counted twice). The container is read up to 6000 lines a cycle (was 2000).
 - Tests: collector 541 passed (new: a trickle in the file does not hide the container, the busier source counts and they are never added, password guessing by a tool is both scanner and brute force, an attack in the container output is sent); API 2214 passed (new: an open attack incident grows with each new kind and alerts only for new kinds). NOT tested on the server.
 - **Needs:** API rebuild, then the collector install command again on the VPS (without a token). The open incident takes in the new kinds at the next check after the API is rebuilt.
+
+## The limit of 5 actions a day is removed (2026-12-06)
+- Asked by the owner. `apps/api/app/policy/check.py`: `Limits.max_per_day` is now 0 = no limit (the check still works when a number is set). Every action still needs the owner's approval; the cooldown (the same action on the same target: 10 minutes, a redeploy or rollback 30 minutes), "already waiting", "already running", "target busy" and the 3 redeploys/rollbacks a day stay.
+- Tests: API 2215 passed (no limit by default, a set limit still counts only the last 24 hours and still applies to deploys). docs/CONTEXT.md updated.
+- **Needs:** API rebuild.
+
+## Redeploy and rollback: no 30-minute wait and no 3-a-day limit (2026-12-06)
+- Asked by the owner. `Limits.deploy_cooldown` is 0 and `Limits.max_deploys_per_day` is 0 (= off; both can be set again). A redeploy or rollback may be asked for again as soon as the last one finished (or failed). While one is approved or running, the same request answers "already running" and anything else on that target "Another action is running on X. Wait until it has finished." Approval is still needed for each one. A restart of the same target still waits 10 minutes.
+- Tests: API 2215 passed (a finished deploy may be asked again at once; while one runs, the second waits; a set waiting time and a set daily number still work). docs/CONTEXT.md updated.
+- **Needs:** API rebuild.
