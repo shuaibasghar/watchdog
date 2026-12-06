@@ -3,10 +3,10 @@
 import Link from "next/link";
 import { Card, PageHeader } from "@/components/ui/card";
 import { LoadError, Loading } from "@/components/ui/query-state";
-import { Badge } from "@/components/ui/status-badge";
 import { formatDateTime, humanize } from "@/lib/format";
 import { useCommands, useIncident, useIncidentTimeline } from "./hooks";
 import { IncidentBadges } from "./incidents-list";
+import { DiagnosisCard, InvestigationCard, RecoveryCard } from "./incident-investigation";
 import { TraceList } from "./trace-list";
 
 export function IncidentDetail({ id }: { id: string }) {
@@ -21,7 +21,7 @@ export function IncidentDetail({ id }: { id: string }) {
   const related = (commands.data ?? []).filter((c) => c.incidentId === data.id);
 
   return (
-    <div className="max-w-3xl">
+    <div className="max-w-3xl min-w-0">
       <p className="mb-2 text-sm">
         <Link href="/incidents" className="opacity-70 hover:underline">
           &larr; All incidents
@@ -43,33 +43,11 @@ export function IncidentDetail({ id }: { id: string }) {
         {data.resolvedAt && <p className="mt-2 text-xs opacity-60">Resolved {formatDateTime(data.resolvedAt)}</p>}
       </Card>
 
-      <Card className="mb-6">
-        <h2 className="mb-2 font-semibold">Diagnosis</h2>
-        {data.diagnosis === null ? (
-          <p className="text-sm">
-            Not diagnosed yet. The rule engine opened this incident; the agent has not looked at it. The numbers behind it are in
-            the steps below.
-          </p>
-        ) : data.diagnosis.likelyCause === null ? (
-          <p className="text-sm">
-            The agent is <strong>unsure</strong>. It looked at {data.diagnosis.evidenceCount} things and none of them
-            pointed to one clear cause, so it did not guess and proposed no action.
-          </p>
-        ) : (
-          <p className="text-sm">
-            Likely cause: <strong>{data.diagnosis.likelyCause}</strong>{" "}
-            <span className="opacity-60">(evidence: {data.diagnosis.evidenceCount} tool results)</span>
-          </p>
-        )}
-        {data.diagnosis && (
-        <p className="mt-2 flex items-center gap-2 text-sm">
-          Confidence:{" "}
-          <Badge tone={data.diagnosis.confidence === "high" ? "green" : data.diagnosis.confidence === "unsure" ? "gray" : "amber"}>
-            {humanize(data.diagnosis.confidence)}
-          </Badge>
-        </p>
-        )}
-      </Card>
+      <RecoveryCard incidentId={data.id} resolved={data.resolvedAt !== null} />
+
+      <DiagnosisCard incidentId={data.id} diagnosis={data.diagnosis} />
+
+      <InvestigationCard incidentId={data.id} />
 
       {data.advice && data.advice.length > 0 && (
         <Card className="mb-6">
@@ -105,8 +83,8 @@ export function IncidentDetail({ id }: { id: string }) {
         </Card>
       )}
 
-      <h2 className="mb-1 text-lg font-semibold">What the agent did</h2>
-      <p className="mb-3 text-xs opacity-60">Each step shows which tool ran and what it found.</p>
+      <h2 className="mb-1 text-lg font-semibold">What the rule saw</h2>
+      <p className="mb-3 text-xs opacity-60">The readings that opened this incident. The agent&apos;s own steps and tools are under &quot;How the agent investigated&quot;.</p>
       <TraceList steps={data.steps} />
 
       {related.length > 0 && (

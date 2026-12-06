@@ -2,6 +2,7 @@
 // Run from apps/web:  npm run check:live
 // The web app has no test runner yet; this uses Node's built-in type stripping (Node 22.18+).
 import assert from "node:assert/strict";
+import { explainRecovery } from "../src/lib/incident-recovery.ts";
 import {
   deriveSiteStatus,
   describeEvidence,
@@ -143,6 +144,26 @@ check("diagnosis: valid object", () =>
   assert.deepEqual(mapDiagnosis({ likelyCause: "oom", confidence: "high", evidenceCount: 3 }), { likelyCause: "oom", confidence: "high", evidenceCount: 3 }));
 check("diagnosis: unsure has a null cause", () =>
   assert.deepEqual(mapDiagnosis({ likelyCause: null, confidence: "unsure", evidenceCount: 4 }), { likelyCause: null, confidence: "unsure", evidenceCount: 4 }));
+check("diagnosis: the diagnose button's details carry over", () => {
+  const d = mapDiagnosis({ likelyCause: "runaway_process", confidence: "medium", evidenceCount: 3, explanation: "one worker", otherCauses: ["traffic_spike", 4], toolCalls: 3, reply: "r", runId: "run-1", diagnosedAt: "2026-12-06T12:00:00Z" });
+  assert.deepEqual(d, { likelyCause: "runaway_process", confidence: "medium", evidenceCount: 3, explanation: "one worker", otherCauses: ["traffic_spike"], toolCalls: 3, reply: "r", runId: "run-1", diagnosedAt: "2026-12-06T12:00:00Z" });
+});
+check("recovery: an approved action that ran explains the end", () => {
+  const r = explainRecovery({ type: "high_cpu", evidence: { limit_percent: 90 }, resolvedAt: "2026-12-06T12:00:00Z" }, [], [{ action: "restart_container", target: "api", finishedAt: null, message: "restarted" }]);
+  assert.equal(r?.how, "action");
+  assert.match(r!.summary, /restart container on api/);
+});
+check("recovery: CPU back under the limit, averaged before and after the end", () => {
+  const at = (min: number, cpu: number) => ({ at: new Date(Date.parse("2026-12-06T12:00:00Z") + min * 60_000).toISOString(), cpu, ram: null, disk: null, responseMs: null, up: true });
+  const r = explainRecovery({ type: "high_cpu", evidence: { limit_percent: 90 }, resolvedAt: "2026-12-06T12:00:00Z" }, [at(-2, 99), at(-1, 95), at(1, 30), at(2, 20)], []);
+  assert.equal(r?.how, "recovered");
+  assert.deepEqual(r!.readings, [{ label: "CPU", before: "97.0%", after: "25.0%", limit: "90.0%" }]);
+});
+check("recovery: an open incident has none, and missing readings say so", () => {
+  assert.equal(explainRecovery({ type: "high_cpu", evidence: {}, resolvedAt: null }, [], []), null);
+  assert.equal(explainRecovery({ type: "high_cpu", evidence: {}, resolvedAt: "2026-12-06T12:00:00Z" }, [], [])?.how, "unknown");
+  assert.equal(explainRecovery({ type: "collector_offline", evidence: {}, resolvedAt: "2026-12-06T12:00:00Z" }, [], [])?.how, "recovered");
+});
 check("diagnosis: wrong shapes become null", () => {
   for (const bad of [null, undefined, "x", 5, [], {}, { confidence: "certain" }, { confidence: 3 }]) assert.equal(mapDiagnosis(bad), null);
 });

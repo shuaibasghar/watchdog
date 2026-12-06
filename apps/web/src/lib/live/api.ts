@@ -48,7 +48,10 @@ import type {
   AgentRunRecord,
   ClearLevel,
   ClearResult,
+  Diagnosis,
+  IncidentRecovery,
 } from "@/types/dashboard";
+import { explainRecovery, type RanAction, type RecoverySample } from "@/lib/incident-recovery";
 import {
   RUN_COMMAND_COLUMNS,
   mapRunAction,
@@ -63,6 +66,7 @@ import {
   mapPerson,
   mapScan,
   mapIncident,
+  mapDiagnosis,
   mapSeries,
   mapSite,
   mapSiteDetail,
@@ -515,6 +519,42 @@ export async function getIncidentTimeline(incidentId: string): Promise<TimelineE
   return events.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
 }
 
+/** Every time the agent investigated this incident (newest first), with all its steps and tools. */
+export async function getIncidentRuns(incidentId: string): Promise<AgentRunRecord[]> {
+  return listAgentRuns(10, incidentId);
+}
+
+/** Ask the agent to investigate the incident now: it runs its tools, ranks the causes, and the diagnosis is saved on the incident. */
+export async function diagnoseIncident(incidentId: string): Promise<{ diagnosis: Diagnosis | null; runId: string | null; outcome: string; reply: string }> {
+  const answer = await apiFetch<{ diagnosis: unknown; run_id: string | null; outcome: string; reply: string }>(`/incidents/${incidentId}/diagnose`, { method: "POST" });
+  return { diagnosis: mapDiagnosis(answer.diagnosis), runId: answer.run_id, outcome: answer.outcome, reply: answer.reply };
+}
+
+/** How the incident ended: an action that ran, or the readings around the end (see explainRecovery). Null while it is open. */
+export async function getIncidentRecovery(incidentId: string): Promise<IncidentRecovery | null> {
+  const db = getSupabase();
+  const incident = await db.from("incidents").select("site_id,type,evidence,opened_at,resolved_at").eq("id", incidentId).maybeSingle();
+  if (incident.error) throw new Error(incident.error.message);
+  const row = incident.data as { site_id: string; type: string; evidence: unknown; opened_at: string; resolved_at: string | null } | null;
+  if (!row || !row.resolved_at) return null;
+  const end = Date.parse(row.resolved_at);
+  const from = new Date(Math.max(Date.parse(row.opened_at), end - 30 * 60_000)).toISOString();
+  const to = new Date(end + 30 * 60_000).toISOString();
+  const [metrics, commands] = await Promise.all([
+    db.from("metrics").select("collected_at,cpu_percent,ram_percent,disk_percent,response_time_ms,is_up").eq("site_id", row.site_id).gte("collected_at", from).lte("collected_at", to).order("collected_at").limit(400),
+    db.from("commands").select("action,target,status,finished_at,result").eq("incident_id", incidentId).eq("status", "done"),
+  ]);
+  type MetricRow = { collected_at: string; cpu_percent: number | null; ram_percent: number | null; disk_percent: number | null; response_time_ms: number | null; is_up: boolean | null };
+  const samples: RecoverySample[] = ((metrics.data ?? []) as MetricRow[]).map((m) => ({
+    at: m.collected_at, cpu: m.cpu_percent, ram: m.ram_percent, disk: m.disk_percent, responseMs: m.response_time_ms, up: m.is_up,
+  }));
+  type RanRow = { action: string; target: string; finished_at: string | null; result: { message?: unknown } | null };
+  const ran: RanAction[] = ((commands.data ?? []) as RanRow[]).map((c) => ({
+    action: c.action, target: c.target, finishedAt: c.finished_at, message: oneLine(c.result?.message),
+  }));
+  return explainRecovery({ type: row.type, evidence: row.evidence, resolvedAt: row.resolved_at }, samples, ran);
+}
+
 /** What the collector last reported about package updates, or null when it has not reported yet. */
 export async function getServerUpdates(siteId: string): Promise<ServerUpdates | null> {
   const { data, error } = await getSupabase().from("site_updates").select("upgradable,security,reboot_required,packages,os,reported_at").eq("site_id", siteId).maybeSingle();
@@ -687,10 +727,13 @@ const RUN_COLUMNS = "id,site_id,channel,input,reply,status,outcome,error,prompt_
 const STEP_COLUMNS = "run_id,step_index,step_type,tool_name,tool_args,result_summary,duration_ms,created_at";
 
 /** The latest messages and what the agent did for each (newest first), with all their steps. */
-export async function listAgentRuns(limit = 40): Promise<AgentRunRecord[]> {
+export async function listAgentRuns(limit = 40, incidentId?: string): Promise<AgentRunRecord[]> {
   const db = getSupabase();
   const [runs, names] = await Promise.all([
-    withModelColumns<RunRow>((model) => db.from("agent_runs").select(RUN_COLUMNS + model).order("started_at", { ascending: false }).limit(limit)),
+    withModelColumns<RunRow>((model) => {
+      const ask = db.from("agent_runs").select(RUN_COLUMNS + model);
+      return (incidentId ? ask.eq("incident_id", incidentId) : ask).order("started_at", { ascending: false }).limit(limit);
+    }),
     siteNames(),
   ]);
   if (runs.length === 0) return [];

@@ -34,9 +34,9 @@ const keys = {
   profile: (id: string) => [...dash, "profile", id] as const,
 };
 
-/** The Live Ops feed: asked again every 2.5 seconds while the page is open (and at once when an agent step arrives, see LiveOps). */
+/** The Live Ops feed: asked again every 5 seconds while it is on screen, and at once when an agent step or an action changes (Realtime). */
 export const useLiveActivity = () =>
-  useQuery({ queryKey: [...dash, "live"], queryFn: backend.getLiveActivity, refetchInterval: 2500, placeholderData: keepPreviousData });
+  useQuery({ queryKey: [...dash, "live"], queryFn: backend.getLiveActivity, refetchInterval: 5000, placeholderData: keepPreviousData });
 
 export const useSites = () =>
   useQuery({ queryKey: keys.sites, queryFn: backend.listSites, refetchInterval: LIVE_REFRESH_MS });
@@ -68,6 +68,27 @@ export const useChatHistory = () =>
   });
 
 export const useIncidentTimeline = (id: string) => useQuery({ queryKey: keys.timeline(id), queryFn: () => backend.getIncidentTimeline(id) });
+
+/** Every agent run for one incident, with steps and tools (asked again while the page is open, so a new diagnosis shows up). */
+export const useIncidentRuns = (id: string) =>
+  useQuery({ queryKey: [...dash, "runs", "incident", id], queryFn: () => backend.getIncidentRuns(id), refetchInterval: 15_000 });
+
+/** How a resolved incident ended (null while it is open). */
+export const useIncidentRecovery = (id: string, resolved: boolean) =>
+  useQuery({ queryKey: [...dash, "incident", id, "recovery"], queryFn: () => backend.getIncidentRecovery(id), enabled: resolved });
+
+/** Ask the agent to investigate an incident now. */
+export function useDiagnoseIncident(id: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: () => backend.diagnoseIncident(id),
+    onSettled: () => {
+      void client.invalidateQueries({ queryKey: keys.incident(id) });
+      void client.invalidateQueries({ queryKey: keys.timeline(id) });
+      void client.invalidateQueries({ queryKey: [...dash, "runs"] });
+    },
+  });
+}
 
 export const useServerUpdates = (siteId: string) =>
   useQuery({ queryKey: keys.updates(siteId), queryFn: () => backend.getServerUpdates(siteId), refetchInterval: LIVE_REFRESH_MS });
@@ -264,7 +285,7 @@ export function useUpdatePerson() {
 
 /** Every message and what the agent did for it: asked again every 3 seconds, so a run that is working shows each step as it comes. */
 export const useAgentRuns = () =>
-  useQuery({ queryKey: [...dash, "runs"], queryFn: () => backend.listAgentRuns(), refetchInterval: 3000, placeholderData: keepPreviousData });
+  useQuery({ queryKey: [...dash, "runs"], queryFn: () => backend.listAgentRuns(), refetchInterval: 6000, placeholderData: keepPreviousData });
 
 /** The language model's use over the last `days` days (tokens, cost, provider and model), asked again every 15 seconds. */
 export const useAiUsage = (days: number) =>

@@ -246,6 +246,15 @@ export function mapDiagnosis(value: unknown): Diagnosis | null {
     confidence: confidence as Confidence,
     evidenceCount:
       typeof value.evidenceCount === "number" ? value.evidenceCount : 0,
+    // The details saved by the diagnose button (older diagnoses have only the three fields above).
+    ...(typeof value.explanation === "string" && { explanation: value.explanation }),
+    ...(Array.isArray(value.otherCauses) && {
+      otherCauses: value.otherCauses.filter((c): c is string => typeof c === "string"),
+    }),
+    ...(typeof value.toolCalls === "number" && { toolCalls: value.toolCalls }),
+    ...(typeof value.reply === "string" && { reply: value.reply }),
+    ...(typeof value.runId === "string" && { runId: value.runId }),
+    ...(typeof value.diagnosedAt === "string" && { diagnosedAt: value.diagnosedAt }),
   };
 }
 

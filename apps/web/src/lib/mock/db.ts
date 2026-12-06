@@ -42,6 +42,8 @@ import type {
   AgentRunStep,
   ClearLevel,
   ClearResult,
+  Diagnosis,
+  IncidentRecovery,
 } from "@/types/dashboard";
 import { ALLOWED_ACTIONS } from "../allowed-actions";
 import { roleOf } from "../agent-roles";
@@ -1096,6 +1098,35 @@ export async function getChatHistory(limit = 30, before?: string): Promise<Histo
   void before;
   await sleep();
   return { items: [], nextBefore: null };
+}
+
+/** The demo has no saved runs per incident: the agent's runs page shows the demo runs. */
+export async function getIncidentRuns(incidentId: string): Promise<AgentRunRecord[]> {
+  void incidentId;
+  await sleep();
+  return [];
+}
+
+/** A canned diagnosis, saved on the demo incident so the page shows it like the real one. */
+export async function diagnoseIncident(incidentId: string): Promise<{ diagnosis: Diagnosis | null; runId: string | null; outcome: string; reply: string }> {
+  await sleep(900);
+  const incident = db().incidents.find((i) => i.id === incidentId);
+  if (!incident) throw new Error("Incident not found");
+  const diagnosis: Diagnosis = {
+    likelyCause: "runaway_process", confidence: "medium", evidenceCount: 3, toolCalls: 3,
+    explanation: "One worker process used most of the CPU for the whole window while traffic stayed normal.",
+    otherCauses: ["traffic_spike"], reply: "The demo agent looked at processes, containers and metrics: one worker used most of the CPU.",
+    runId: null, diagnosedAt: new Date().toISOString(),
+  };
+  incident.diagnosis = diagnosis;
+  return { diagnosis, runId: null, outcome: "answered", reply: diagnosis.reply ?? "" };
+}
+
+export async function getIncidentRecovery(incidentId: string): Promise<IncidentRecovery | null> {
+  await sleep();
+  const incident = db().incidents.find((i) => i.id === incidentId);
+  if (!incident?.resolvedAt) return null;
+  return { how: "recovered", summary: "It cleared by itself: the readings went back under the limit. WatchDog ran nothing.", readings: [] };
 }
 
 export async function getIncidentTimeline(incidentId: string): Promise<TimelineEvent[]> {

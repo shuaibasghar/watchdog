@@ -46,6 +46,27 @@ export type Diagnosis = {
   confidence: Confidence;
   /** How many tool results the conclusion rests on. */
   evidenceCount: number;
+  /** Why the agent thinks so (or, when unsure, why it would not name a cause). */
+  explanation?: string | null;
+  /** The other causes it weighed and ranked lower. */
+  otherCauses?: string[];
+  /** How many tools the agent called while investigating. */
+  toolCalls?: number;
+  /** The agent's full answer, in its own words. */
+  reply?: string | null;
+  /** The saved run with every step (null for a diagnosis from before runs were linked). */
+  runId?: string | null;
+  diagnosedAt?: string | null;
+};
+
+/** How an incident ended, worked out from what was saved: an action WatchDog ran, or the numbers coming back by themselves. */
+export type IncidentRecovery = {
+  /** "action": an approved action ran; "recovered": the readings went back under the limit; "unknown": nothing saved explains it. */
+  how: "action" | "recovered" | "unknown";
+  /** One plain sentence. */
+  summary: string;
+  /** The readings around the end: what was measured, before and after, and the limit. */
+  readings: { label: string; before: string | null; after: string | null; limit: string | null }[];
 };
 
 /** The open incident shown on a Down or Degraded site. */

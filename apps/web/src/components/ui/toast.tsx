@@ -138,8 +138,21 @@ const TONES: Record<SpotTone, { word: string; band: string; medal: string; glow:
   },
 };
 
-function Spotlight({ spot, position, total, onClose, onCloseAll }: { spot: Queued; position: number; total: number; onClose: () => void; onCloseAll: () => void }) {
+/** How long the box takes to leave (it fades and sinks a little instead of vanishing). */
+const LEAVE_MS = 180;
+
+function Spotlight({ spot, position, total, onClose: remove, onCloseAll: removeAll }: { spot: Queued; position: number; total: number; onClose: () => void; onCloseAll: () => void }) {
   const tone = TONES[spot.tone];
+  const [leaving, setLeaving] = useState(false);
+  const gone = useRef(false);
+  const leave = useCallback((then: () => void) => {
+    if (gone.current) return; // a second click while it fades out must not close the next box too
+    gone.current = true;
+    setLeaving(true);
+    window.setTimeout(then, LEAVE_MS);
+  }, []);
+  const onClose = useCallback(() => leave(remove), [leave, remove]);
+  const onCloseAll = useCallback(() => leave(removeAll), [leave, removeAll]);
   const titleId = useId();
   const textId = useId();
   const boxRef = useRef<HTMLElement>(null);
@@ -198,9 +211,9 @@ function Spotlight({ spot, position, total, onClose, onCloseAll }: { spot: Queue
   const needsYou = spot.tone === "error" || spot.tone === "attention";
 
   return (
-    <div className="fixed inset-0 z-[80] grid place-items-center overflow-y-auto p-4">
-      <button type="button" aria-label="Close" tabIndex={-1} onClick={onClose} className="spot-fade absolute inset-0 cursor-default bg-slate-950/55 backdrop-blur-md" />
-      <div aria-hidden className="spot-burst pointer-events-none absolute size-[min(1100px,180vw)] rounded-full" style={{ background: `radial-gradient(circle, ${tone.burst}, transparent 62%)` }} />
+    <div className={`fixed inset-0 z-[80] grid place-items-center overflow-y-auto p-3 sm:p-4 ${leaving ? "spot-leave" : ""}`}>
+      {/* A plain dim layer (a blur over the whole page made the box stutter as it came in). */}
+      <button type="button" aria-label="Close" tabIndex={-1} onClick={onClose} className="spot-fade absolute inset-0 cursor-default bg-slate-950/55" />
 
       <section
         ref={boxRef}
@@ -212,39 +225,41 @@ function Spotlight({ spot, position, total, onClose, onCloseAll }: { spot: Queue
         onMouseEnter={() => setPaused(true)}
         onMouseLeave={() => setPaused(false)}
         onKeyDown={(e) => e.key !== "Escape" && setPaused(true)}
-        className={`spot-in relative w-full max-w-[520px] overflow-hidden rounded-[28px] bg-white ring-1 ring-black/5 outline-none ${tone.glow}`}
+        className={`spot-in relative w-full max-w-[520px] overflow-hidden rounded-3xl bg-white ring-1 ring-black/5 outline-none sm:rounded-[28px] ${tone.glow}`}
       >
         {/* The coloured band with moving rings and the big icon. */}
-        <div className={`relative h-36 overflow-hidden bg-gradient-to-br sm:h-40 ${tone.band}`}>
+        <div className={`relative h-28 overflow-hidden bg-gradient-to-br sm:h-36 ${tone.band}`}>
           <svg aria-hidden className="absolute inset-0 size-full" preserveAspectRatio="none" viewBox="0 0 400 160">
-            <circle className="spot-drift" cx="60" cy="30" r="46" fill="rgba(255,255,255,0.12)" />
-            <circle className="spot-drift [animation-delay:-3s]" cx="350" cy="120" r="70" fill="rgba(255,255,255,0.1)" />
-            <path d="M0 120 Q100 90 200 120 T400 115 V160 H0Z" fill="rgba(255,255,255,0.14)" className="spot-wave" />
+            <circle cx="60" cy="30" r="46" fill="rgba(255,255,255,0.12)" />
+            <circle cx="350" cy="120" r="70" fill="rgba(255,255,255,0.1)" />
+            <path d="M0 120 Q100 90 200 120 T400 115 V160 H0Z" fill="rgba(255,255,255,0.14)" />
           </svg>
           {spot.tone === "success" && <Confetti key={spot.title} />}
           <button
             type="button"
             onClick={onClose}
             aria-label="Close"
-            className="absolute top-3 right-3 grid size-9 place-items-center rounded-full bg-white/20 text-white backdrop-blur transition hover:rotate-90 hover:bg-white/35"
+            className="absolute top-3 right-3 grid size-10 place-items-center rounded-full bg-white/25 text-white transition hover:bg-white/40"
           >
             <X aria-hidden className="size-5" />
           </button>
           {total > 1 && (
-            <span className="absolute top-4 left-4 rounded-full bg-white/25 px-2.5 py-1 text-xs font-bold text-white backdrop-blur">
+            <span className="absolute top-4 left-4 rounded-full bg-white/25 px-2.5 py-1 text-xs font-bold text-white">
               {position} of {total}
             </span>
           )}
         </div>
 
         {/* The WatchDog itself, half over the band: it works while the action runs, then wears the result as a badge. */}
-        <div className="relative z-10 -mt-[62px] grid place-items-center">
-          <div className={`spot-medal relative grid size-[124px] place-items-center rounded-full bg-white shadow-[0_18px_40px_-12px_rgba(15,23,42,0.5)] ${spot.tone === "error" ? "shake" : ""}`}>
-            {[0, 1, 2].map((i) => (
-              <span key={i} aria-hidden className={`spot-ripple absolute inset-0 rounded-full bg-gradient-to-br ${spot.busy ? "from-indigo-500 to-sky-500" : tone.medal}`} style={{ animationDelay: `${i * 0.6}s` }} />
-            ))}
+        <div className="relative z-10 -mt-[52px] grid place-items-center sm:-mt-[62px]">
+          <div className={`spot-medal relative grid size-[104px] place-items-center rounded-full bg-white shadow-[0_18px_40px_-12px_rgba(15,23,42,0.5)] sm:size-[124px] ${spot.tone === "error" ? "shake" : ""}`}>
+            {/* One soft ring, only while it works or needs you (three rings at once were part of what made it stutter). */}
+            {(spot.busy || spot.tone === "attention") && (
+              <span aria-hidden className={`spot-ripple absolute inset-0 rounded-full bg-gradient-to-br ${spot.busy ? "from-indigo-500 to-sky-500" : tone.medal}`} />
+            )}
             <span className="relative">
-              <WatchDogLoader size={112} calm={!spot.busy} className="drop-shadow-none" />
+              <WatchDogLoader size={96} calm={!spot.busy} className="drop-shadow-none sm:hidden" />
+              <WatchDogLoader size={112} calm={!spot.busy} className="hidden drop-shadow-none sm:block" />
             </span>
             <span
               key={`${spot.tone}-${spot.busy ? 1 : 0}`}
@@ -259,9 +274,9 @@ function Spotlight({ spot, position, total, onClose, onCloseAll }: { spot: Queue
           </div>
         </div>
 
-        <div className="px-6 pt-4 pb-6 text-center sm:px-8">
+        <div className="px-5 pt-4 pb-5 text-center sm:px-8 sm:pb-6">
           <p className={`text-xs font-extrabold tracking-[0.18em] uppercase ${spot.busy ? "text-indigo-700" : tone.text}`}>{spot.busy ? "Working" : tone.word}</p>
-          <h2 id={titleId} className="mt-1.5 text-2xl font-extrabold tracking-tight text-slate-900 sm:text-[26px]">
+          <h2 id={titleId} className="mt-1.5 text-xl font-extrabold tracking-tight text-slate-900 sm:text-[26px]">
             {spot.title}
           </h2>
           <p id={textId} className="mx-auto mt-2 max-w-[42ch] text-[15px] leading-relaxed text-slate-600">
@@ -325,8 +340,8 @@ function Confetti() {
   const colours = ["#fde68a", "#ffffff", "#a5f3fc", "#fbcfe8", "#bbf7d0", "#c7d2fe"];
   return (
     <div aria-hidden className="absolute inset-x-0 bottom-0 grid place-items-center">
-      {Array.from({ length: 18 }, (_, i) => {
-        const angle = (i / 18) * Math.PI * 2;
+      {Array.from({ length: 12 }, (_, i) => {
+        const angle = (i / 12) * Math.PI * 2;
         const distance = 90 + (i % 3) * 28;
         return (
           <span

@@ -13,6 +13,7 @@ import { usePendingApprovals } from "@/features/dashboard/hooks";
 import { DemoBanner } from "@/features/dashboard/demo-banner";
 import { LiveOps, LiveTicker } from "@/features/dashboard/live-ops";
 import { useRealtimeSync } from "@/features/dashboard/use-realtime-sync";
+import { useMediaQuery } from "@/lib/use-media-query";
 import { useOnboarding } from "@/features/onboarding/use-onboarding";
 
 /** Each page has its own tile colour (two gradient stops, the darker side, the glow), so it is found by colour AND by name. */
@@ -25,7 +26,7 @@ const NAV: { href: string; label: string; icon: NavIconName; tile: Tile }[] = [
   { href: "/runs", label: "Agent runs", icon: "runs", tile: tile("#c084fc", "#7c3aed", "#5b21b6", "rgba(124,58,237,0.55)") },
   { href: "/usage", label: "AI usage", icon: "usage", tile: tile("#fbbf24", "#d97706", "#92400e", "rgba(217,119,6,0.55)") },
   { href: "/audit", label: "Audit log", icon: "audit", tile: tile("#7dd3fc", "#0284c7", "#075985", "rgba(2,132,199,0.55)") },
-  { href: "/whatsapp", label: "WhatsApp", icon: "whatsapp", tile: tile("#4ade80", "#16a34a", "#166534", "rgba(22,163,74,0.55)") },
+  { href: "/whatsapp", label: "WhatsApp", icon: "whatsapp", tile: tile("#4ade80", "#25d366", "#128c7e", "rgba(37,211,102,0.55)") },
   { href: "/settings", label: "Settings", icon: "settings", tile: tile("#94a3b8", "#475569", "#1e293b", "rgba(71,85,105,0.55)") },
 ];
 
@@ -46,6 +47,7 @@ type Drawer = "nav" | "ops";
  */
 export function AppShell({ children }: { children: React.ReactNode }) {
   useRealtimeSync();
+  const wide = useMediaQuery("(min-width: 1536px)");
   useActionWatcher();
   const pathname = usePathname();
   // A drawer remembers the page it was opened on, so it closes again when the page changes; Escape closes it too (HCI: an easy way out).
@@ -108,14 +110,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </main>
         </div>
 
-        {/* Live Ops: always beside the page on wide screens. */}
-        <aside className="hidden w-[344px] shrink-0 2xl:block">
-          <div className="sticky top-0 h-dvh p-3 pl-0">
-            <div className="panel scroll-soft h-full overflow-y-auto rounded-3xl p-4">
-              <LiveOps />
+        {/* Live Ops: always beside the page on wide screens. Mounted ONLY there: hidden with CSS it still asked for data every few seconds. */}
+        {wide && (
+          <aside className="w-[344px] shrink-0">
+            <div className="sticky top-0 h-dvh p-3 pl-0">
+              <div className="panel scroll-soft h-full overflow-y-auto rounded-3xl p-4">
+                <LiveOps />
+              </div>
             </div>
-          </div>
-        </aside>
+          </aside>
+        )}
       </div>
 
       {drawer && (
