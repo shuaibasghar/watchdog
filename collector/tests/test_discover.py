@@ -101,17 +101,26 @@ def test_the_app_container_is_not_counted_as_a_web_server_but_its_errors_still_a
     assert [l["container_name"] for l in lines] == ["staging-app-1"]
 
 
-def test_the_container_is_not_used_to_count_when_a_log_file_already_counts_the_visits(tmp_path):
+def test_the_file_and_the_container_are_never_added_up_the_busier_one_counts(tmp_path):
     path = tmp_path / "access.log"
     path.write_text("", encoding="utf-8")
     docker = Docker()
-    moments = iter([NOW, NOW + timedelta(seconds=30)])
+    moments = iter([NOW, NOW + timedelta(seconds=30), NOW + timedelta(seconds=60)])
     r = LogReader(nginx_access=str(path), containers=docker, docker=True, clock=lambda: next(moments))
     r.read()
     path.write_text(access("/from-file") + "\n", encoding="utf-8")
     docker.texts["staging-nginx-1"] = "\n".join(stamp(access("/from-container")) for _ in range(9)) + "\n"
     r.read()
-    assert r.traffic["requests"] == 1 and r.traffic["top_path"] == "/from-file"  # one visit is never counted twice
+    # A host file with a trickle (a health check) and the nginx container that answers the real site: the container counts,
+    # and the two are never added up (when both log the same visits, adding would count each twice).
+    assert r.traffic["requests"] == 9 and r.traffic["top_path"] == "/from-container"
+    # Next cycle the file is the busier one (both write the same 20 visits, the container only shows 1 of them): 20, not 21.
+    with open(path, "a", encoding="utf-8") as f:
+        f.write("".join(access("/from-file") + "\n" for _ in range(20)))
+    docker.texts["staging-nginx-1"] = stamp(access("/from-container")) + "\n"
+    r.read()
+    assert r.traffic["requests"] == 20 and r.traffic["top_path"] == "/from-file"
+
 
 
 def test_a_secret_in_a_requested_path_does_not_leave_the_machine():

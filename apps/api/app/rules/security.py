@@ -72,6 +72,54 @@ def _example(text: str) -> str:
     return sanitize_log_line(text, MAX_EXAMPLE_LENGTH)
 
 
+MAX_ATTACK_EXAMPLES = 8  # one per kind first, so every attack seen has an example
+
+
+def _rank(kinds: dict[str, int]) -> list[str]:
+    """The dangerous kinds first, then the busiest."""
+    return sorted(kinds, key=lambda k: (k not in SERIOUS_KINDS, -kinds[k]))
+
+
+def _probe_finding(kinds: dict[str, int], examples: list[str], probes: int, attacks: int, logins: int) -> Finding:
+    """The incident for the attacks seen: every kind named with its count, critical when any is dangerous."""
+    ranked = _rank(kinds)
+    named = ", ".join(f"{KIND_NAMES.get(k, k)} ({kinds[k]})" for k in ranked)
+    if attacks:
+        title = f"Attack strings were sent to the site: {named}"
+    elif "brute_force" in ranked or ranked == ["failed_logins"]:
+        title = f"Many failed logins or password guessing: {named}"
+    elif ranked == ["scanner"]:
+        title = f"A vulnerability scanner is testing the site ({kinds['scanner']} requests)"
+    else:
+        title = f"Someone is probing the site for weak pages: {named}"
+    return Finding(
+        type=PROBE_TYPE,
+        severity="critical" if any(k in SERIOUS_KINDS for k in ranked) else "warning",
+        title=title,
+        evidence={
+            "probe_requests": probes, "attack_requests": attacks, "failed_logins": logins,
+            "kinds": {k: kinds[k] for k in ranked}, "examples": examples,
+            "window_minutes": int(WINDOW.total_seconds() // 60),
+        },
+    )
+
+
+def merge_probe(old_evidence: Any, finding: Finding) -> tuple[Finding, list[str]]:
+    """An open attack incident and what the newest check found, as one: every kind seen while it is open (the highest count in any
+    15-minute window), examples of each, and the title and severity worked out again. Also returns the kinds that are new."""
+    old = old_evidence if isinstance(old_evidence, dict) else {}
+    old_kinds = {k: v for k, v in (old.get("kinds") or {}).items() if isinstance(k, str) and isinstance(v, int)} if isinstance(old.get("kinds"), dict) else {}
+    new_kinds = finding.evidence.get("kinds") or {}
+    kinds = {k: max(old_kinds.get(k, 0), new_kinds.get(k, 0)) for k in {**old_kinds, **new_kinds}}
+    old_examples = [e for e in old.get("examples") or [] if isinstance(e, str)]
+    examples = list(dict.fromkeys(list(finding.evidence.get("examples") or []) + old_examples))[:MAX_ATTACK_EXAMPLES]
+    def most(key: str) -> int:
+        value = old.get(key)
+        return max(value if isinstance(value, int) else 0, int(finding.evidence.get(key) or 0))
+    merged = _probe_finding(kinds, examples, most("probe_requests"), most("attack_requests"), most("failed_logins"))
+    return merged, [k for k in _rank(kinds) if k not in old_kinds]
+
+
 def _times(row: dict[str, Any]) -> int:
     """How many requests a line stands for: the collector sends a line repeated in one cycle once, ending in "(x37)"."""
     m = _TIMES.search(str(row.get("message") or ""))
@@ -141,27 +189,13 @@ def evaluate_security(rows: Sequence[dict[str, Any]], now: datetime | None = Non
         or (k == "failed_logins" and logins >= LOGIN_FAILURES)
     ]
     if firing:
-        ranked = sorted(firing, key=lambda k: (k not in SERIOUS_KINDS, -counts[k]))
-        named = ", ".join(f"{KIND_NAMES.get(k, k)} ({counts[k]})" for k in ranked)
-        if attacks:
-            title = f"Attack strings were sent to the site: {named} in 15 minutes"
-        elif "brute_force" in ranked or ranked == ["failed_logins"]:
-            title = f"Many failed logins or password guessing: {named} in 15 minutes"
-        elif ranked == ["scanner"]:
-            title = f"A vulnerability scanner is testing the site ({counts['scanner']} requests in 15 minutes)"
-        else:
-            title = f"Someone is probing the site for weak pages: {named} in 15 minutes"
-        shown = [e for k in ranked for e in dict.fromkeys(examples[k])]
-        out.firing[PROBE_TYPE] = Finding(
-            type=PROBE_TYPE,
-            severity="critical" if any(k in SERIOUS_KINDS for k in ranked) else "warning",
-            title=title,
-            evidence={
-                "probe_requests": probes, "attack_requests": attacks, "failed_logins": logins,
-                "kinds": {k: counts[k] for k in ranked},
-                "examples": [_example(e) for e in shown if e][:MAX_EXAMPLES],
-                "window_minutes": int(WINDOW.total_seconds() // 60),
-            },
+        # One example of every kind first, so each attack shows, then more of the busiest.
+        firsts = [examples[k][0] for k in _rank({k: counts[k] for k in firing})]
+        rest = [e for k in _rank({k: counts[k] for k in firing}) for e in examples[k][1:]]
+        out.firing[PROBE_TYPE] = _probe_finding(
+            {k: counts[k] for k in firing},
+            [_example(e) for e in dict.fromkeys(firsts + rest) if e][:MAX_ATTACK_EXAMPLES],
+            probes, attacks, logins,
         )
     else:
         out.clear.add(PROBE_TYPE)

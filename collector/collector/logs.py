@@ -37,7 +37,7 @@ MAX_BYTES_PER_READ = 256 * 1024  # a flood is cut here: the newest part of it is
 MAX_RAW_LINE = 4000  # a longer line is cut before parsing
 MAX_LINES_PER_READ = 5000  # of the journal, per cycle
 CONTAINER_TAIL = 200  # lines asked of Docker per container per cycle
-WEB_CONTAINER_TAIL = 2000  # a web server container writes a line per request, so it is read more deeply to count them
+WEB_CONTAINER_TAIL = 6000  # a web server container writes a line per request, so it is read more deeply to count them
 MAX_MESSAGE = 300
 MAX_PATH = 200
 MAX_COUNTED_PATHS = 500  # distinct paths remembered per cycle; a scan with random paths cannot grow memory
@@ -635,13 +635,22 @@ class LogReader:
     def read(self) -> list[dict]:
         """The lines of this cycle, ready for the payload (an empty list when there is nothing)."""
         now = self._clock()
-        self._endpoints = Counter()
+        # The access log FILE and the web server CONTAINER's output are counted apart, and the one that saw more requests is used:
+        # a file on the host often gets a trickle (a health check) while the real site is answered by an nginx in a container,
+        # and when both log the same requests, taking the larger never counts a visit twice.
+        file_endpoints: Counter[tuple] = Counter()
+        container_endpoints: Counter[tuple] = Counter()
+        self._endpoints = file_endpoints
         file_lines, counted = self._files()
-        # An access log FILE that saw no request at all (set up, but the web server that answers runs in a container and logs there)
-        # does not stop the container's own access log from being counted.
-        file_empty = counted is None or sum(counted.values()) == 0
-        container_lines, container_counted = self._from_containers(now, count_traffic=file_empty)
-        self.traffic = self._traffic(container_counted if file_empty and container_counted else counted, now)
+        self._endpoints = container_endpoints
+        container_lines, container_counted = self._from_containers(now, count_traffic=True)
+        file_total = sum(counted.values()) if counted else 0
+        container_total = sum(container_counted.values()) if container_counted else 0
+        if container_counted is not None and container_total > file_total:
+            counted, self._endpoints = container_counted, container_endpoints
+        else:
+            self._endpoints = file_endpoints
+        self.traffic = self._traffic(counted, now)
         lines = file_lines + container_lines + self._patterns(now)
         # One second of overlap, because Docker's `since` counts whole seconds; `_recent` drops the repeats.
         self._since = now - timedelta(seconds=1)

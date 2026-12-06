@@ -188,3 +188,28 @@ def test_a_paused_collector_is_not_expected_to_report():
     db = silent_setup(minutes_ago=60)
     db.rows("sites")[0]["settings"] = {"collector_paused": True}
     assert check_silent_collectors(db, NOW) == 0
+
+
+# ---- an open attack incident takes in new kinds of attack
+
+def test_an_open_attack_incident_grows_with_each_new_kind_and_alerts_only_for_new_kinds(monkeypatch):
+    from app.rules import store
+    from app.rules.security import evaluate_security
+
+    sent = []
+    monkeypatch.setattr(store, "notify_in_background", lambda db, tenant, site, f: sent.append(f.title))
+    now = datetime(2026, 12, 6, 17, 30, tzinfo=timezone.utc)
+
+    def line(kind, times):
+        return {"occurred_at": (now - timedelta(minutes=1)).isoformat(), "path": f"/{kind}", "http_status": 200, "level": "warning",
+                "message": f"GET /{kind} returned 200 [attack: {kind}] (x{times})"}
+
+    db = FakeDB()
+    apply_evaluation(db, TENANT, SITE, evaluate_security([line("xss", 96)], now))
+    apply_evaluation(db, TENANT, SITE, evaluate_security([line("path_traversal", 45), line("scanner", 181)], now))
+    apply_evaluation(db, TENANT, SITE, evaluate_security([line("scanner", 50)], now))  # more of the same: no new alert
+    [row] = incidents(db, "security_probe")
+    assert row["evidence"]["kinds"] == {"xss": 96, "path_traversal": 45, "scanner": 181}
+    assert "XSS" in row["title"] and "path traversal" in row["title"] and "scanner" in row["title"] and row["severity"] == "critical"
+    assert len(sent) == 2 and "path traversal" in sent[1]
+    assert len(row["evidence"]["examples"]) == 3  # one example of every kind

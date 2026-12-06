@@ -130,14 +130,39 @@ class WebContainer:
         return type("Info", (), {"image": "nginx:1.27"})()
 
 
-def test_traffic_is_counted_from_the_web_container_when_the_access_log_file_stays_empty(tmp_path):
+def stamped(lines):
+    return "".join(f"2026-01-01T12:00:{i % 60:02d}Z {line}\n" for i, line in enumerate(lines))
+
+
+def container_reader(log_file=None):
+    runtime = WebContainer()
+    reader = LogReader(nginx_access=str(log_file) if log_file else "", containers=runtime, clock=iter([NOW, NOW + timedelta(seconds=30)]).__next__)
+    reader.read()
+    return reader, runtime
+
+
+def test_traffic_is_counted_from_the_web_container_when_the_access_log_file_only_has_a_trickle(tmp_path):
     log = tmp_path / "access.log"
     log.write_text("", encoding="utf-8")
-    runtime = WebContainer()
-    reader = LogReader(nginx_access=str(log), containers=runtime, clock=iter([NOW, NOW + timedelta(seconds=30)]).__next__)
-    reader.read()
-    runtime.text = "\n".join(f"2026-01-01T12:00:{i:02d}Z " + nginx(f"/page/{i % 7}") for i in range(40)) + "\n"
+    reader, runtime = container_reader(log)
+    log.write_text(nginx("/") + "\n" + nginx("/") + "\n", encoding="utf-8")  # a health check on the host
+    runtime.text = stamped(nginx(f"/page/{i % 7}") for i in range(40))
     lines = reader.read()
     assert reader.traffic is not None and reader.traffic["requests"] == 40
     assert lines == []  # ordinary visits are counted, not sent
-    runtime.text = "2026-01-01T12:00:59Z " + nginx("/search?q=%3Cscript%3E") + "\n"
+
+
+def test_an_attack_in_the_web_container_output_is_sent():
+    reader, runtime = container_reader()
+    runtime.text = stamped([nginx("/search?q=%3Cscript%3Ealert(1)%3C/script%3E")])
+    lines = reader.read()
+    assert len(lines) == 1 and "[attack: xss]" in lines[0]["message"] and lines[0]["container_name"] == "production-nginx-1"
+
+
+def test_password_guessing_by_a_tool_is_both_a_scanner_and_brute_force():
+    """The demo's brute force: many POSTs to /login answered 401, sent by tools that name themselves (sqlmap, nikto)."""
+    reader, runtime = container_reader()
+    runtime.text = stamped(nginx("/demo-site/login", status=401, method="POST", agent="sqlmap/1.7") for _ in range(BRUTE_FORCE_PER_CYCLE + 10))
+    messages = [l["message"] for l in reader.read()]
+    assert any("[attack: scanner]" in m and "(tool: sqlmap)" in m for m in messages)
+    assert any("[attack: brute_force]" in m and "/demo-site/login" in m for m in messages)

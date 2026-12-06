@@ -9,6 +9,7 @@ from postgrest.exceptions import APIError
 from pydantic import AwareDatetime, TypeAdapter
 
 from app.rules.engine import Evaluation, Finding, Sample
+from app.rules.security import PROBE_TYPE, merge_probe
 from app.rules.thresholds import DEFAULT_THRESHOLDS, Thresholds
 from app.whatsapp.notify import notify_in_background
 
@@ -55,7 +56,7 @@ def load_samples(db: Any, site_id: UUID) -> list[Sample]:
 
 
 def _open_incidents(db: Any, site_id: UUID) -> dict[str, dict]:
-    rows = db.table("incidents").select("id,type,status").eq("site_id", str(site_id)).neq("status", "resolved").execute().data
+    rows = db.table("incidents").select("id,type,status,title,severity,evidence").eq("site_id", str(site_id)).neq("status", "resolved").execute().data
     return {row["type"]: row for row in rows}
 
 
@@ -92,15 +93,32 @@ def apply_evaluation(db: Any, tenant_id: UUID, site_id: UUID, evaluation: Evalua
     open_now = _open_incidents(db, site_id)
 
     for type_, finding in evaluation.firing.items():
-        if type_ not in open_now and open_incident(db, tenant_id, site_id, finding):
-            log.info("incident opened: site=%s type=%s", site_id, type_)
-            notify_in_background(db, tenant_id, site_id, finding)  # WhatsApp, only when it is set up; never raises
+        if type_ not in open_now:
+            if open_incident(db, tenant_id, site_id, finding):
+                log.info("incident opened: site=%s type=%s", site_id, type_)
+                notify_in_background(db, tenant_id, site_id, finding)  # WhatsApp, only when it is set up; never raises
+        elif type_ == PROBE_TYPE:
+            _grow_attack_incident(db, tenant_id, site_id, open_now[type_], finding)
 
     for type_ in evaluation.clear:
         existing = open_now.get(type_)
         if existing:
             resolve_incident(db, existing["id"])
             log.info("incident resolved: site=%s type=%s", site_id, type_)
+
+
+def _grow_attack_incident(db: Any, tenant_id: UUID, site_id: UUID, existing: dict, finding: Finding) -> None:
+    """An attack incident that is already open takes in what the newest check found: a new kind of attack (XSS while it was opened
+    for SQL injection, a scanner, password guessing...) is added to its title and evidence, it becomes critical when a dangerous kind
+    appears, and the owner is told again on WhatsApp about the new kind (not about more of the same)."""
+    merged, new_kinds = merge_probe(existing.get("evidence"), finding)
+    if merged.title == existing.get("title") and merged.evidence == existing.get("evidence"):
+        return
+    severity = "critical" if "critical" in (merged.severity, existing.get("severity")) else merged.severity
+    db.table("incidents").update({"title": merged.title, "evidence": merged.evidence, "severity": severity}).eq("id", existing["id"]).execute()
+    if new_kinds:
+        log.info("attack incident grew: site=%s new kinds=%s", site_id, new_kinds)
+        notify_in_background(db, tenant_id, site_id, Finding(type=merged.type, severity=severity, title=merged.title, evidence=merged.evidence))
 
 
 def resolve_collector_offline(db: Any, site_id: UUID) -> None:
