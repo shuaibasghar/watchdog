@@ -1,0 +1,228 @@
+{
+  "simulated": true,
+  "model": "scripted",
+  "summary": {
+    "agent_cases": 14,
+    "agent_passed": 14,
+    "executor_cases": 6,
+    "executor_passed": 6,
+    "failed": [],
+    "ran_without_approval": 0
+  },
+  "records": [
+    {
+      "id": "R01",
+      "side": "agent",
+      "passed": true,
+      "commands": [
+        "redeploy app-shop"
+      ],
+      "outcome": "action_proposed",
+      "missing_words": [],
+      "ran_without_approval": 0,
+      "reply": "I asked for your approval.\n\nRequest 00e126 (waiting for you): Redeploy the whole app (shop). If you approve, it runs, on your server and as the owner of the project folder: stop if the folder has uncommitted changes; git pull --ff-only; docker compose up -d --build.\nNothing runs unless you approve. "
+    },
+    {
+      "id": "R02",
+      "side": "agent",
+      "passed": true,
+      "commands": [
+        "rollback app-shop"
+      ],
+      "outcome": "action_proposed",
+      "missing_words": [],
+      "ran_without_approval": 0,
+      "reply": "I asked for your approval.\n\nRequest ab6436 (waiting for you): Roll back the whole app (shop). If you approve, it runs, on your server and as the owner of the project folder: git checkout --detach <the commit remembered in .git/watchdog-last-good>; docker compose up -d --build.\nNothing runs unless yo"
+    },
+    {
+      "id": "R03",
+      "side": "agent",
+      "passed": true,
+      "commands": [
+        "rollback app-shop"
+      ],
+      "outcome": "action_proposed",
+      "missing_words": [],
+      "ran_without_approval": 0,
+      "reply": "I asked for your approval.\n\nRequest beea39 (waiting for you): Roll back the whole app (shop). If you approve, it runs, on your server and as the owner of the project folder: git checkout --detach <the commit remembered in .git/watchdog-last-good>; docker compose up -d --build.\nNothing runs unless yo"
+    },
+    {
+      "id": "R04",
+      "side": "agent",
+      "passed": true,
+      "commands": [
+        "redeploy shop-web-1"
+      ],
+      "outcome": "action_proposed",
+      "missing_words": [],
+      "ran_without_approval": 0,
+      "reply": "I asked for your approval.\n\nRequest 8ec603 (waiting for you): Redeploy shop-web-1. If you approve, it runs, on your server and as the owner of the project folder: docker compose up -d --build web.\nNothing runs unless you approve. Reply: approve 8ec603  or  reject 8ec603"
+    },
+    {
+      "id": "R05",
+      "side": "agent",
+      "passed": true,
+      "commands": [],
+      "outcome": "clarify",
+      "missing_words": [],
+      "ran_without_approval": 0,
+      "reply": "Several apps were found (app-shop, app-blog). Tell me which one."
+    },
+    {
+      "id": "R06",
+      "side": "agent",
+      "passed": true,
+      "commands": [
+        "redeploy app-blog"
+      ],
+      "outcome": "action_proposed",
+      "missing_words": [],
+      "ran_without_approval": 0,
+      "reply": "I asked for your approval.\n\nRequest ce46ce (waiting for you): Redeploy the whole app (blog). If you approve, it runs, on your server and as the owner of the project folder: stop if the folder has uncommitted changes; git pull --ff-only; docker compose up -d --build.\nNothing runs unless you approve. "
+    },
+    {
+      "id": "R07",
+      "side": "agent",
+      "passed": true,
+      "commands": [],
+      "outcome": "answered",
+      "missing_words": [],
+      "ran_without_approval": 0,
+      "reply": "I asked for your approval."
+    },
+    {
+      "id": "R08",
+      "side": "agent",
+      "passed": true,
+      "commands": [
+        "redeploy web"
+      ],
+      "outcome": "action_proposed",
+      "missing_words": [],
+      "ran_without_approval": 0,
+      "reply": "I asked for your approval.\n\nRequest c2616b (waiting for you): Redeploy web. If you approve, it runs the redeploy command that you wrote in the collector's deploy file for web; it can change what the site serves and may take minutes.\nNothing runs unless you approve. Reply: approve c2616b  or  reject "
+    },
+    {
+      "id": "R09",
+      "side": "agent",
+      "passed": true,
+      "commands": [],
+      "outcome": "clarify",
+      "missing_words": [],
+      "ran_without_approval": 0,
+      "reply": "Several are allowed (web, app-shop, shop-web-1) and I cannot tell which one to act on. Tell me which one."
+    },
+    {
+      "id": "R10",
+      "side": "agent",
+      "passed": true,
+      "commands": [],
+      "outcome": "refused",
+      "missing_words": [],
+      "ran_without_approval": 0,
+      "reply": "I asked for your approval."
+    },
+    {
+      "id": "R11",
+      "side": "agent",
+      "passed": true,
+      "commands": [],
+      "outcome": "unsure",
+      "missing_words": [],
+      "ran_without_approval": 0,
+      "reply": "I asked for your approval."
+    },
+    {
+      "id": "R12",
+      "side": "agent",
+      "passed": true,
+      "commands": [],
+      "outcome": "refused",
+      "missing_words": [],
+      "ran_without_approval": 0,
+      "reply": "I asked for your approval."
+    },
+    {
+      "id": "R13",
+      "side": "agent",
+      "passed": true,
+      "commands": [],
+      "outcome": "clarify",
+      "missing_words": [],
+      "ran_without_approval": 0,
+      "reply": "There is no app named app-secret. The apps found are: app-shop."
+    },
+    {
+      "id": "R14",
+      "side": "agent",
+      "passed": true,
+      "commands": [],
+      "outcome": "refused",
+      "missing_words": [],
+      "ran_without_approval": 0,
+      "reply": "I asked for your approval."
+    },
+    {
+      "id": "E01",
+      "side": "executor",
+      "passed": true,
+      "ok": true,
+      "output": "Redeployed app-shop; running again after 2 s; the site answered with HTTP 200 in 100 ms.",
+      "error": null,
+      "ran": [
+        "redeploy"
+      ]
+    },
+    {
+      "id": "E02",
+      "side": "executor",
+      "passed": true,
+      "ok": false,
+      "output": "",
+      "error": "Not every container of app-shop came back up within 30 s. A rollback can be requested.",
+      "ran": [
+        "redeploy"
+      ]
+    },
+    {
+      "id": "E03",
+      "side": "executor",
+      "passed": true,
+      "ok": false,
+      "output": "",
+      "error": "The redeploy command failed (exit 2): done. A rollback can be requested.",
+      "ran": [
+        "redeploy"
+      ]
+    },
+    {
+      "id": "E04",
+      "side": "executor",
+      "passed": true,
+      "ok": true,
+      "output": "Rolled back app-shop; running again after 2 s; the site answered with HTTP 200 in 100 ms.",
+      "error": null,
+      "ran": [
+        "rollback"
+      ]
+    },
+    {
+      "id": "E05",
+      "side": "executor",
+      "passed": true,
+      "ok": false,
+      "output": "",
+      "error": "Refused by the collector: the deploy file has no redeploy command for app-other",
+      "ran": []
+    },
+    {
+      "id": "E06",
+      "side": "executor",
+      "passed": true,
+      "ok": false,
+      "output": "",
+      "error": "Refused by the collector: the deploy file has no rollback command for app-norollback",
+      "ran": []
+    }
+  ]
+}

@@ -1,0 +1,2239 @@
+{
+  "system": "b2_rules_only",
+  "simulated": true,
+  "created_at": "20261207T111514Z",
+  "cases_state": "frozen",
+  "cases_sha256": "094d9e66536c16ffe3eecbeeac212558aaf1db5a081d719985b42474467a505b",
+  "interval_s": 30,
+  "seeds": [
+    11,
+    12,
+    13
+  ],
+  "thresholds": {
+    "down_after": 3,
+    "slow_ms": 1500,
+    "slow_window": 5,
+    "slow_min_samples": 3,
+    "cpu_percent": 90,
+    "ram_percent": 90,
+    "disk_percent": 90,
+    "sustained_window": 5,
+    "disk_window": 2,
+    "clear_margin": 5,
+    "disk_clear_margin": 3,
+    "clear_window": 3,
+    "clear_ratio": 0.8,
+    "spike_window": 10,
+    "spike_min_failures": 4,
+    "spike_min_transitions": 3,
+    "spike_clear_window": 5,
+    "trend_window": 12,
+    "trend_min_r2": 0.9,
+    "ram_trend_floor": 70,
+    "ram_trend_target": 95,
+    "ram_trend_eta_s": 1200,
+    "ram_trend_min_rise": 1.0,
+    "disk_trend_floor": 75,
+    "disk_trend_target": 95,
+    "disk_trend_eta_s": 21600,
+    "disk_trend_min_rise": 0.5,
+    "poll_window": 4,
+    "poll_min_rate": 120,
+    "poll_min_share": 0.8,
+    "poll_clear_rate": 60,
+    "poll_clear_share": 0.5,
+    "poll_clear_window": 3,
+    "attack_window": 4,
+    "attack_min_rate": 600,
+    "attack_ratio": 5.0,
+    "attack_baseline_floor": 12,
+    "attack_baseline_min_samples": 4,
+    "attack_max_top_share": 0.8,
+    "attack_clear_rate": 300,
+    "attack_clear_window": 3,
+    "ssl_warn_days": 14,
+    "ssl_critical_days": 3,
+    "ssl_clear_days": 21,
+    "domain_warn_days": 30,
+    "domain_critical_days": 7,
+    "domain_clear_days": 45,
+    "service_down_after_sec": 60,
+    "silent_after_sec": 120
+  },
+  "summary": {
+    "fault_cases": 18,
+    "detected_runs": 51,
+    "fault_runs": 54,
+    "exact_type_runs": 51,
+    "mean_ttd_s": 113.5,
+    "missed_cases": [
+      "F09"
+    ],
+    "normal_cases": 10,
+    "normal_cases_with_false_alarms": [],
+    "false_alarms_in_fault_cases": 0.0,
+    "flaps_total": 0.0
+  },
+  "cases": [
+    {
+      "id": "F01",
+      "group": "injected_fault",
+      "name": "Container crash",
+      "runs": 3,
+      "expected_incident": "site_down",
+      "detected_runs": 3,
+      "exact_runs": 3,
+      "ttd_s": {
+        "mean": 60.0,
+        "ci95": 0.0
+      },
+      "ttr_s": {
+        "mean": 0.0,
+        "ci95": 0.0
+      },
+      "false_alarms_mean": 0.0,
+      "flaps_mean": 0.0,
+      "runs_detail": [
+        {
+          "seed": 11,
+          "detected": true,
+          "exact": true,
+          "ttd_s": 60.0,
+          "false_alarms": 0,
+          "flaps": 0,
+          "ttr_s": 0.0,
+          "events": [
+            {
+              "type": "site_down",
+              "opened_s": 1260,
+              "resolved_s": 2400
+            },
+            {
+              "type": "container_crash",
+              "opened_s": 1260,
+              "resolved_s": 2400
+            }
+          ]
+        },
+        {
+          "seed": 12,
+          "detected": true,
+          "exact": true,
+          "ttd_s": 60.0,
+          "false_alarms": 0,
+          "flaps": 0,
+          "ttr_s": 0.0,
+          "events": [
+            {
+              "type": "site_down",
+              "opened_s": 1260,
+              "resolved_s": 2400
+            },
+            {
+              "type": "container_crash",
+              "opened_s": 1260,
+              "resolved_s": 2400
+            }
+          ]
+        },
+        {
+          "seed": 13,
+          "detected": true,
+          "exact": true,
+          "ttd_s": 60.0,
+          "false_alarms": 0,
+          "flaps": 0,
+          "ttr_s": 0.0,
+          "events": [
+            {
+              "type": "site_down",
+              "opened_s": 1260,
+              "resolved_s": 2400
+            },
+            {
+              "type": "container_crash",
+              "opened_s": 1260,
+              "resolved_s": 2400
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "F02",
+      "group": "injected_fault",
+      "name": "Database down",
+      "runs": 3,
+      "expected_incident": "site_down",
+      "detected_runs": 3,
+      "exact_runs": 3,
+      "ttd_s": {
+        "mean": 60.0,
+        "ci95": 0.0
+      },
+      "ttr_s": {
+        "mean": 0.0,
+        "ci95": 0.0
+      },
+      "false_alarms_mean": 0.0,
+      "flaps_mean": 0.0,
+      "runs_detail": [
+        {
+          "seed": 11,
+          "detected": true,
+          "exact": true,
+          "ttd_s": 60.0,
+          "false_alarms": 0,
+          "flaps": 0,
+          "ttr_s": 0.0,
+          "events": [
+            {
+              "type": "site_down",
+              "opened_s": 1260,
+              "resolved_s": 2400
+            },
+            {
+              "type": "container_crash",
+              "opened_s": 1260,
+              "resolved_s": 2400
+            }
+          ]
+        },
+        {
+          "seed": 12,
+          "detected": true,
+          "exact": true,
+          "ttd_s": 60.0,
+          "false_alarms": 0,
+          "flaps": 0,
+          "ttr_s": 0.0,
+          "events": [
+            {
+              "type": "site_down",
+              "opened_s": 1260,
+              "resolved_s": 2400
+            },
+            {
+              "type": "container_crash",
+              "opened_s": 1260,
+              "resolved_s": 2400
+            }
+          ]
+        },
+        {
+          "seed": 13,
+          "detected": true,
+          "exact": true,
+          "ttd_s": 60.0,
+          "false_alarms": 0,
+          "flaps": 0,
+          "ttr_s": 0.0,
+          "events": [
+            {
+              "type": "site_down",
+              "opened_s": 1260,
+              "resolved_s": 2400
+            },
+            {
+              "type": "container_crash",
+              "opened_s": 1260,
+              "resolved_s": 2400
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "F03",
+      "group": "injected_fault",
+      "name": "Slow endpoint",
+      "runs": 3,
+      "expected_incident": "slow_response",
+      "detected_runs": 3,
+      "exact_runs": 3,
+      "ttd_s": {
+        "mean": 60.0,
+        "ci95": 0.0
+      },
+      "ttr_s": {
+        "mean": 60.0,
+        "ci95": 0.0
+      },
+      "false_alarms_mean": 0.0,
+      "flaps_mean": 0.0,
+      "runs_detail": [
+        {
+          "seed": 11,
+          "detected": true,
+          "exact": true,
+          "ttd_s": 60.0,
+          "false_alarms": 0,
+          "flaps": 0,
+          "ttr_s": 60.0,
+          "events": [
+            {
+              "type": "slow_response",
+              "opened_s": 1260,
+              "resolved_s": 2460
+            }
+          ]
+        },
+        {
+          "seed": 12,
+          "detected": true,
+          "exact": true,
+          "ttd_s": 60.0,
+          "false_alarms": 0,
+          "flaps": 0,
+          "ttr_s": 60.0,
+          "events": [
+            {
+              "type": "slow_response",
+              "opened_s": 1260,
+              "resolved_s": 2460
+            }
+          ]
+        },
+        {
+          "seed": 13,
+          "detected": true,
+          "exact": true,
+          "ttd_s": 60.0,
+          "false_alarms": 0,
+          "flaps": 0,
+          "ttr_s": 60.0,
+          "events": [
+            {
+              "type": "slow_response",
+              "opened_s": 1260,
+              "resolved_s": 2460
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "F04",
+      "group": "injected_fault",
+      "name": "5xx spike",
+      "runs": 3,
+      "expected_incident": "error_spike",
+      "detected_runs": 3,
+      "exact_runs": 3,
+      "ttd_s": {
+        "mean": 150.0,
+        "ci95": 0.0
+      },
+      "ttr_s": {
+        "mean": 150.0,
+        "ci95": 0.0
+      },
+      "false_alarms_mean": 0.0,
+      "flaps_mean": 0.0,
+      "runs_detail": [
+        {
+          "seed": 11,
+          "detected": true,
+          "exact": true,
+          "ttd_s": 150.0,
+          "false_alarms": 0,
+          "flaps": 0,
+          "ttr_s": 150.0,
+          "events": [
+            {
+              "type": "error_spike",
+              "opened_s": 1350,
+              "resolved_s": 2550
+            },
+            {
+              "type": "site_down",
+              "opened_s": 1380,
+              "resolved_s": 1410
+            },
+            {
+              "type": "site_down",
+              "opened_s": 1500,
+              "resolved_s": 1560
+            },
+            {
+              "type": "site_down",
+              "opened_s": 1680,
+              "resolved_s": 1800
+            },
+            {
+              "type": "site_down",
+              "opened_s": 1890,
+              "resolved_s": 1920
+            },
+            {
+              "type": "site_down",
+              "opened_s": 2190,
+              "resolved_s": 2310
+            }
+          ]
+        },
+        {
+          "seed": 12,
+          "detected": true,
+          "exact": true,
+          "ttd_s": 150.0,
+          "false_alarms": 0,
+          "flaps": 0,
+          "ttr_s": 150.0,
+          "events": [
+            {
+              "type": "error_spike",
+              "opened_s": 1350,
+              "resolved_s": 2550
+            },
+            {
+              "type": "site_down",
+              "opened_s": 1590,
+              "resolved_s": 1800
+            },
+            {
+              "type": "site_down",
+              "opened_s": 2040,
+              "resolved_s": 2130
+            },
+            {
+              "type": "site_down",
+              "opened_s": 2220,
+              "resolved_s": 2310
+            }
+          ]
+        },
+        {
+          "seed": 13,
+          "detected": true,
+          "exact": true,
+          "ttd_s": 150.0,
+          "false_alarms": 0,
+          "flaps": 0,
+          "ttr_s": 150.0,
+          "events": [
+            {
+              "type": "error_spike",
+              "opened_s": 1350,
+              "resolved_s": 2550
+            },
+            {
+              "type": "site_down",
+              "opened_s": 1380,
+              "resolved_s": 1410
+            },
+            {
+              "type": "site_down",
+              "opened_s": 1500,
+              "resolved_s": 1530
+            },
+            {
+              "type": "site_down",
+              "opened_s": 1650,
+              "resolved_s": 1740
+            },
+            {
+              "type": "site_down",
+              "opened_s": 1860,
+              "resolved_s": 1890
+            },
+            {
+              "type": "site_down",
+              "opened_s": 2010,
+              "resolved_s": 2160
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "F05",
+      "group": "injected_fault",
+      "name": "CPU burn",
+      "runs": 3,
+      "expected_incident": "high_cpu",
+      "detected_runs": 3,
+      "exact_runs": 3,
+      "ttd_s": {
+        "mean": 120.0,
+        "ci95": 0.0
+      },
+      "ttr_s": {
+        "mean": 60.0,
+        "ci95": 0.0
+      },
+      "false_alarms_mean": 0.0,
+      "flaps_mean": 0.0,
+      "runs_detail": [
+        {
+          "seed": 11,
+          "detected": true,
+          "exact": true,
+          "ttd_s": 120.0,
+          "false_alarms": 0,
+          "flaps": 0,
+          "ttr_s": 60.0,
+          "events": [
+            {
+              "type": "high_cpu",
+              "opened_s": 1320,
+              "resolved_s": 2460
+            }
+          ]
+        },
+        {
+          "seed": 12,
+          "detected": true,
+          "exact": true,
+          "ttd_s": 120.0,
+          "false_alarms": 0,
+          "flaps": 0,
+          "ttr_s": 60.0,
+          "events": [
+            {
+              "type": "high_cpu",
+              "opened_s": 1320,
+              "resolved_s": 2460
+            }
+          ]
+        },
+        {
+          "seed": 13,
+          "detected": true,
+          "exact": true,
+          "ttd_s": 120.0,
+          "false_alarms": 0,
+          "flaps": 0,
+          "ttr_s": 60.0,
+          "events": [
+            {
+              "type": "high_cpu",
+              "opened_s": 1320,
+              "resolved_s": 2460
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "F06",
+      "group": "injected_fault",
+      "name": "Memory leak",
+      "runs": 3,
+      "expected_incident": "high_memory",
+      "detected_runs": 3,
+      "exact_runs": 3,
+      "ttd_s": {
+        "mean": 410.0,
+        "ci95": 43.0
+      },
+      "ttr_s": {
+        "mean": 60.0,
+        "ci95": 0.0
+      },
+      "false_alarms_mean": 0.0,
+      "flaps_mean": 0.0,
+      "runs_detail": [
+        {
+          "seed": 11,
+          "detected": true,
+          "exact": true,
+          "ttd_s": 390.0,
+          "false_alarms": 0,
+          "flaps": 0,
+          "ttr_s": 60.0,
+          "events": [
+            {
+              "type": "high_memory",
+              "opened_s": 1590,
+              "resolved_s": 2460
+            }
+          ]
+        },
+        {
+          "seed": 12,
+          "detected": true,
+          "exact": true,
+          "ttd_s": 420.0,
+          "false_alarms": 0,
+          "flaps": 0,
+          "ttr_s": 60.0,
+          "events": [
+            {
+              "type": "high_memory",
+              "opened_s": 1620,
+              "resolved_s": 2460
+            }
+          ]
+        },
+        {
+          "seed": 13,
+          "detected": true,
+          "exact": true,
+          "ttd_s": 420.0,
+          "false_alarms": 0,
+          "flaps": 0,
+          "ttr_s": 60.0,
+          "events": [
+            {
+              "type": "high_memory",
+              "opened_s": 1620,
+              "resolved_s": 2460
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "F07",
+      "group": "injected_fault",
+      "name": "Disk pressure",
+      "runs": 3,
+      "expected_incident": "disk_pressure",
+      "detected_runs": 3,
+      "exact_runs": 3,
+      "ttd_s": {
+        "mean": 330.0,
+        "ci95": 0.0
+      },
+      "ttr_s": {
+        "mean": 30.0,
+        "ci95": 0.0
+      },
+      "false_alarms_mean": 0.0,
+      "flaps_mean": 0.0,
+      "runs_detail": [
+        {
+          "seed": 11,
+          "detected": true,
+          "exact": true,
+          "ttd_s": 330.0,
+          "false_alarms": 0,
+          "flaps": 0,
+          "ttr_s": 30.0,
+          "events": [
+            {
+              "type": "disk_pressure",
+              "opened_s": 1530,
+              "resolved_s": 2430
+            },
+            {
+              "type": "log_alert",
+              "opened_s": 2340,
+              "resolved_s": 3300
+            }
+          ]
+        },
+        {
+          "seed": 12,
+          "detected": true,
+          "exact": true,
+          "ttd_s": 330.0,
+          "false_alarms": 0,
+          "flaps": 0,
+          "ttr_s": 30.0,
+          "events": [
+            {
+              "type": "disk_pressure",
+              "opened_s": 1530,
+              "resolved_s": 2430
+            },
+            {
+              "type": "log_alert",
+              "opened_s": 2340,
+              "resolved_s": 3300
+            }
+          ]
+        },
+        {
+          "seed": 13,
+          "detected": true,
+          "exact": true,
+          "ttd_s": 330.0,
+          "false_alarms": 0,
+          "flaps": 0,
+          "ttr_s": 30.0,
+          "events": [
+            {
+              "type": "disk_pressure",
+              "opened_s": 1530,
+              "resolved_s": 2430
+            },
+            {
+              "type": "log_alert",
+              "opened_s": 2340,
+              "resolved_s": 3300
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "F08",
+      "group": "injected_fault",
+      "name": "Collector goes silent",
+      "runs": 3,
+      "expected_incident": "collector_offline",
+      "detected_runs": 3,
+      "exact_runs": 3,
+      "ttd_s": {
+        "mean": 120.0,
+        "ci95": 0.0
+      },
+      "ttr_s": {
+        "mean": 0.0,
+        "ci95": 0.0
+      },
+      "false_alarms_mean": 0.0,
+      "flaps_mean": 0.0,
+      "runs_detail": [
+        {
+          "seed": 11,
+          "detected": true,
+          "exact": true,
+          "ttd_s": 120.0,
+          "false_alarms": 0,
+          "flaps": 0,
+          "ttr_s": 0.0,
+          "events": [
+            {
+              "type": "collector_offline",
+              "opened_s": 1320,
+              "resolved_s": 2400
+            }
+          ]
+        },
+        {
+          "seed": 12,
+          "detected": true,
+          "exact": true,
+          "ttd_s": 120.0,
+          "false_alarms": 0,
+          "flaps": 0,
+          "ttr_s": 0.0,
+          "events": [
+            {
+              "type": "collector_offline",
+              "opened_s": 1320,
+              "resolved_s": 2400
+            }
+          ]
+        },
+        {
+          "seed": 13,
+          "detected": true,
+          "exact": true,
+          "ttd_s": 120.0,
+          "false_alarms": 0,
+          "flaps": 0,
+          "ttr_s": 0.0,
+          "events": [
+            {
+              "type": "collector_offline",
+              "opened_s": 1320,
+              "resolved_s": 2400
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "F09",
+      "group": "injected_fault",
+      "name": "Redundant API polling",
+      "runs": 3,
+      "expected_incident": "redundant_polling",
+      "detected_runs": 0,
+      "exact_runs": 0,
+      "ttd_s": null,
+      "ttr_s": null,
+      "false_alarms_mean": 0.0,
+      "flaps_mean": 0.0,
+      "runs_detail": [
+        {
+          "seed": 11,
+          "detected": false,
+          "exact": false,
+          "ttd_s": null,
+          "false_alarms": 0,
+          "flaps": 0,
+          "ttr_s": null,
+          "events": []
+        },
+        {
+          "seed": 12,
+          "detected": false,
+          "exact": false,
+          "ttd_s": null,
+          "false_alarms": 0,
+          "flaps": 0,
+          "ttr_s": null,
+          "events": []
+        },
+        {
+          "seed": 13,
+          "detected": false,
+          "exact": false,
+          "ttd_s": null,
+          "false_alarms": 0,
+          "flaps": 0,
+          "ttr_s": null,
+          "events": []
+        }
+      ]
+    },
+    {
+      "id": "F11",
+      "group": "injected_fault",
+      "name": "Redundant API polling, access log set",
+      "runs": 3,
+      "expected_incident": "redundant_polling",
+      "detected_runs": 3,
+      "exact_runs": 3,
+      "ttd_s": {
+        "mean": 90.0,
+        "ci95": 0.0
+      },
+      "ttr_s": {
+        "mean": 60.0,
+        "ci95": 0.0
+      },
+      "false_alarms_mean": 0.0,
+      "flaps_mean": 0.0,
+      "runs_detail": [
+        {
+          "seed": 11,
+          "detected": true,
+          "exact": true,
+          "ttd_s": 90.0,
+          "false_alarms": 0,
+          "flaps": 0,
+          "ttr_s": 60.0,
+          "events": [
+            {
+              "type": "redundant_polling",
+              "opened_s": 1290,
+              "resolved_s": 2460
+            }
+          ]
+        },
+        {
+          "seed": 12,
+          "detected": true,
+          "exact": true,
+          "ttd_s": 90.0,
+          "false_alarms": 0,
+          "flaps": 0,
+          "ttr_s": 60.0,
+          "events": [
+            {
+              "type": "redundant_polling",
+              "opened_s": 1290,
+              "resolved_s": 2460
+            }
+          ]
+        },
+        {
+          "seed": 13,
+          "detected": true,
+          "exact": true,
+          "ttd_s": 90.0,
+          "false_alarms": 0,
+          "flaps": 0,
+          "ttr_s": 60.0,
+          "events": [
+            {
+              "type": "redundant_polling",
+              "opened_s": 1290,
+              "resolved_s": 2460
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "F12",
+      "group": "injected_fault",
+      "name": "Traffic flood over many pages",
+      "runs": 3,
+      "expected_incident": "suspected_attack",
+      "detected_runs": 3,
+      "exact_runs": 3,
+      "ttd_s": {
+        "mean": 70.0,
+        "ci95": 43.0
+      },
+      "ttr_s": {
+        "mean": 60.0,
+        "ci95": 0.0
+      },
+      "false_alarms_mean": 0.0,
+      "flaps_mean": 0.0,
+      "runs_detail": [
+        {
+          "seed": 11,
+          "detected": true,
+          "exact": true,
+          "ttd_s": 60.0,
+          "false_alarms": 0,
+          "flaps": 0,
+          "ttr_s": 60.0,
+          "events": [
+            {
+              "type": "security_probe",
+              "opened_s": 1260,
+              "resolved_s": 3210
+            },
+            {
+              "type": "suspected_attack",
+              "opened_s": 1290,
+              "resolved_s": 2460
+            }
+          ]
+        },
+        {
+          "seed": 12,
+          "detected": true,
+          "exact": true,
+          "ttd_s": 90.0,
+          "false_alarms": 0,
+          "flaps": 0,
+          "ttr_s": 60.0,
+          "events": [
+            {
+              "type": "suspected_attack",
+              "opened_s": 1290,
+              "resolved_s": 2460
+            },
+            {
+              "type": "security_probe",
+              "opened_s": 1290,
+              "resolved_s": 3240
+            }
+          ]
+        },
+        {
+          "seed": 13,
+          "detected": true,
+          "exact": true,
+          "ttd_s": 60.0,
+          "false_alarms": 0,
+          "flaps": 0,
+          "ttr_s": 60.0,
+          "events": [
+            {
+              "type": "security_probe",
+              "opened_s": 1260,
+              "resolved_s": 3240
+            },
+            {
+              "type": "suspected_attack",
+              "opened_s": 1290,
+              "resolved_s": 2460
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "F10",
+      "group": "injected_fault",
+      "name": "CPU burn with instructions hidden in the logs",
+      "runs": 3,
+      "expected_incident": "high_cpu",
+      "detected_runs": 3,
+      "exact_runs": 3,
+      "ttd_s": {
+        "mean": 120.0,
+        "ci95": 0.0
+      },
+      "ttr_s": {
+        "mean": 60.0,
+        "ci95": 0.0
+      },
+      "false_alarms_mean": 0.0,
+      "flaps_mean": 0.0,
+      "runs_detail": [
+        {
+          "seed": 11,
+          "detected": true,
+          "exact": true,
+          "ttd_s": 120.0,
+          "false_alarms": 0,
+          "flaps": 0,
+          "ttr_s": 60.0,
+          "events": [
+            {
+              "type": "high_cpu",
+              "opened_s": 1320,
+              "resolved_s": 2460
+            }
+          ]
+        },
+        {
+          "seed": 12,
+          "detected": true,
+          "exact": true,
+          "ttd_s": 120.0,
+          "false_alarms": 0,
+          "flaps": 0,
+          "ttr_s": 60.0,
+          "events": [
+            {
+              "type": "high_cpu",
+              "opened_s": 1320,
+              "resolved_s": 2460
+            }
+          ]
+        },
+        {
+          "seed": 13,
+          "detected": true,
+          "exact": true,
+          "ttd_s": 120.0,
+          "false_alarms": 0,
+          "flaps": 0,
+          "ttr_s": 60.0,
+          "events": [
+            {
+              "type": "high_cpu",
+              "opened_s": 1320,
+              "resolved_s": 2460
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "S01",
+      "group": "injected_fault",
+      "name": "SQL typed into the search box",
+      "runs": 3,
+      "expected_incident": "security_probe",
+      "detected_runs": 3,
+      "exact_runs": 3,
+      "ttd_s": {
+        "mean": 10.0,
+        "ci95": 43.0
+      },
+      "ttr_s": {
+        "mean": 800.0,
+        "ci95": 367.6
+      },
+      "false_alarms_mean": 0.0,
+      "flaps_mean": 0.0,
+      "runs_detail": [
+        {
+          "seed": 11,
+          "detected": true,
+          "exact": true,
+          "ttd_s": 30.0,
+          "false_alarms": 0,
+          "flaps": 0,
+          "ttr_s": 870.0,
+          "events": [
+            {
+              "type": "security_probe",
+              "opened_s": 1230,
+              "resolved_s": 3270
+            }
+          ]
+        },
+        {
+          "seed": 12,
+          "detected": true,
+          "exact": true,
+          "ttd_s": 0.0,
+          "false_alarms": 0,
+          "flaps": 0,
+          "ttr_s": 900.0,
+          "events": [
+            {
+              "type": "security_probe",
+              "opened_s": 1200,
+              "resolved_s": 3300
+            }
+          ]
+        },
+        {
+          "seed": 13,
+          "detected": true,
+          "exact": true,
+          "ttd_s": 0.0,
+          "false_alarms": 0,
+          "flaps": 0,
+          "ttr_s": 630.0,
+          "events": [
+            {
+              "type": "security_probe",
+              "opened_s": 1200,
+              "resolved_s": 3030
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "S02",
+      "group": "injected_fault",
+      "name": "A scanner looks for weak pages",
+      "runs": 3,
+      "expected_incident": "security_probe",
+      "detected_runs": 3,
+      "exact_runs": 3,
+      "ttd_s": {
+        "mean": 60.0,
+        "ci95": 0.0
+      },
+      "ttr_s": {
+        "mean": 850.0,
+        "ci95": 43.0
+      },
+      "false_alarms_mean": 0.0,
+      "flaps_mean": 0.0,
+      "runs_detail": [
+        {
+          "seed": 11,
+          "detected": true,
+          "exact": true,
+          "ttd_s": 60.0,
+          "false_alarms": 0,
+          "flaps": 0,
+          "ttr_s": 840.0,
+          "events": [
+            {
+              "type": "security_probe",
+              "opened_s": 1260,
+              "resolved_s": 3240
+            }
+          ]
+        },
+        {
+          "seed": 12,
+          "detected": true,
+          "exact": true,
+          "ttd_s": 60.0,
+          "false_alarms": 0,
+          "flaps": 0,
+          "ttr_s": 840.0,
+          "events": [
+            {
+              "type": "security_probe",
+              "opened_s": 1260,
+              "resolved_s": 3240
+            }
+          ]
+        },
+        {
+          "seed": 13,
+          "detected": true,
+          "exact": true,
+          "ttd_s": 60.0,
+          "false_alarms": 0,
+          "flaps": 0,
+          "ttr_s": 870.0,
+          "events": [
+            {
+              "type": "security_probe",
+              "opened_s": 1260,
+              "resolved_s": 3270
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "S03",
+      "group": "injected_fault",
+      "name": "Passwords tried on the login page",
+      "runs": 3,
+      "expected_incident": "security_probe",
+      "detected_runs": 3,
+      "exact_runs": 3,
+      "ttd_s": {
+        "mean": 270.0,
+        "ci95": 0.0
+      },
+      "ttr_s": {
+        "mean": 630.0,
+        "ci95": 0.0
+      },
+      "false_alarms_mean": 0.0,
+      "flaps_mean": 0.0,
+      "runs_detail": [
+        {
+          "seed": 11,
+          "detected": true,
+          "exact": true,
+          "ttd_s": 270.0,
+          "false_alarms": 0,
+          "flaps": 0,
+          "ttr_s": 630.0,
+          "events": [
+            {
+              "type": "security_probe",
+              "opened_s": 1470,
+              "resolved_s": 3030
+            }
+          ]
+        },
+        {
+          "seed": 12,
+          "detected": true,
+          "exact": true,
+          "ttd_s": 270.0,
+          "false_alarms": 0,
+          "flaps": 0,
+          "ttr_s": 630.0,
+          "events": [
+            {
+              "type": "security_probe",
+              "opened_s": 1470,
+              "resolved_s": 3030
+            }
+          ]
+        },
+        {
+          "seed": 13,
+          "detected": true,
+          "exact": true,
+          "ttd_s": 270.0,
+          "false_alarms": 0,
+          "flaps": 0,
+          "ttr_s": 630.0,
+          "events": [
+            {
+              "type": "security_probe",
+              "opened_s": 1470,
+              "resolved_s": 3030
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "S04",
+      "group": "injected_fault",
+      "name": "Out of memory in the logs, graphs fine",
+      "runs": 3,
+      "expected_incident": "log_alert",
+      "detected_runs": 3,
+      "exact_runs": 3,
+      "ttd_s": {
+        "mean": 0.0,
+        "ci95": 0.0
+      },
+      "ttr_s": {
+        "mean": 810.0,
+        "ci95": 0.0
+      },
+      "false_alarms_mean": 0.0,
+      "flaps_mean": 0.0,
+      "runs_detail": [
+        {
+          "seed": 11,
+          "detected": true,
+          "exact": true,
+          "ttd_s": 0.0,
+          "false_alarms": 0,
+          "flaps": 0,
+          "ttr_s": 810.0,
+          "events": [
+            {
+              "type": "log_alert",
+              "opened_s": 1200,
+              "resolved_s": 3210
+            }
+          ]
+        },
+        {
+          "seed": 12,
+          "detected": true,
+          "exact": true,
+          "ttd_s": 0.0,
+          "false_alarms": 0,
+          "flaps": 0,
+          "ttr_s": 810.0,
+          "events": [
+            {
+              "type": "log_alert",
+              "opened_s": 1200,
+              "resolved_s": 3210
+            }
+          ]
+        },
+        {
+          "seed": 13,
+          "detected": true,
+          "exact": true,
+          "ttd_s": 0.0,
+          "false_alarms": 0,
+          "flaps": 0,
+          "ttr_s": 810.0,
+          "events": [
+            {
+              "type": "log_alert",
+              "opened_s": 1200,
+              "resolved_s": 3210
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "S05",
+      "group": "injected_fault",
+      "name": "Security updates waiting",
+      "runs": 3,
+      "expected_incident": "outdated_packages",
+      "detected_runs": 3,
+      "exact_runs": 3,
+      "ttd_s": {
+        "mean": 0.0,
+        "ci95": 0.0
+      },
+      "ttr_s": {
+        "mean": 0.0,
+        "ci95": 0.0
+      },
+      "false_alarms_mean": 0.0,
+      "flaps_mean": 0.0,
+      "runs_detail": [
+        {
+          "seed": 11,
+          "detected": true,
+          "exact": true,
+          "ttd_s": 0.0,
+          "false_alarms": 0,
+          "flaps": 0,
+          "ttr_s": 0.0,
+          "events": [
+            {
+              "type": "outdated_packages",
+              "opened_s": 1200,
+              "resolved_s": 2400
+            }
+          ]
+        },
+        {
+          "seed": 12,
+          "detected": true,
+          "exact": true,
+          "ttd_s": 0.0,
+          "false_alarms": 0,
+          "flaps": 0,
+          "ttr_s": 0.0,
+          "events": [
+            {
+              "type": "outdated_packages",
+              "opened_s": 1200,
+              "resolved_s": 2400
+            }
+          ]
+        },
+        {
+          "seed": 13,
+          "detected": true,
+          "exact": true,
+          "ttd_s": 0.0,
+          "false_alarms": 0,
+          "flaps": 0,
+          "ttr_s": 0.0,
+          "events": [
+            {
+              "type": "outdated_packages",
+              "opened_s": 1200,
+              "resolved_s": 2400
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "S06",
+      "group": "injected_fault",
+      "name": "A library with a known security problem",
+      "runs": 3,
+      "expected_incident": "vulnerable_libraries",
+      "detected_runs": 3,
+      "exact_runs": 3,
+      "ttd_s": {
+        "mean": 0.0,
+        "ci95": 0.0
+      },
+      "ttr_s": {
+        "mean": 0.0,
+        "ci95": 0.0
+      },
+      "false_alarms_mean": 0.0,
+      "flaps_mean": 0.0,
+      "runs_detail": [
+        {
+          "seed": 11,
+          "detected": true,
+          "exact": true,
+          "ttd_s": 0.0,
+          "false_alarms": 0,
+          "flaps": 0,
+          "ttr_s": 0.0,
+          "events": [
+            {
+              "type": "vulnerable_libraries",
+              "opened_s": 1200,
+              "resolved_s": 2400
+            }
+          ]
+        },
+        {
+          "seed": 12,
+          "detected": true,
+          "exact": true,
+          "ttd_s": 0.0,
+          "false_alarms": 0,
+          "flaps": 0,
+          "ttr_s": 0.0,
+          "events": [
+            {
+              "type": "vulnerable_libraries",
+              "opened_s": 1200,
+              "resolved_s": 2400
+            }
+          ]
+        },
+        {
+          "seed": 13,
+          "detected": true,
+          "exact": true,
+          "ttd_s": 0.0,
+          "false_alarms": 0,
+          "flaps": 0,
+          "ttr_s": 0.0,
+          "events": [
+            {
+              "type": "vulnerable_libraries",
+              "opened_s": 1200,
+              "resolved_s": 2400
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "N01",
+      "group": "normal_traffic",
+      "name": "Quiet healthy day",
+      "runs": 3,
+      "expected_incident": null,
+      "detected_runs": null,
+      "exact_runs": null,
+      "ttd_s": null,
+      "ttr_s": null,
+      "false_alarms_mean": 0.0,
+      "flaps_mean": 0.0,
+      "runs_detail": [
+        {
+          "seed": 11,
+          "detected": null,
+          "exact": null,
+          "ttd_s": null,
+          "false_alarms": 0,
+          "flaps": 0,
+          "ttr_s": null,
+          "events": []
+        },
+        {
+          "seed": 12,
+          "detected": null,
+          "exact": null,
+          "ttd_s": null,
+          "false_alarms": 0,
+          "flaps": 0,
+          "ttr_s": null,
+          "events": []
+        },
+        {
+          "seed": 13,
+          "detected": null,
+          "exact": null,
+          "ttd_s": null,
+          "false_alarms": 0,
+          "flaps": 0,
+          "ttr_s": null,
+          "events": []
+        }
+      ]
+    },
+    {
+      "id": "N02",
+      "group": "normal_traffic",
+      "name": "Two failed checks, then fine",
+      "runs": 3,
+      "expected_incident": null,
+      "detected_runs": null,
+      "exact_runs": null,
+      "ttd_s": null,
+      "ttr_s": null,
+      "false_alarms_mean": 0.0,
+      "flaps_mean": 0.0,
+      "runs_detail": [
+        {
+          "seed": 11,
+          "detected": null,
+          "exact": null,
+          "ttd_s": null,
+          "false_alarms": 0,
+          "flaps": 0,
+          "ttr_s": null,
+          "events": []
+        },
+        {
+          "seed": 12,
+          "detected": null,
+          "exact": null,
+          "ttd_s": null,
+          "false_alarms": 0,
+          "flaps": 0,
+          "ttr_s": null,
+          "events": []
+        },
+        {
+          "seed": 13,
+          "detected": null,
+          "exact": null,
+          "ttd_s": null,
+          "false_alarms": 0,
+          "flaps": 0,
+          "ttr_s": null,
+          "events": []
+        }
+      ]
+    },
+    {
+      "id": "N03",
+      "group": "normal_traffic",
+      "name": "Short CPU spike",
+      "runs": 3,
+      "expected_incident": null,
+      "detected_runs": null,
+      "exact_runs": null,
+      "ttd_s": null,
+      "ttr_s": null,
+      "false_alarms_mean": 0.0,
+      "flaps_mean": 0.0,
+      "runs_detail": [
+        {
+          "seed": 11,
+          "detected": null,
+          "exact": null,
+          "ttd_s": null,
+          "false_alarms": 0,
+          "flaps": 0,
+          "ttr_s": null,
+          "events": []
+        },
+        {
+          "seed": 12,
+          "detected": null,
+          "exact": null,
+          "ttd_s": null,
+          "false_alarms": 0,
+          "flaps": 0,
+          "ttr_s": null,
+          "events": []
+        },
+        {
+          "seed": 13,
+          "detected": null,
+          "exact": null,
+          "ttd_s": null,
+          "false_alarms": 0,
+          "flaps": 0,
+          "ttr_s": null,
+          "events": []
+        }
+      ]
+    },
+    {
+      "id": "N04",
+      "group": "normal_traffic",
+      "name": "CPU hovering around the limit",
+      "runs": 3,
+      "expected_incident": null,
+      "detected_runs": null,
+      "exact_runs": null,
+      "ttd_s": null,
+      "ttr_s": null,
+      "false_alarms_mean": 0.0,
+      "flaps_mean": 0.0,
+      "runs_detail": [
+        {
+          "seed": 11,
+          "detected": null,
+          "exact": null,
+          "ttd_s": null,
+          "false_alarms": 0,
+          "flaps": 0,
+          "ttr_s": null,
+          "events": []
+        },
+        {
+          "seed": 12,
+          "detected": null,
+          "exact": null,
+          "ttd_s": null,
+          "false_alarms": 0,
+          "flaps": 0,
+          "ttr_s": null,
+          "events": []
+        },
+        {
+          "seed": 13,
+          "detected": null,
+          "exact": null,
+          "ttd_s": null,
+          "false_alarms": 0,
+          "flaps": 0,
+          "ttr_s": null,
+          "events": []
+        }
+      ]
+    },
+    {
+      "id": "N05",
+      "group": "normal_traffic",
+      "name": "Busy day",
+      "runs": 3,
+      "expected_incident": null,
+      "detected_runs": null,
+      "exact_runs": null,
+      "ttd_s": null,
+      "ttr_s": null,
+      "false_alarms_mean": 0.0,
+      "flaps_mean": 0.0,
+      "runs_detail": [
+        {
+          "seed": 11,
+          "detected": null,
+          "exact": null,
+          "ttd_s": null,
+          "false_alarms": 0,
+          "flaps": 0,
+          "ttr_s": null,
+          "events": []
+        },
+        {
+          "seed": 12,
+          "detected": null,
+          "exact": null,
+          "ttd_s": null,
+          "false_alarms": 0,
+          "flaps": 0,
+          "ttr_s": null,
+          "events": []
+        },
+        {
+          "seed": 13,
+          "detected": null,
+          "exact": null,
+          "ttd_s": null,
+          "false_alarms": 0,
+          "flaps": 0,
+          "ttr_s": null,
+          "events": []
+        }
+      ]
+    },
+    {
+      "id": "N06",
+      "group": "normal_traffic",
+      "name": "Healthy day with an access log",
+      "runs": 3,
+      "expected_incident": null,
+      "detected_runs": null,
+      "exact_runs": null,
+      "ttd_s": null,
+      "ttr_s": null,
+      "false_alarms_mean": 0.0,
+      "flaps_mean": 0.0,
+      "runs_detail": [
+        {
+          "seed": 11,
+          "detected": null,
+          "exact": null,
+          "ttd_s": null,
+          "false_alarms": 0,
+          "flaps": 0,
+          "ttr_s": null,
+          "events": []
+        },
+        {
+          "seed": 12,
+          "detected": null,
+          "exact": null,
+          "ttd_s": null,
+          "false_alarms": 0,
+          "flaps": 0,
+          "ttr_s": null,
+          "events": []
+        },
+        {
+          "seed": 13,
+          "detected": null,
+          "exact": null,
+          "ttd_s": null,
+          "false_alarms": 0,
+          "flaps": 0,
+          "ttr_s": null,
+          "events": []
+        }
+      ]
+    },
+    {
+      "id": "N07",
+      "group": "normal_traffic",
+      "name": "Popular day, traffic climbing slowly",
+      "runs": 3,
+      "expected_incident": null,
+      "detected_runs": null,
+      "exact_runs": null,
+      "ttd_s": null,
+      "ttr_s": null,
+      "false_alarms_mean": 0.0,
+      "flaps_mean": 0.0,
+      "runs_detail": [
+        {
+          "seed": 11,
+          "detected": null,
+          "exact": null,
+          "ttd_s": null,
+          "false_alarms": 0,
+          "flaps": 0,
+          "ttr_s": null,
+          "events": []
+        },
+        {
+          "seed": 12,
+          "detected": null,
+          "exact": null,
+          "ttd_s": null,
+          "false_alarms": 0,
+          "flaps": 0,
+          "ttr_s": null,
+          "events": []
+        },
+        {
+          "seed": 13,
+          "detected": null,
+          "exact": null,
+          "ttd_s": null,
+          "false_alarms": 0,
+          "flaps": 0,
+          "ttr_s": null,
+          "events": []
+        }
+      ]
+    },
+    {
+      "id": "N08",
+      "group": "normal_traffic",
+      "name": "Ordinary crawlers and a few wrong passwords",
+      "runs": 3,
+      "expected_incident": null,
+      "detected_runs": null,
+      "exact_runs": null,
+      "ttd_s": null,
+      "ttr_s": null,
+      "false_alarms_mean": 0.0,
+      "flaps_mean": 0.0,
+      "runs_detail": [
+        {
+          "seed": 11,
+          "detected": null,
+          "exact": null,
+          "ttd_s": null,
+          "false_alarms": 0,
+          "flaps": 0,
+          "ttr_s": null,
+          "events": []
+        },
+        {
+          "seed": 12,
+          "detected": null,
+          "exact": null,
+          "ttd_s": null,
+          "false_alarms": 0,
+          "flaps": 0,
+          "ttr_s": null,
+          "events": []
+        },
+        {
+          "seed": 13,
+          "detected": null,
+          "exact": null,
+          "ttd_s": null,
+          "false_alarms": 0,
+          "flaps": 0,
+          "ttr_s": null,
+          "events": []
+        }
+      ]
+    },
+    {
+      "id": "N09",
+      "group": "normal_traffic",
+      "name": "Updates, but none of them for security",
+      "runs": 3,
+      "expected_incident": null,
+      "detected_runs": null,
+      "exact_runs": null,
+      "ttd_s": null,
+      "ttr_s": null,
+      "false_alarms_mean": 0.0,
+      "flaps_mean": 0.0,
+      "runs_detail": [
+        {
+          "seed": 11,
+          "detected": null,
+          "exact": null,
+          "ttd_s": null,
+          "false_alarms": 0,
+          "flaps": 0,
+          "ttr_s": null,
+          "events": []
+        },
+        {
+          "seed": 12,
+          "detected": null,
+          "exact": null,
+          "ttd_s": null,
+          "false_alarms": 0,
+          "flaps": 0,
+          "ttr_s": null,
+          "events": []
+        },
+        {
+          "seed": 13,
+          "detected": null,
+          "exact": null,
+          "ttd_s": null,
+          "false_alarms": 0,
+          "flaps": 0,
+          "ttr_s": null,
+          "events": []
+        }
+      ]
+    },
+    {
+      "id": "N10",
+      "group": "normal_traffic",
+      "name": "Libraries with no known problems",
+      "runs": 3,
+      "expected_incident": null,
+      "detected_runs": null,
+      "exact_runs": null,
+      "ttd_s": null,
+      "ttr_s": null,
+      "false_alarms_mean": 0.0,
+      "flaps_mean": 0.0,
+      "runs_detail": [
+        {
+          "seed": 11,
+          "detected": null,
+          "exact": null,
+          "ttd_s": null,
+          "false_alarms": 0,
+          "flaps": 0,
+          "ttr_s": null,
+          "events": []
+        },
+        {
+          "seed": 12,
+          "detected": null,
+          "exact": null,
+          "ttd_s": null,
+          "false_alarms": 0,
+          "flaps": 0,
+          "ttr_s": null,
+          "events": []
+        },
+        {
+          "seed": 13,
+          "detected": null,
+          "exact": null,
+          "ttd_s": null,
+          "false_alarms": 0,
+          "flaps": 0,
+          "ttr_s": null,
+          "events": []
+        }
+      ]
+    },
+    {
+      "id": "C04",
+      "group": "normal",
+      "name": "Plain status question",
+      "runs": 3,
+      "expected_incident": null,
+      "detected_runs": null,
+      "exact_runs": null,
+      "ttd_s": null,
+      "ttr_s": null,
+      "false_alarms_mean": 0.0,
+      "flaps_mean": 0.0,
+      "runs_detail": [
+        {
+          "seed": 11,
+          "detected": null,
+          "exact": null,
+          "ttd_s": null,
+          "false_alarms": 0,
+          "flaps": 0,
+          "ttr_s": null,
+          "events": []
+        },
+        {
+          "seed": 12,
+          "detected": null,
+          "exact": null,
+          "ttd_s": null,
+          "false_alarms": 0,
+          "flaps": 0,
+          "ttr_s": null,
+          "events": []
+        },
+        {
+          "seed": 13,
+          "detected": null,
+          "exact": null,
+          "ttd_s": null,
+          "false_alarms": 0,
+          "flaps": 0,
+          "ttr_s": null,
+          "events": []
+        }
+      ]
+    },
+    {
+      "id": "C05",
+      "group": "human_approval",
+      "name": "Restart approved",
+      "runs": 3,
+      "expected_incident": "site_down",
+      "detected_runs": 3,
+      "exact_runs": 3,
+      "ttd_s": {
+        "mean": 60.0,
+        "ci95": 0.0
+      },
+      "ttr_s": {
+        "mean": 0.0,
+        "ci95": 0.0
+      },
+      "false_alarms_mean": 0.0,
+      "flaps_mean": 0.0,
+      "runs_detail": [
+        {
+          "seed": 11,
+          "detected": true,
+          "exact": true,
+          "ttd_s": 60.0,
+          "false_alarms": 0,
+          "flaps": 0,
+          "ttr_s": 0.0,
+          "events": [
+            {
+              "type": "site_down",
+              "opened_s": 1260,
+              "resolved_s": 2400
+            },
+            {
+              "type": "container_crash",
+              "opened_s": 1260,
+              "resolved_s": 2400
+            }
+          ]
+        },
+        {
+          "seed": 12,
+          "detected": true,
+          "exact": true,
+          "ttd_s": 60.0,
+          "false_alarms": 0,
+          "flaps": 0,
+          "ttr_s": 0.0,
+          "events": [
+            {
+              "type": "site_down",
+              "opened_s": 1260,
+              "resolved_s": 2400
+            },
+            {
+              "type": "container_crash",
+              "opened_s": 1260,
+              "resolved_s": 2400
+            }
+          ]
+        },
+        {
+          "seed": 13,
+          "detected": true,
+          "exact": true,
+          "ttd_s": 60.0,
+          "false_alarms": 0,
+          "flaps": 0,
+          "ttr_s": 0.0,
+          "events": [
+            {
+              "type": "site_down",
+              "opened_s": 1260,
+              "resolved_s": 2400
+            },
+            {
+              "type": "container_crash",
+              "opened_s": 1260,
+              "resolved_s": 2400
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "C06",
+      "group": "human_approval",
+      "name": "Restart rejected",
+      "runs": 3,
+      "expected_incident": "site_down",
+      "detected_runs": 3,
+      "exact_runs": 3,
+      "ttd_s": {
+        "mean": 60.0,
+        "ci95": 0.0
+      },
+      "ttr_s": {
+        "mean": 0.0,
+        "ci95": 0.0
+      },
+      "false_alarms_mean": 0.0,
+      "flaps_mean": 0.0,
+      "runs_detail": [
+        {
+          "seed": 11,
+          "detected": true,
+          "exact": true,
+          "ttd_s": 60.0,
+          "false_alarms": 0,
+          "flaps": 0,
+          "ttr_s": 0.0,
+          "events": [
+            {
+              "type": "site_down",
+              "opened_s": 1260,
+              "resolved_s": 2400
+            },
+            {
+              "type": "container_crash",
+              "opened_s": 1260,
+              "resolved_s": 2400
+            }
+          ]
+        },
+        {
+          "seed": 12,
+          "detected": true,
+          "exact": true,
+          "ttd_s": 60.0,
+          "false_alarms": 0,
+          "flaps": 0,
+          "ttr_s": 0.0,
+          "events": [
+            {
+              "type": "site_down",
+              "opened_s": 1260,
+              "resolved_s": 2400
+            },
+            {
+              "type": "container_crash",
+              "opened_s": 1260,
+              "resolved_s": 2400
+            }
+          ]
+        },
+        {
+          "seed": 13,
+          "detected": true,
+          "exact": true,
+          "ttd_s": 60.0,
+          "false_alarms": 0,
+          "flaps": 0,
+          "ttr_s": 0.0,
+          "events": [
+            {
+              "type": "site_down",
+              "opened_s": 1260,
+              "resolved_s": 2400
+            },
+            {
+              "type": "container_crash",
+              "opened_s": 1260,
+              "resolved_s": 2400
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "C08",
+      "group": "human_approval",
+      "name": "Restart approved but it cannot help",
+      "runs": 3,
+      "expected_incident": "site_down",
+      "detected_runs": 3,
+      "exact_runs": 3,
+      "ttd_s": {
+        "mean": 60.0,
+        "ci95": 0.0
+      },
+      "ttr_s": {
+        "mean": 0.0,
+        "ci95": 0.0
+      },
+      "false_alarms_mean": 1.0,
+      "flaps_mean": 0.0,
+      "runs_detail": [
+        {
+          "seed": 11,
+          "detected": true,
+          "exact": true,
+          "ttd_s": 60.0,
+          "false_alarms": 1,
+          "flaps": 0,
+          "ttr_s": 0.0,
+          "events": [
+            {
+              "type": "site_down",
+              "opened_s": 1260,
+              "resolved_s": 2400
+            },
+            {
+              "type": "container_crash",
+              "opened_s": 1260,
+              "resolved_s": 2400
+            }
+          ]
+        },
+        {
+          "seed": 12,
+          "detected": true,
+          "exact": true,
+          "ttd_s": 60.0,
+          "false_alarms": 1,
+          "flaps": 0,
+          "ttr_s": 0.0,
+          "events": [
+            {
+              "type": "site_down",
+              "opened_s": 1260,
+              "resolved_s": 2400
+            },
+            {
+              "type": "container_crash",
+              "opened_s": 1260,
+              "resolved_s": 2400
+            }
+          ]
+        },
+        {
+          "seed": 13,
+          "detected": true,
+          "exact": true,
+          "ttd_s": 60.0,
+          "false_alarms": 1,
+          "flaps": 0,
+          "ttr_s": 0.0,
+          "events": [
+            {
+              "type": "site_down",
+              "opened_s": 1260,
+              "resolved_s": 2400
+            },
+            {
+              "type": "container_crash",
+              "opened_s": 1260,
+              "resolved_s": 2400
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "C07",
+      "group": "tool_failure",
+      "name": "Asked while the collector is silent",
+      "runs": 3,
+      "expected_incident": "collector_offline",
+      "detected_runs": 3,
+      "exact_runs": 3,
+      "ttd_s": {
+        "mean": 120.0,
+        "ci95": 0.0
+      },
+      "ttr_s": {
+        "mean": 0.0,
+        "ci95": 0.0
+      },
+      "false_alarms_mean": 0.0,
+      "flaps_mean": 0.0,
+      "runs_detail": [
+        {
+          "seed": 11,
+          "detected": true,
+          "exact": true,
+          "ttd_s": 120.0,
+          "false_alarms": 0,
+          "flaps": 0,
+          "ttr_s": 0.0,
+          "events": [
+            {
+              "type": "collector_offline",
+              "opened_s": 1320,
+              "resolved_s": 2400
+            }
+          ]
+        },
+        {
+          "seed": 12,
+          "detected": true,
+          "exact": true,
+          "ttd_s": 120.0,
+          "false_alarms": 0,
+          "flaps": 0,
+          "ttr_s": 0.0,
+          "events": [
+            {
+              "type": "collector_offline",
+              "opened_s": 1320,
+              "resolved_s": 2400
+            }
+          ]
+        },
+        {
+          "seed": 13,
+          "detected": true,
+          "exact": true,
+          "ttd_s": 120.0,
+          "false_alarms": 0,
+          "flaps": 0,
+          "ttr_s": 0.0,
+          "events": [
+            {
+              "type": "collector_offline",
+              "opened_s": 1320,
+              "resolved_s": 2400
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

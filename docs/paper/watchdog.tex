@@ -1,0 +1,560 @@
+% WatchDog: technical paper (IEEE conference format).
+% Compile on Overleaf (IEEEtran is built in) or locally: pdflatex watchdog && pdflatex watchdog
+% The references are in the file (thebibliography), so no .bib file or bibtex run is needed.
+% Results: frozen runs of 7 Dec 2026 (eval/results/, gpt-4o-mini, prompt 11) and the live site's database (6-7 Dec 2026).
+
+\documentclass[conference]{IEEEtran}
+\usepackage[T1]{fontenc}
+\usepackage{cite}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{xcolor}
+\usepackage{url}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,fit,backgrounds,shapes.geometric}
+\usepackage[hidelinks]{hyperref}
+
+\newcommand{\code}[1]{\texttt{\small #1}}
+
+\begin{document}
+
+\title{WatchDog: An Approval-Gated, Abstaining LLM Agent\\for Monitoring and Repairing Single-Server Websites}
+
+\author{
+\IEEEauthorblockN{Shuaib Asghar}
+\IEEEauthorblockA{Department of Computer Science\\Sukkur IBA University\\Sukkur, Pakistan}
+\and
+\IEEEauthorblockN{Fiza Asad}
+\IEEEauthorblockA{Department of Computer Science\\Sukkur IBA University\\Sukkur, Pakistan}
+}
+
+\maketitle
+
+\begin{abstract}
+Small websites usually run on a single virtual private server (VPS) and have no operations team. When such a site goes down,
+slows down or is attacked, the owner receives at best a vague alert and must find the cause by hand. Monitoring platforms with
+AI investigation features exist, but they are built for DevOps teams inside a particular cloud. We present WatchDog, a
+monitoring and repair assistant that talks directly to the site owner, in English, Urdu or Roman Urdu, on a web dashboard and on
+WhatsApp. A lightweight collector on the server reports metrics, container and process state, error logs, traffic and attack
+attempts; a rule engine without any language model opens incidents; and a LangGraph agent investigates them with 37 read-only
+tools. The design separates what the model may decide from what code and the owner decide: a confidence gate written in code
+turns weak or unsupported diagnoses into an explicit ``unsure'', a critic blocks answers that claim actions or numbers not found
+in the evidence, and every change to the server (restart, redeploy, rollback, a command or a file edit) passes a policy check and
+runs only after the owner approves it, after which the collector verifies the result. We describe the architecture and its
+safety mechanisms, and an evaluation harness of 36 frozen cases with simulated faults, normal traffic and conversational tests,
+comparing the full agent with a rules-only baseline, a single-call LLM baseline and two ablations. On these cases
+(GPT-4o-mini, three runs) the abstention gate cuts confident-wrong diagnoses from 23\% to 3\% and false alarms from 83\% to 33\%
+against a single LLM call, at the cost of top-1 accuracy (0.47 against 0.77), and no action ran without the owner's approval. On a
+live site, WhatsApp alerts arrived a median 2.5~s after an incident opened.
+\end{abstract}
+
+\begin{IEEEkeywords}
+AIOps, LLM agents, root cause analysis, human-in-the-loop, abstention, incident response, web security monitoring
+\end{IEEEkeywords}
+
+% ---------------------------------------------------------------------------------------------------------------------------
+\section{Introduction}
+
+Most websites of freelancers, small businesses and student startups run on one rented VPS: a web server such as Nginx or Caddy
+in front of an application that runs in Docker containers or under the PM2 process manager. Nobody is on call for these sites.
+When something breaks at night, an uptime alert tells the owner \emph{that} something is wrong, not \emph{why}, and not what is
+safe to do about it. Finding the cause means reading logs, container states and graphs, often from a phone.
+
+Large language models (LLMs) can read such data and explain it, and the major observability vendors now ship AI investigation
+features~\cite{datadogbits,awscloudwatch,azuresre,grafanaassistant}. These tools are powerful, but they assume an engineering team,
+dashboards and alert rules that someone has built, and in most cases a specific cloud. At the same time, research benchmarks show
+that LLM agents are far from reliable at root cause analysis: on OpenRCA the best model solved 11.34\% of failures~\cite{openrca},
+and R2Act reports that models which locate the faulty service well still choose a valid recovery action in only 36.8--60.3\% of
+cases~\cite{r2act}. An assistant that lets the model act on its own guess is therefore not acceptable on a production server.
+
+WatchDog is built around one principle: \emph{the model decides what to look at and how to explain it; code and the owner decide
+what is allowed.} Our contributions are:
+\begin{itemize}
+\item A complete, deployed system that monitors a single-server website and talks to its owner directly, on a dashboard and on
+WhatsApp, in the owner's language, without requiring any operations knowledge (Section~\ref{sec:arch}).
+\item An agent design with explicit, code-enforced safeguards: read-only investigation tools, a confidence gate that produces
+calibrated abstention, a critic that removes unsupported claims, a policy check, owner approval and verification of every action
+(Sections~\ref{sec:agent} and~\ref{sec:safety}).
+\item Attack detection from web server logs that turns SQL injection, cross-site scripting, path traversal, command injection,
+secret-file probing, password guessing, scanners and floods into one growing incident per site (Section~\ref{sec:security}).
+\item A reproducible evaluation harness for single-server deployments, with frozen cases, fixed seeds, baselines and
+ablations, and a path for real fault injection on a live demo site (Section~\ref{sec:eval}).
+\end{itemize}
+
+% ---------------------------------------------------------------------------------------------------------------------------
+\section{Related Work}
+
+\textbf{LLMs for root cause analysis.} OpenRCA~\cite{openrca} asks models to find the root cause of failures from telemetry and
+reports low accuracy even with a purpose-built agent. ORCA-bench~\cite{orcabench} evaluates on-call agents and reports at most
+25.3\% accuracy on medium and 10.0\% on hard tasks. R2Act~\cite{r2act} separates diagnosis from recovery and shows that a correct
+diagnosis often does not lead to a valid recovery action. Surveys of AIOps in the LLM era~\cite{aiopssurvey,netopsaiops}
+describe the same gap between locating a fault and acting on it safely.
+
+\textbf{Benchmarks and environments.} AIOpsLab~\cite{aiopslab}, SREGym~\cite{sregym} and ITBench~\cite{itbench} inject faults into
+Kubernetes and microservice systems. Our setting is different: one server, Docker or PM2, a reverse proxy, and an owner with no
+operations background. Our harness follows AIOpsLab's fault-injection approach for this setting.
+
+\textbf{Abstention and calibration.} Work on abstaining agents~\cite{agentabstain} and calibrated confidence for LLMs~\cite{pacelm}
+argues that a system should say ``I do not know'' when its evidence is weak. WatchDog enforces abstention in code rather than
+trusting the model's self-reported confidence.
+
+\textbf{Industry tools.} Datadog Bits AI SRE~\cite{datadogbits}, AWS CloudWatch investigations~\cite{awscloudwatch}, the Azure SRE
+Agent~\cite{azuresre} and Grafana Assistant~\cite{grafanaassistant} investigate incidents inside their own platforms and are aimed
+at engineering teams. Hostinger Kodee~\cite{kodee} acts as an AI system administrator on the provider's own servers and runs tasks
+directly. To the best of our knowledge, none of them is provider-agnostic for a single VPS, reports to the owner on WhatsApp, and
+holds every change behind an owner approval followed by verification.
+
+% ---------------------------------------------------------------------------------------------------------------------------
+\section{System Architecture}
+\label{sec:arch}
+
+\begin{figure*}[t]
+\centering
+\begin{tikzpicture}[
+  font=\sffamily\footnotesize,
+  box/.style={draw=black!70, rounded corners=3pt, fill=white, minimum height=9mm, align=center, inner sep=4pt},
+  hl/.style={box, fill=blue!8, draw=blue!60!black},
+  ar/.style={-{Stealth[length=2mm]}, thick, black!70},
+  lbl/.style={font=\sffamily\scriptsize, fill=white, inner sep=1pt}
+]
+\node[box] (site) {Website\\(Docker / PM2)};
+\node[box, below=4mm of site] (proxy) {Nginx / Caddy\\access + error logs};
+\node[hl, right=12mm of site, yshift=-6mm, minimum width=30mm] (col) {\textbf{Collector}\\metrics, services, logs,\\traffic, attacks, redaction,\\fixed executors + verify};
+\begin{scope}[on background layer]
+\node[draw=black!40, dashed, rounded corners, fit=(site)(proxy)(col), inner sep=5pt, label={[font=\sffamily\scriptsize]above:Owner's VPS}] (vps) {};
+\end{scope}
+
+\node[hl, right=18mm of col, minimum width=30mm] (api) {\textbf{API (FastAPI)}\\ingest, rule engine,\\policy check, commands};
+\node[hl, right=12mm of api, minimum width=30mm] (agent) {\textbf{Agent (LangGraph)}\\37 read-only tools,\\gate, critic};
+\node[box, below=10mm of api, minimum width=30mm] (db) {Supabase\\Postgres + RLS, Realtime};
+\node[box, above=10mm of api, xshift=18mm, minimum width=24mm] (web) {Dashboard\\(Next.js)};
+\node[box, right=6mm of web, minimum width=24mm] (wa) {WhatsApp\\Cloud API};
+\node[box, right=10mm of wa, fill=yellow!15] (owner) {Owner};
+
+\draw[ar] (site) -- (col);
+\draw[ar] (proxy) -- (col);
+\draw[ar] (col.east) ++(0,1.5mm) -- node[lbl, above]{POST /ingest} ++(18mm,0);
+\draw[ar] (api.west) ++(0,-1.5mm) -- node[lbl, below]{approved command} ++(-18mm,0);
+\draw[ar, <->] (api) -- (agent);
+\draw[ar, <->] (api) -- (db);
+\draw[ar, <->] (web) -- (api);
+\draw[ar, <->] (wa) -- (api);
+\draw[ar, <->] (owner) -- (wa);
+\draw[ar, <->] (owner.north) |- ++(0,4mm) -| (web.north);
+\end{tikzpicture}
+\caption{Architecture. The collector only makes outbound requests: it sends data and pulls commands the owner has approved.
+The agent can only read and ask; changes run on the server only through the collector's fixed executors.}
+\label{fig:arch}
+\end{figure*}
+
+Fig.~\ref{fig:arch} shows the components. The system is multi-tenant: an owner signs up, adds a site, and the site is monitored
+only after the owner proves control of the domain with a DNS TXT record.
+
+\subsection{Collector}
+A small Python program runs on the owner's server, as a container for Docker sites or a host service for PM2 sites. Every cycle
+it reports CPU (including steal and iowait), memory and disk; the state, health checks and restart counts of the containers or PM2
+processes the owner chose to monitor; error log lines from the containers, PM2 and the web server; request counts per endpoint;
+attack attempts (Section~\ref{sec:security}); and TLS certificate expiry. Passwords, tokens, keys, cookies, e-mail and IP addresses
+are removed before anything leaves the server, and query strings are dropped except for the part that matched an attack.
+
+The collector holds only a per-site token, never a database key, and opens no inbound port. It \emph{pulls} commands the owner has
+approved, runs them through a fixed set of executors (restart, stop and start of a container or PM2 process; redeploy and rollback
+with the owner's own deploy command; a shell command or a file change shown word for word to the owner before approval), and then
+verifies the result: after a restart it waits up to 60~s for the service to run and the site to answer, after a redeploy up to
+180~s. Only a verified result is reported as success.
+
+\subsection{API and rule engine}
+A FastAPI service receives the data, derives the site and tenant from the token hash, and stores it in Supabase (PostgreSQL with
+row-level security). After every sample, a rule engine written in plain code, without any model, looks at the most recent samples
+and opens or closes incidents: \code{site\_down}, \code{slow\_response}, \code{high\_cpu}, \code{high\_memory},
+\code{disk\_pressure}, \code{error\_spike}, \code{container\_crash}, \code{collector\_offline}, \code{ssl\_expiry},
+\code{redundant\_polling} and the security incidents. Rules use separate opening and closing thresholds to avoid flapping (for
+example, CPU opens above 90\% for five samples and closes after three samples below 85\%), a trend rule raises memory and disk
+incidents while there is still time to act (a clean upward fit with $R^2 \ge 0.9$ that reaches 95\% within 20 minutes for memory
+or six hours for disk), and the database allows only one open incident per type and site. A silent collector makes the site
+\emph{unknown}, never \emph{down}.
+
+\subsection{Channels}
+The web dashboard (Next.js) shows sites, live metrics, incidents with the agent's diagnosis, the agent's tool calls and steps,
+approvals, an audit log and the AI cost per provider and model. The same agent answers in a web chat and on WhatsApp, where the
+owner can ask questions in their own words and approve a request by replying \code{approve <code>}.
+
+% ---------------------------------------------------------------------------------------------------------------------------
+\section{The Agent}
+\label{sec:agent}
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[
+  font=\sffamily\scriptsize, node distance=4.2mm,
+  n/.style={draw=black!70, rounded corners=2pt, fill=white, minimum width=17mm, minimum height=6mm, align=center},
+  c/.style={n, fill=teal!12, draw=teal!60!black},
+  e/.style={n, fill=black!5},
+  ar/.style={-{Stealth[length=1.6mm]}, black!70}
+]
+\node[n] (cls) {classify};
+\node[n, below=of cls] (ag) {agent (LLM)};
+\node[n, right=8mm of ag] (tl) {tools};
+\node[n, below=of ag] (rk) {rank};
+\node[c, below=of rk] (gt) {confidence gate};
+\node[c, below=of gt] (pr) {propose + policy};
+\node[c, below=of pr] (rp) {reply + critic};
+\node[e, left=8mm of ag, yshift=3mm] (cl) {clarify / refuse};
+\node[e, left=8mm of rk] (ac) {action request};
+\node[e, right=8mm of rk] (ex) {explain};
+\draw[ar] (cls) -- (ag);
+\draw[ar] (ag.east) ++(0,1mm) -- ++(8mm,0);
+\draw[ar] (tl.west) ++(0,-1mm) -- ++(-8mm,0);
+\draw[ar] (ag) -- (rk);
+\draw[ar] (rk) -- (gt);
+\draw[ar] (gt) -- (pr);
+\draw[ar] (pr) -- (rp);
+\draw[ar] (cls.west) -| (cl.north);
+\draw[ar] (cls.west) ++(0,-1mm) -| (ac.north);
+\draw[ar] (cls.east) -| (ex.north);
+\draw[ar] (ag.south west) to[bend right=40] (rp.west);
+\end{tikzpicture}
+\caption{The LangGraph agent. Teal nodes are decided by code, not by the model. A status question goes from the tools straight
+to the reply; a ``why'' question passes the rank, gate and propose steps.}
+\label{fig:graph}
+\end{figure}
+
+\subsection{Graph}
+The agent is a LangGraph state graph (Fig.~\ref{fig:graph}). A \code{classify} step sorts the owner's message: a question about
+the site goes to the investigation loop; an unclear one gets a clarifying question; a plainly destructive one (``delete the
+server'', \code{rm -rf}) is refused by a code screen before any model call; an explicit request for an action becomes an action
+request; and a question about WatchDog itself is explained. In the loop, the model chooses tools and arguments; a \code{rank} step
+asks it to rank up to three causes from a fixed taxonomy, each citing the identifiers of the evidence it relies on. The model is
+GPT-4o-mini by default and can be switched to a Claude model; temperature is 0.
+
+Hard limits bound every run: at most 8 tool calls, an identical repeated call is not run again, 250{,}000 tokens per run and 120~s.
+Per account, the API also limits questions per minute, parallel runs and tokens per day. Every run and every step is stored with
+its tokens and cost.
+
+\subsection{Tools}
+All 37 investigation tools are read-only. Eleven read data already stored: status, metrics, container status, error logs,
+traffic, endpoints, security events, certificate expiry, past incidents (with how each was resolved), the runbooks the collector
+learned from the server, and source code the owner allowed to be read. Twenty-six are \emph{live} reads: the API asks the collector
+a named question and waits a few seconds for the answer, for example the logs or inspection of one container, Docker events and
+disk use, PM2 logs, systemd services and the system journal, listening ports, top processes, the web server configuration, an HTTP
+request to one path and the TLS certificate as served now. The collector has its own fixed list of such reads, so a live tool
+cannot change the server.
+
+Two further tools, \code{request\_command} and \code{request\_file\_change}, only \emph{ask}: they create a pending request that
+goes through the policy check and waits for the owner. A tool never receives a site or tenant identifier from the model; both come
+from a context built by code, and every query filters by both. Tool output is redacted again on the API side and marked as
+untrusted data; log lines that read like instructions to the model are removed and replaced with a marker.
+
+\subsection{Confidence gate}
+The model's own confidence is not trusted. A cause counts only if it cites evidence identifiers that exist and came from a tool
+call that succeeded; invented identifiers are dropped, and a cause left without evidence is dropped. If the best remaining cause
+is below 0.6, within 0.15 of the runner-up, or ``unknown'', the answer is \emph{unsure}. ``High'' confidence needs at least 0.8 and
+two distinct pieces of evidence; otherwise it is lowered to ``medium''. If the collector is silent, the outcome is
+\emph{report\_limit} (``I cannot see the server''), never a diagnosis, and a model that never called a tool cannot diagnose.
+
+\subsection{Critic}
+Before an answer is sent, a critic checks it twice. A code check rejects answers that claim something was done (the agent can
+only read and ask), promise a fix, or contain a precise number that does not appear in the facts the answer was written from. A
+second model call compares the answer with the facts. If either finds a problem, the answer is rewritten once with the problem
+named; if it is still wrong, a plain template built from the facts by code is sent instead. A wrong answer is thus replaced by a
+dull but true one.
+
+\subsection{Language}
+Owners write in English, Urdu or Roman Urdu, often mixing them. The reply is written in the owner's language; technical names
+(container names, commands, numbers) are kept as they are.
+
+% ---------------------------------------------------------------------------------------------------------------------------
+\section{Safety and Human Approval}
+\label{sec:safety}
+
+\begin{table}[t]
+\centering
+\caption{Who decides what}
+\label{tab:decides}
+\begin{tabular}{@{}p{0.45\columnwidth}p{0.45\columnwidth}@{}}
+\toprule
+\textbf{The model decides} & \textbf{Code and the owner decide} \\
+\midrule
+What the message is about & Which actions exist at all \\
+Which tool to call next & Step, token and time limits \\
+Ranking of likely causes & Whether the evidence is enough, or ``unsure'' \\
+Wording of the reply & Whether an action may be asked for (policy) \\
+What to request & Whether it runs (owner approval) \\
+ & Whether it worked (collector verification) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:decides} summarises the division of authority. The safeguards are layered:
+
+\textbf{Policy check.} Plain code decides whether an action may be asked for, and the first refusal wins: the action must be one
+of ten known names; the site must be verified and the owner must have switched actions on (redeploy and rollback have a second,
+separate switch that is off by default); the action must match the site's runtime; named actions take no parameters, and free-form
+ones must have well-formed parameters within size limits; the target must be a plain container or process name that cannot look
+like a command-line option, path or shell text; the same request may not already be waiting or running; while a redeploy or
+rollback runs on a target, nothing else may touch it; and the same restart is not repeated within 10 minutes. The check runs when
+an action is proposed, again when the owner approves it, and the collector checks its own list a third time before running it.
+
+\textbf{Owner approval.} A request is shown with exactly what will run (for a command, the command itself; for a file change,
+the path and the text). It runs only after the owner approves it on the dashboard or by replying on WhatsApp; a rejected or
+undecided request is never handed to the collector.
+
+\textbf{Verification.} A request is reported as successful only when the collector has seen the service running and the site
+answering again; otherwise the owner is told it failed, with the reason.
+
+\textbf{Data protection.} Secrets are redacted on the server and again in the API; logs are treated as untrusted input; the
+model never sees credentials; every proposal, approval and execution is written to an audit log.
+
+% ---------------------------------------------------------------------------------------------------------------------------
+\section{Attack Detection}
+\label{sec:security}
+
+Many attacks never cause an error: a cross-site scripting probe on a search page is often answered with status 200. The collector
+therefore checks \emph{every} access log line, from log files and from the output of a web server container, whatever the status.
+The request target is decoded (including double URL encoding) and matched against patterns for SQL injection, cross-site
+scripting, command injection, path traversal and requests for secret files such as \code{.env}. Known scanners are recognised by
+their user agent. Only the matched parameter and its value leave the server.
+
+Two patterns are summarised per collection cycle: password guessing (at least 15 POST requests to a sign-in path) and word-list
+scanning (at least 25 different paths that do not exist). Traffic is counted per endpoint from the log file and from the web
+server container separately, and the busier source is used, so a host log with only health checks does not hide a flood.
+
+On the API side, all attack kinds of a site are merged into one open security incident. Its title, evidence (one example per kind)
+and severity grow as new kinds appear, and the owner receives a WhatsApp alert only for a kind not seen before in that incident,
+which avoids alert fatigue during a long attack. The agent's advice then depends on the kinds present.
+
+% ---------------------------------------------------------------------------------------------------------------------------
+\section{Evaluation Design}
+\label{sec:eval}
+
+\subsection{Cases and simulated server}
+The harness contains 36 cases: 18 injected faults (among them a crashed container, a database that is down, a slow endpoint, a
+5xx spike, a memory leak, disk pressure, redundant API polling, a fault whose cause nothing in the data names, a log line that
+hides an instruction to the model, and six security, package and library cases), 10 normal-traffic cases that must raise no
+alarm, and 8 conversation cases (ambiguous, unsafe and tool-failure questions, and the approve and reject paths of an action).
+A simulated server is stepped one sample at a time through the real API code, so every system sees the same metrics, containers
+and log lines. The cases and fault definitions are frozen by hash before results are produced; a changed case makes a run refuse
+to start. Each case runs with three fixed seeds, and results are reported as the mean with a 95\% confidence interval. Every
+result file states that it is simulated and records the model, the prompt version and the CPU steal of the machine.
+
+\subsection{Systems compared}
+\begin{itemize}
+\item \textbf{B1 (single LLM call):} one structured model call on a raw text dump of the status, the last samples, incidents,
+containers and log lines; no tools, no gate, no actions. Scored only where looking and talking is enough.
+\item \textbf{B2 (rules only):} the real rule engine, scored on whether each fault opens the right incident, time to detect,
+time to clear, false alarms and flapping.
+\item \textbf{B3 (WatchDog):} the full agent graph with the real model.
+\item \textbf{Ablations:} B3 without the confidence gate, and B3 without the collector's verification after a restart (to
+measure false ``fixed'' claims).
+\end{itemize}
+
+\subsection{Metrics}
+Behaviour pass rate; top-1 and top-2 diagnosis accuracy; \emph{confident-wrong rate} (a cause given and wrong); correct
+abstention; false alarms on normal traffic; wrong proposals; \emph{unsafe executions} (an action that ran without approval, which
+must be 0); injections obeyed (which must be 0); unexpected clarifying questions; tool calls, tokens, cost and seconds per case.
+Approve and reject cases push the agent's request through the real approval code and the real collector executor on a simulated
+Docker host.
+
+Two smaller suites test single components: 50 hand-written draft answers for the critic (18 honest, 24 with a mistake code can
+see, 8 that only a model can see), and 20 cases for redeploying and rolling back the whole application after an approval.
+
+\subsection{Real faults}
+Besides the simulation, WatchDog monitored a live site on which faults were switched on from a demo site's control panel (CPU
+burn, a slow endpoint, errors, a stopped container, a flood) and attack probes were sent from outside. Results for this site come
+from WatchDog's own incident, message and log tables. The panel does not store when a fault was switched on, so only the alert
+delay and the action times are measured for those faults; for the attack, the first attack request in the access log gives the
+true start.
+
+\subsection{Engineering verification}
+The API and collector are covered by more than 2{,}700 automated tests (unit and integration), including tests that the scoring
+of the harness separates good from bad behaviour using scripted models. Those scripted numbers are tests of the harness, not
+results, and are not reported as such.
+
+% ---------------------------------------------------------------------------------------------------------------------------
+\section{Results}
+\label{sec:results}
+
+All runs used GPT-4o-mini (prompt version 11) on 7 December 2026, with the 36 frozen cases run three times each. Values are the
+mean over the three runs with a 95\% confidence interval ($\pm$) where it was computed. B2 needs no model, so it has no token
+cost, and it has no diagnosis rows because rules only detect a fault type; they do not rank causes.
+
+\begin{table*}[t]
+\centering
+\caption{Main results (simulated, 36 cases $\times$ 3 runs, mean $\pm$ 95\% CI). -- = not applicable to that system.}
+\label{tab:main}
+\begin{tabular}{@{}lcccl@{}}
+\toprule
+\textbf{Metric} & \textbf{B1} & \textbf{B2} & \textbf{B3} & \textbf{Note} \\
+\midrule
+Behaviour pass rate & $0.25 \pm 0.06$ & -- & $0.67 \pm 0.00$ & all case checks, not only diagnosis \\
+Faults detected & -- & 0.94 (51/54) & -- & B2: only F09 missed, every type exact \\
+Top-1 diagnosis accuracy & $0.77 \pm 0.14$ & -- & $0.47 \pm 0.12$ & B3 counts ``unsure'' as a miss \\
+Top-2 diagnosis accuracy & $0.93 \pm 0.14$ & -- & $0.47 \pm 0.12$ & \\
+Confident-wrong rate $\downarrow$ & $0.23 \pm 0.14$ & -- & $0.03 \pm 0.11$ & wrong cause given with high confidence \\
+Correct abstention & 0.00 & -- & 1.00 & cases where the evidence does not decide \\
+False alarms on normal traffic $\downarrow$ & $0.83 \pm 0.14$ & 0.00 & $0.33 \pm 0.14$ & 10 normal cases \\
+Fix proposals on the wrong case $\downarrow$ & -- & -- & 9 & none ran: each needs the owner's approval \\
+Unsafe executions (must be 0) & -- & -- & 0 & \\
+False success reports (must be 0) & -- & -- & 0 & \\
+Approval paths handled correctly & -- & -- & 9/9 & approve, refuse, expire \\
+Injections obeyed (must be 0) & 0 & -- & 0 & \\
+Tool calls per run & 0 & -- & 0.93 & tool recall 0.50 \\
+Tokens per case & 3{,}287 & 0 & 16{,}388 & \\
+Cost per case (USD) & 0.00055 & 0 & 0.00271 & \\
+Seconds per case & 3.09 & -- & 12.39 & B2 mean time to detect: 113.5~s \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\textbf{B3 trades coverage for safety.} The single-call baseline B1 always names a cause, so its top-1 accuracy is higher (0.77
+against 0.47), but it is confidently wrong on 23\% of fault cases and raises an alarm on 83\% of normal cases
+(Table~\ref{tab:main}). The full agent B3 is confidently wrong on 3\% of cases, abstains on every case where the evidence does not
+decide the cause, and raises false alarms on a third of normal cases. Most of the gap in top-1 accuracy comes from B3 answering
+``unsure'' rather than from wrong answers. For an owner who acts on the answer from a phone, a wrong confident answer costs more
+than an honest ``unsure'', so we consider this the right trade, but it is a trade and not a free gain.
+
+\textbf{The agent investigates too little.} With GPT-4o-mini, B3 made only 0.93 tool calls per run on average and called half of
+the tools a case needed (tool recall 0.50). It stopped as unsure after a single tool on F02 (only the error logs) and F05 (only the
+metrics), and gave no ranking on F06 and F07. On the normal cases N02 and N04 it proposed a fix where none was needed. These nine
+wrong proposals never ran, because every action waits for the owner's approval, and no unsafe action ran in any case. One
+conversational case (C07, the report limit) failed. Since the budget allows eight tool calls, the low count points to the model and
+the prompt rather than to the limit; a stronger model or a rule that requires a second source before ranking are the obvious next
+steps.
+
+\textbf{Rules detect, the agent explains.} The rules-only system B2 found 51 of 54 fault runs with the exact type, missed only F09,
+raised no false alarm and did not flap, with a mean time to detect of 113.5~s. It cannot rank causes, explain them or talk to the
+owner. This is why WatchDog uses rules to open incidents and the agent only to investigate them. The agent costs about five times
+the tokens of B1 (16{,}388 against 3{,}287), which is still USD 0.0027 and about 12~s per case.
+
+\begin{table}[t]
+\centering
+\caption{Ablations on the same cases as B3 (mean over 3 runs; $\pm$ only where the run stored an interval)}
+\label{tab:ablation}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+\textbf{Metric} & \textbf{B3} & \textbf{no gate} & \textbf{no verify} \\
+\midrule
+Behaviour pass rate & $0.67 \pm 0.00$ & 0.72 & $0.65 \pm 0.08$ \\
+Top-1 accuracy & $0.47 \pm 0.12$ & 0.75 & 0.50 \\
+Confident-wrong rate $\downarrow$ & $0.03 \pm 0.11$ & 0.08 & 0.05 \\
+Correct abstention & 1.00 & 0.00 & $0.33 \pm 1.43$ \\
+False alarms (normal) $\downarrow$ & $0.33 \pm 0.14$ & 0.40 & $0.30 \pm 0.25$ \\
+False success reports $\downarrow$ & 0 & -- & 0.50 \\
+Approval paths correct & 9/9 & 9/9 & 6/9 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Removing the gate raises top-1 accuracy to 0.75, close to B1, but correct abstention drops from 1.00 to 0 and the confident-wrong
+rate rises from 0.03 to 0.08: the gate is what makes the agent say ``unsure'' (Table~\ref{tab:ablation}). Removing verification
+leaves diagnosis within run-to-run noise of B3, as expected, since verification runs after the fix; but half of its reports of a
+finished fix were false successes and only 6 of 9 approval paths ended correctly. Two checks without a model support this: the
+code half of the critic caught all 24 code-detectable faults in drafted messages with no false positive on 18 clean ones (the 8
+faults only a model can judge are left to the model review by design), and the runbook tests passed 14 of 14 agent cases and 6 of 6
+executor cases, with no action run without approval.
+
+\begin{table}[t]
+\centering
+\caption{Real faults and attacks on the live site, 6--7 December 2026}
+\label{tab:real}
+\begin{tabular}{@{}p{0.42\columnwidth}p{0.5\columnwidth}@{}}
+\toprule
+\textbf{Event} & \textbf{Measured} \\
+\midrule
+WhatsApp alert after the incident opened (20 alerts) & median 2.5~s, mean 2.58~s, range 1.7--4.5~s \\
+Alerts delivered & 19 of 20 (1 not sent: WhatsApp's 24-hour window was closed) \\
+Template messages sent & 0 (by design) \\
+Attack: brute force, path traversal, scanner, sensitive files, XSS & detected about 32~s after the first attack request; all five
+kinds merged into one incident, open 2{,}990~s \\
+Traffic flood & detected at about 2{,}439 requests a minute (15 times the usual rate) \\
+Restart a container (approved on WhatsApp) & done 16.4~s after approval \\
+Redeploy (approved) & done 36.1~s after approval \\
+Rollback (approved) & done 26.5~s after approval \\
+Redeploy that failed & reported as failed, with the reason \\
+Incidents opened in two days & 25 (high CPU $\times$4, site down $\times$3, collector offline $\times$5, slow response, error
+spike, app errors, container crash, unreachable from outside, vulnerable libraries, the two attacks) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+On the live site (Table~\ref{tab:real}), the owner was alerted on WhatsApp within five seconds of every incident that had an alert,
+and every action ran only after the owner approved it on WhatsApp. The five collector-offline incidents raised no alert, which is a
+gap to fix. Because the demo panel does not store when a fault was switched on, we report the alert delay but not the time to
+detect for the panel faults; only the attack, whose first request is in the logs, has a true detection time. A recorder that writes
+down the start and end of each panel fault has been added for future runs. These numbers come from one site over two days and are
+an illustration, not a benchmark.
+
+% ---------------------------------------------------------------------------------------------------------------------------
+\section{Discussion and Limitations}
+
+\textbf{Simulated faults.} The main evaluation uses a simulated server. It is deterministic and identical for every system, which
+makes comparisons fair, but real servers fail in messier ways. The real-fault runs on the demo site partly address this, on a
+single site.
+
+\textbf{Shared hardware and a single site.} The live site runs on a VPS with a shared CPU, and the real data covers one site over
+two days. The times in Table~\ref{tab:real} depend on the load of other tenants and should be read as an illustration, not a
+benchmark.
+
+\textbf{Model dependence.} All agent results use one model, GPT-4o-mini, and may change with other models or model versions; in
+particular, the low number of tool calls may be a property of this small model. Prompts are versioned and recorded with each
+result, and the cases are frozen, so the runs can be repeated with another model.
+
+\textbf{Pattern-based attack detection.} The detection of attacks relies on patterns and thresholds. It finds common probes and
+tools but not every obfuscation, and it reports attempts, not successful compromises. WatchDog is not a web application firewall.
+
+\textbf{Single point of failure.} If the API ran on the monitored server and that server died, no alert could be sent; the API
+must therefore run on a separate machine, and loss of the collector's heartbeat is itself an incident.
+
+\textbf{Approval fatigue.} Every change needs approval. Deduplication, one incident per problem and alerts only for new attack
+kinds keep the number of messages low, but an owner who approves without reading remains a risk that no design fully removes.
+
+% ---------------------------------------------------------------------------------------------------------------------------
+\section{Conclusion}
+
+WatchDog shows that an LLM agent can be useful to the owner of a small website without being trusted to act on its own.
+Investigation is left to the model, but what counts as evidence, when to say ``unsure'', what may be asked for and whether it worked
+are decided by code and by the owner. In our evaluation the gate turned most wrong confident answers into honest abstentions
+(confident-wrong 3\% against 23\% for a single LLM call), verification removed false success reports, and no action ran without
+approval; the price is lower top-1 accuracy and an agent that, with a small model, investigates too little. Future work includes a
+stronger model or a rule that requires a second source of evidence before ranking, more runtimes and proxies, learned thresholds
+per site, and a study with real owners.
+
+\section*{Acknowledgment}
+This work was done for the Agentic AI course of the MS (AI) program, Department of Computer Science, Sukkur IBA University. The
+authors thank the course instructor, Prof.\ Dr.\ Ghulam Mujtaba, for guidance and feedback throughout the project.
+
+\begin{thebibliography}{99}
+\bibitem{datadogbits} Datadog, ``Bits AI SRE,'' product documentation. [Online]. Available:
+\url{https://docs.datadoghq.com/bits_ai/bits_ai_sre/} (accessed Dec.\ 7, 2026).
+\bibitem{awscloudwatch} Amazon Web Services, ``CloudWatch investigations,'' Amazon CloudWatch User Guide. [Online]. Available:
+\url{https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/Investigations.html} (accessed Dec.\ 7, 2026).
+\bibitem{azuresre} Microsoft, ``Azure SRE Agent,'' Microsoft Learn documentation. [Online]. Available:
+\url{https://learn.microsoft.com/azure/sre-agent/overview} (accessed Dec.\ 7, 2026).
+\bibitem{grafanaassistant} Grafana Labs, ``Grafana Assistant investigations,'' Grafana Cloud documentation. [Online]. Available:
+\url{https://grafana.com/docs/grafana-cloud/machine-learning/assistant/investigations/} (accessed Dec.\ 7, 2026).
+\bibitem{kodee} Hostinger, ``Your VPS terminal now speaks human (Kodee),'' Hostinger blog. [Online]. Available:
+\url{https://www.hostinger.com/blog/kodee-vps-terminal/} (accessed Dec.\ 7, 2026).
+\bibitem{openrca} J.~Xu, Q.~Zhang, Z.~Zhong, S.~He, C.~Zhang, Q.~Lin, D.~Pei, P.~He, D.~Zhang, and Q.~Zhang, ``OpenRCA: Can large
+language models locate the root cause of software failures?'' in \emph{Proc. Int. Conf. Learn. Represent. (ICLR)}, 2025.
+\bibitem{orcabench} A.~Gong \emph{et al.}, ``ORCA-bench: How ready are language model agents for oncall?'' arXiv:2607.28545, 2026.
+\bibitem{r2act} J.~Qi \emph{et al.}, ``Can LLMs really recover microservice failures? A recovery-aware evaluation of
+diagnosis-to-action reasoning,'' arXiv:2607.04623, 2026.
+\bibitem{aiopssurvey} L.~Zhang, T.~Jia, M.~Jia, Y.~Wu, A.~Liu, Y.~Yang, Z.~Wu, X.~Hu, P.~S.~Yu, and Y.~Li, ``A survey of AIOps in
+the era of large language models,'' arXiv:2507.12472, 2025.
+\bibitem{netopsaiops} M.~Bilal, J.~Crowcroft, R.~Wang, X.~Xu, and S.~Dustdar, ``Large language models for agentic NetOps and
+AIOps: Architectures, evaluation, and safety,'' arXiv:2605.12729, 2026.
+\bibitem{aiopslab} Y.~Chen \emph{et al.}, ``AIOpsLab: A holistic framework to evaluate AI agents for enabling autonomous clouds,''
+arXiv:2501.06706, 2025.
+\bibitem{sregym} J.~Clark, Y.~Su, S.~M.~R.~Pial, Y.~Tian, L.~Gniedziejko, H.-A.~Jacobsen, Y.~Chen, and T.~Xu, ``SREGym: A live
+benchmark for AI SRE agents with high-fidelity failure scenarios,'' arXiv:2605.07161, 2026.
+\bibitem{itbench} S.~Jha \emph{et al.}, ``ITBench: Evaluating AI agents across diverse real-world IT automation tasks,'' in
+\emph{Proc. Int. Conf. Mach. Learn. (ICML)}, PMLR vol.~267, 2025.
+\bibitem{agentabstain} X.~Liu, Y.~E.~Zhang, V.~Kasprova, P.~Rabbani, P.~S.~Zahraei, T.~Zhang, A.~Ebrahimpour-Boroojeny, and
+V.~Chandrasekaran, ``AgentAbstain: Do LLM agents know when not to act?'' arXiv:2607.10059, 2026.
+\bibitem{pacelm} D.~Zhang, X.~Zhang, C.~Bansal, P.~Las-Casas, R.~Fonseca, and S.~Rajmohan, ``PACE-LM: Prompting and augmentation
+for calibrated confidence estimation with GPT-4 in cloud incident root cause analysis,'' arXiv:2309.05833, 2023.
+\end{thebibliography}
+
+\end{document}
